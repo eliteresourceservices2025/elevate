@@ -9,7 +9,7 @@ import { supportSettings } from "./schema";
 
 // Helpers for the Support desk. Server-only (not actions): callers authorize first.
 
-type Executor = Pick<typeof database, "select" | "execute">;
+type Executor = Pick<typeof database, "select" | "selectDistinct" | "execute">;
 
 export const subjectContext = (ticketId: string) => `support_ticket:${ticketId}:subject`;
 export const bodyContext = (ticketId: string) => `support_ticket:${ticketId}:body`;
@@ -33,7 +33,7 @@ async function canLead(executor: Executor, userIds: string[]): Promise<string[]>
 }
 
 /** Who looks after a ticket on this route: the lead (attendance lead first) or the support agents, and HR either way. */
-export async function handlerAudience(executor: Executor & Pick<typeof database, "selectDistinct">, ticket: { route: Route; employeeId: string | null }): Promise<string[]> {
+export async function handlerAudience(executor: Executor, ticket: { route: Route; employeeId: string | null }): Promise<string[]> {
   const mine =
     ticket.route === "desk"
       ? await supportAgentIds(executor)
