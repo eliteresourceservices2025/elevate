@@ -12,6 +12,7 @@ vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => true) }));
 
 const actions = await import("@/modules/support/actions");
 const tickets = await import("@/modules/support/ticket-actions");
+const desk = await import("@/modules/support/ticket-queries");
 const queries = await import("@/modules/support/queries");
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -48,6 +49,21 @@ describe("support actions, every role", () => {
       as(role);
       if (allowed) await expect(queries.listSupportInbox().catch((e: unknown) => e)).resolves.not.toMatchObject({ name: "ForbiddenError" });
       else await expect(queries.listSupportInbox()).rejects.toMatchObject({ name: "ForbiddenError" });
+    });
+  }
+});
+
+// Who has a queue at all, by role alone (the support agent flag and the lead's own people are covered on a real database).
+describe("support desk queue, every role", () => {
+  for (const role of ROLE_SLUGS) {
+    const queue = ["super_admin", "hr_admin", "team_lead"].includes(role);
+    it(`${role}: ${queue ? "has" : "has no"} desk queue`, async () => {
+      as(role);
+      for (const call of [() => desk.listDesk({ view: "open" }), () => desk.countDesk()]) {
+        const outcome = await call().then(() => null, (e: Error) => e.name);
+        if (queue) expect(outcome).not.toBe("ForbiddenError");
+        else expect(outcome).toBe("ForbiddenError");
+      }
     });
   }
 });

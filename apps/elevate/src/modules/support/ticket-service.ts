@@ -1,9 +1,11 @@
 import "server-only";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { ForbiddenError, can, type AuthzUser } from "@/lib/authz";
 import type { db as database } from "@/lib/db";
+import { isRoleSlug } from "@/lib/roles";
 import { userRoles, users } from "@/modules/core/schema";
 import { hrUserIds } from "@/modules/notifications/service";
-import { timeNoticeUserIds } from "@/modules/org/service";
+import { timeChainUserIds, timeNoticeUserIds } from "@/modules/org/service";
 import { DEFAULT_TARGET_HOURS, type Priority, type Route } from "./rules";
 import { supportSettings } from "./schema";
 
@@ -48,4 +50,47 @@ export async function readTargets(executor: Executor): Promise<Record<Priority, 
   const [row] = await executor.select().from(supportSettings).where(eq(supportSettings.id, 1)).limit(1);
   if (!row) return DEFAULT_TARGET_HOURS;
   return { low: row.lowHours, normal: row.normalHours, high: row.highHours, urgent: row.urgentHours };
+}
+
+/** The parts of a ticket that decide who may touch it. */
+export type TicketOwner = { requesterUserId: string; employeeId: string | null; route: Route };
+
+/** Whether this person may work the ticket as a handler. Nobody handles their own ticket. */
+export async function canHandle(executor: Executor, user: AuthzUser, ticket: TicketOwner, chain?: readonly string[]): Promise<boolean> {
+  if (ticket.requesterUserId === user.id) return false;
+  if (ticket.route === "desk") return can(user, "support.handle_desk");
+  const managerChainUserIds = chain ?? (ticket.employeeId ? await timeChainUserIds(executor as never, ticket.employeeId) : []);
+  return can(user, "support.handle", { ownerUserId: ticket.requesterUserId, managerChainUserIds });
+}
+
+/** What the viewer is on this ticket, or ForbiddenError when they are neither the person nor a handler. */
+export async function standingOn(executor: Executor, actor: AuthzUser, ticket: TicketOwner): Promise<"requester" | "handler"> {
+  if (ticket.requesterUserId === actor.id && can(actor, "support.create", { ownerUserId: ticket.requesterUserId })) return "requester";
+  if (await canHandle(executor, actor, ticket)) return "handler";
+  throw new ForbiddenError("support.handle");
+}
+
+/** Accounts as the permission check sees them, for judging who else could handle a ticket (assigning, the unassigned view). */
+export async function authzUsers(executor: Executor, userIds: readonly string[]): Promise<Map<string, AuthzUser>> {
+  const out = new Map<string, AuthzUser>();
+  if (userIds.length === 0) return out;
+  const ids = [...new Set(userIds)];
+  const accounts = await executor
+    .select({ id: users.id, isSupportAgent: users.isSupportAgent })
+    .from(users)
+    .where(and(inArray(users.id, ids), eq(users.isGuest, false), isNull(users.archivedAt)));
+  const roles = await executor.select({ userId: userRoles.userId, slug: userRoles.roleSlug }).from(userRoles).where(inArray(userRoles.userId, ids));
+  for (const a of accounts) out.set(a.id, { id: a.id, isSupportAgent: a.isSupportAgent, roles: roles.filter((r) => r.userId === a.id).map((r) => r.slug).filter(isRoleSlug) });
+  return out;
+}
+
+/** Display names by sign-in account: the people record's name, else the email. */
+export async function namesOf(executor: Executor, userIds: readonly (string | null)[]): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return new Map();
+  const rows = (await executor.execute(sql`
+    select u.id::text as id, coalesce(nullif(trim(coalesce(nullif(trim(e.preferred_name), ''), e.legal_first_name) || ' ' || e.legal_last_name), ''), u.email) as name
+    from core.users u left join core.employees e on e.user_id = u.id
+    where u.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)) as unknown as { id: string; name: string }[];
+  return new Map(rows.map((r) => [r.id, r.name]));
 }
