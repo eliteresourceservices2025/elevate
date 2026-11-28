@@ -126,6 +126,38 @@ describe("making a task from a ticket", () => {
     expect(await noticeCount()).toBe(0);
   });
 
+  // A staff member can send a ticket too, and the task about it must stay out of their reach even though they may run boards.
+  it("keeps a staff member's own ticket task off their boards, and keeps them off the board that has it", async () => {
+    const sender = await staff("plsender");
+    const t = sealed();
+    await rows(sql`insert into ops.support_tickets (id, requester_user_id, employee_id, category, route, subject_enc, body_enc, first_reply_due_at)
+      values (${t.id}, ${sender.user.id}, ${sender.employeeId}, 'device', 'desk', ${t.subject}, ${t.body}, now() + interval '1 day')`);
+
+    const shared = await board();
+    must(await boards.setMember({ boardId: shared.id, userId: sender.user.id, role: "viewer" }));
+    const input = (b: { id: string; todo: string }) => ({ ticketId: t.id, boardId: b.id, columnId: b.todo, title: `Task ${uniq("t")}` });
+    expect(await link.createCardFromTicket(input(shared))).toEqual({ ok: false, error: "The person who sent the ticket is on that board. Choose another board." });
+
+    const apart = await board();
+    const { cardId } = must(await link.createCardFromTicket(input(apart)));
+    const keptOut = { ok: false, error: "That person cannot be added to this board." };
+    expect(await boards.setMember({ boardId: apart.id, userId: sender.user.id, role: "viewer" })).toEqual(keptOut);
+    expect(await boards.transferOwnership({ boardId: apart.id, userId: sender.user.id })).toEqual(keptOut);
+    // Archiving the task does not open the door: an archived task can still be read by members.
+    must(await cards.archiveCard({ cardId }));
+    expect(await boards.setMember({ boardId: apart.id, userId: sender.user.id, role: "editor" })).toEqual(keptOut);
+
+    // HR who sent a ticket cannot join their way to its task either.
+    const mine = sealed();
+    await rows(sql`insert into ops.support_tickets (id, requester_user_id, employee_id, category, route, subject_enc, body_enc, first_reply_due_at)
+      values (${mine.id}, ${secondHr.user.id}, ${secondHr.employeeId}, 'device', 'desk', ${mine.subject}, ${mine.body}, now() + interval '1 day')`);
+    as(hr.user);
+    must(await link.createCardFromTicket({ ...input(apart), ticketId: mine.id }));
+    as(secondHr.user);
+    expect(await boards.joinBoard({ boardId: apart.id })).toEqual(keptOut);
+    expect(await boards.transferOwnership({ boardId: apart.id, userId: secondHr.user.id })).toEqual(keptOut);
+  });
+
   it("offers a handler only the boards they can add to", async () => {
     const mine = await board(secondHr);
     const theirs = await board(hr);

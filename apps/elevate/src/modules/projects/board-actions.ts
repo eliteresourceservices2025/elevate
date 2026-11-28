@@ -11,7 +11,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { notify } from "@/modules/notifications/service";
 import { DEFAULT_COLUMNS, MAX_COLUMNS, MAX_LABELS, evenRanks, rankBetween, type MemberRole } from "./rules";
 import { boardColumns, boardLabels, boardMembers, boards, cards } from "./schema";
-import { activeOwnerIds, assertLive, boardAccess, cardEvent, staffIds, touchBoard, type Board, type Tx } from "./service";
+import { KEPT_OUT, activeOwnerIds, assertLive, boardAccess, cardEvent, sentTicketOnBoard, staffIds, touchBoard, type Board, type Tx } from "./service";
 import {
   addColumnSchema,
   addLabelSchema,
@@ -149,6 +149,7 @@ export async function setMember(input: unknown): Promise<ActionResult> {
       if (!(await staffIds(tx, [userId])).has(userId)) throw new ActionFailure(ONLY_STAFF);
       const before = await memberOf(tx, boardId, userId);
       if (before === role) return;
+      if (!before && (await sentTicketOnBoard(tx, boardId, userId))) throw new ActionFailure(KEPT_OUT);
       if (before === "owner") await keepAnOwner(tx, boardId, userId);
       await tx.insert(boardMembers).values({ boardId, userId, role }).onConflictDoUpdate({ target: [boardMembers.boardId, boardMembers.userId], set: { role } });
       await touchBoard(tx, boardId);
@@ -196,6 +197,7 @@ export async function joinBoard(input: unknown): Promise<ActionResult> {
       await forOwnerOrManager(tx, actor, boardId);
       if (!(await staffIds(tx, [actor.id])).has(actor.id)) throw new ForbiddenError("projects.manage_all");
       if (await memberOf(tx, boardId, actor.id)) throw new ActionFailure("You are already on this board.");
+      if (await sentTicketOnBoard(tx, boardId, actor.id)) throw new ActionFailure(KEPT_OUT);
       const owners = await activeOwnerIds(tx, boardId);
       await tx.insert(boardMembers).values({ boardId, userId: actor.id, role: "editor" });
       await touchBoard(tx, boardId);
@@ -218,6 +220,7 @@ export async function transferOwnership(input: unknown): Promise<ActionResult> {
     await db.transaction(async (tx) => {
       assertLive(await forOwnerOrManager(tx, actor, boardId));
       if (!(await staffIds(tx, [userId])).has(userId)) throw new ActionFailure(ONLY_STAFF);
+      if (!(await memberOf(tx, boardId, userId)) && (await sentTicketOnBoard(tx, boardId, userId))) throw new ActionFailure(KEPT_OUT);
       const owners = await activeOwnerIds(tx, boardId);
       // Taking a board over yourself is a way in, so the owners hear about it as they do for joining.
       const wayIn = userId === actor.id && !(await memberOf(tx, boardId, actor.id));

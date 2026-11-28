@@ -9,6 +9,7 @@ import { prefsFor } from "@/modules/attendance/service";
 import { writeAudit } from "@/modules/audit/write";
 import { userRoles, users } from "@/modules/core/schema";
 import { employees } from "@/modules/people/schema";
+import { supportTickets } from "@/modules/support/schema";
 import { namesOf } from "@/modules/support/ticket-service";
 import { STAFF_ROLES, evenRanks, rankBetween, allows, type Access, type Doing, type MemberRole } from "./rules";
 import { boardColumns, boardMembers, boards, cardAssignees, cardEvents, cardWatchers, cards } from "./schema";
@@ -67,6 +68,22 @@ export function assertLive(board: Board) {
 export async function touchBoard(tx: Executor, boardId: string): Promise<void> {
   await tx.update(boards).set({ version: sql`${boards.version} + 1`, updatedAt: new Date() }).where(eq(boards.id, boardId));
 }
+
+/**
+ * Whether the board holds a task made from a ticket this person sent. Archived tasks count: members can still read them. The sender of a
+ * ticket must never be able to open its task, so such a person is not added to the board.
+ */
+export async function sentTicketOnBoard(executor: Executor, boardId: string, userId: string): Promise<boolean> {
+  const [found] = await executor
+    .select({ id: cards.id })
+    .from(cards)
+    .innerJoin(supportTickets, eq(supportTickets.id, cards.ticketId))
+    .where(and(eq(cards.boardId, boardId), eq(supportTickets.requesterUserId, userId)))
+    .limit(1);
+  return Boolean(found);
+}
+
+export const KEPT_OUT = "That person cannot be added to this board.";
 
 /** Owners who can still act (active staff). */
 export async function activeOwnerIds(executor: Executor, boardId: string): Promise<string[]> {

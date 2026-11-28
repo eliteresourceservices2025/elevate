@@ -61,7 +61,7 @@ The **All boards** tab lists every board with its owner and number of members, n
 
 # Make a task from a support ticket
 
-On a ticket in **Support desk**, click **Create task from ticket**. Nothing is copied from the ticket, and the person who sent it never sees the task. When you move the task to a done column you are asked whether to resolve the ticket too.
+On a ticket in **Support desk**, click **Create task from ticket**. Nothing is copied from the ticket, and the person who sent it never sees the task: choose a board they are not on, and they cannot be added to that board later. When you move the task to a done column you are asked whether to resolve the ticket too.
 
 # Common mistakes
 

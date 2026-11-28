@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { ActionFailure, fail, runAction, type ActionResult } from "@/lib/run-action";
 import { writeAudit } from "@/modules/audit/write";
 import { canHandle } from "@/modules/support/ticket-service";
-import { cards } from "./schema";
+import { boardMembers, cards } from "./schema";
 import { assertLive, boardAccess, insertCard } from "./service";
 import { ticketOwner } from "./ticket-link";
 import { cardFromTicketSchema } from "./validators";
@@ -33,6 +33,9 @@ export async function createCardFromTicket(input: unknown): Promise<ActionResult
       assertLive(board);
       const [taken] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.ticketId, ticketId), isNull(cards.archivedAt))).limit(1);
       if (taken) throw new ActionFailure("This ticket already has a task.");
+      // A staff member can send a ticket and also be on boards: its task must not go where they can read it.
+      const [member] = await tx.select({ id: boardMembers.userId }).from(boardMembers).where(and(eq(boardMembers.boardId, boardId), eq(boardMembers.userId, ticket.requesterUserId))).limit(1);
+      if (member) throw new ActionFailure("The person who sent the ticket is on that board. Choose another board.");
       const id = await insertCard(tx, actor, { boardId, columnId, title, ticketId });
       await writeAudit({ actor, action: "projects.card_from_ticket", targetType: "project_card", targetId: id, metadata: { ticketId } }, tx);
       return id;
