@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { markEvidencePurged } from "@/modules/attendance/service";
 import { BUCKETS, getDocumentStorage } from "@/modules/documents/storage";
 import { notify } from "@/modules/notifications/service";
 import { AUTO_CLOSE_DAYS, FILE_KEEP_DAYS, ticketRef, type Route } from "./rules";
@@ -69,6 +70,7 @@ export async function purgeSupportFiles(now = new Date()): Promise<{ purged: num
     const paths = old.filter((o) => o.bucket === name).map((o) => o.path);
     if (paths.length > 0) await storage.remove(bucket, paths);
   }
+  await markEvidencePurged(old.filter((o) => o.bucket === "employee-docs").map((o) => o.path), now);
   if (old.length > 0) await db.update(supportTicketFiles).set({ purgedAt: now }).where(inArray(supportTicketFiles.id, old.map((o) => o.id)));
   return { purged: orphans.length + old.length };
 }

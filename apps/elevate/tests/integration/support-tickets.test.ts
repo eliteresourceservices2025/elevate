@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 // The Support desk's tables on a real database: what the database itself refuses, whatever the code does.
 
 const { db } = await import("@/lib/db");
+const { sealed } = await import("./support-desk-helpers");
 
 const rows = async <T = Record<string, unknown>>(q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as T[];
 const fails = async (q: ReturnType<typeof sql>) => {
@@ -18,9 +19,10 @@ const fails = async (q: ReturnType<typeof sql>) => {
 };
 
 async function rawTicket(userId: string) {
+  const text = sealed();
   const [t] = await rows<{ id: string; number: number }>(sql`
-    insert into ops.support_tickets (requester_user_id, category, route, priority, status, subject_enc, body_enc, first_reply_due_at)
-    values (${userId}, 'device', 'desk', 'normal', 'new', 'x', 'y', now() + interval '1 day') returning id, number`);
+    insert into ops.support_tickets (id, requester_user_id, category, route, priority, status, subject_enc, body_enc, first_reply_due_at)
+    values (${text.id}, ${userId}, 'device', 'desk', 'normal', 'new', ${text.subject}, ${text.body}, now() + interval '1 day') returning id, number`);
   return t;
 }
 

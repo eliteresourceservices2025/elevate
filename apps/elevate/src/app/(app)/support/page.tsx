@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
@@ -8,12 +9,17 @@ import { parsePaging } from "@/lib/pagination";
 import { MyTicketList } from "@/modules/support/components/ticket-list";
 import { NewTicketForm } from "@/modules/support/components/new-ticket-form";
 import { CATEGORIES, type Category } from "@/modules/support/rules";
-import { listMyTickets } from "@/modules/support/ticket-queries";
+import { listMyTickets, oldRequestDestination } from "@/modules/support/ticket-queries";
 
 export const metadata: Metadata = { title: "Support" };
 
 export default async function SupportPage({ searchParams }: PageProps<"/support">) {
   const params = await searchParams;
+  // Notifications sent before the Support desk point at /support?id=...
+  if (typeof params.id === "string") {
+    const destination = await orNotFound(oldRequestDestination(params.id, params.tab === "mine"));
+    if (destination) redirect(destination);
+  }
   const from = typeof params.from === "string" && /^\/(?!\/)[A-Za-z0-9/_\-.?=&%#]{0,199}$/.test(params.from) ? params.from : null;
   const category = CATEGORIES.find((c): c is Category => c === params.category) ?? null;
   const mine = await orNotFound(listMyTickets(parsePaging(params)));

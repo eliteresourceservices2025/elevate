@@ -15,6 +15,8 @@ One desk for everything a VA reports (owner decision 2026-11-27). It replaced Co
 - Subject, description and replies are encrypted. Notifications, audit rows and logs carry ids and labels only. No ticket text by email.
 - An internal note never reaches the requester: their query does not read it, they are not notified, and it is not a first reply.
 - Nobody handles their own ticket.
+- Only a handler links a time correction, and not on a closed ticket. **Waiting on requester** needs a reply sent first.
+- Old `/support?id=` notification links lead to the carried-over ticket (`oldRequestDestination`).
 - A ticket never changes hours. It can link a time correction, which keeps its own approval.
 - What the person sent cannot be changed and nothing is deleted (database triggers). Messages and history are append-only.
 - Times are shown in Arizona and Manila to everyone (`DualZoneTime`).

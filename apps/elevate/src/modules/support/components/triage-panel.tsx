@@ -16,11 +16,15 @@ export function TriagePanel({ ticket, assignable }: { ticket: TicketDetail; assi
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const closed = ticket.status === "closed";
-  const run = (work: () => Promise<{ ok: boolean; error?: string }>) =>
+  const run = (work: () => Promise<{ ok: boolean; error?: string; data?: { stillYours: boolean } | undefined }>) =>
     startTransition(async () => {
       try {
         const result = await work();
         if (!result.ok) return void toast.error(result.error ?? "Something went wrong. Try again.");
+        if (result.data?.stillYours === false) {
+          toast.success("Moved. Other people answer that category.");
+          return router.push("/support-desk");
+        }
         router.refresh();
       } catch {
         toast.error("No connection. Try again.");

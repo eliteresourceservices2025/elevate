@@ -198,12 +198,14 @@ export async function replyToTicket(input: unknown): Promise<ActionResult> {
 }
 
 /** A handler sets the status, priority, category or handler. A category change re-routes the ticket and clears the handler. */
-export async function updateTicket(input: unknown): Promise<ActionResult> {
+export async function updateTicket(input: unknown): Promise<ActionResult<{ stillYours: boolean }>> {
   const actor = await requireUser();
   return runAction(async () => {
     const parsed = updateTicketSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const { ticketId, status, priority, category, assigneeUserId } = parsed.data;
+    // False when the change moved the ticket out of this person's reach, so the page can leave it.
+    let stillYours = true;
     await db.transaction(async (tx) => {
       const ticket = await lockTicket(tx, ticketId);
       if (!(await canHandle(tx, actor, ticket))) throw new ForbiddenError("support.handle");
@@ -246,6 +248,7 @@ export async function updateTicket(input: unknown): Promise<ActionResult> {
         set.assigneeUserId = assigneeUserId;
       }
       if (status && status !== ticket.status) {
+        if (status === "waiting_on_requester" && !ticket.firstRepliedAt) throw new ActionFailure("Send a reply first, so the person knows what you need.");
         set.status = status;
         set.resolvedAt = status === "resolved" ? now : null;
         event("status", ticket.status, status);
@@ -267,9 +270,11 @@ export async function updateTicket(input: unknown): Promise<ActionResult> {
       if (set.status === "waiting_on_requester" || set.status === "resolved")
         told.push({ userId: ticket.requesterUserId, kind: "support.status", title: set.status === "resolved" ? "Your support ticket was resolved" : "Your support ticket is waiting on you", body: ref, link: `/support/${ticketId}` });
       await notify(tx, told);
+      if (route !== ticket.route) stillYours = await canHandle(tx, actor, { ...ticket, route });
     });
-    refresh();
-    return { ok: true, data: undefined };
+    // Re-rendering a page the person may no longer open would show "not found" before the browser could leave it.
+    if (stillYours) refresh();
+    return { ok: true, data: { stillYours } };
   });
 }
 
@@ -288,8 +293,8 @@ export async function resolveOwnTicket(input: unknown): Promise<ActionResult> {
       await tx.update(supportTickets).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(eq(supportTickets.id, ticketId));
       await tx.insert(supportTicketEvents).values({ ticketId, actorUserId: actor.id, kind: "status", fromValue: ticket.status, toValue: "resolved" });
       await writeAudit({ actor, action: "support.ticket_resolve_own", targetType: "support_ticket", targetId: ticketId }, tx);
-      if (ticket.assigneeUserId && ticket.assigneeUserId !== actor.id)
-        await notify(tx, { userId: ticket.assigneeUserId, kind: "support.status", title: "A support ticket was marked fixed by the person", body: ticketRef(ticket.number), link: `/support-desk/${ticketId}` });
+      const targets = (await handlersToTell(tx, ticket)).filter((userId) => userId !== actor.id);
+      await notify(tx, targets.map((userId) => ({ userId, kind: "support.status", title: "A support ticket was marked fixed by the person", body: ticketRef(ticket.number), link: `/support-desk/${ticketId}` })));
     });
     refresh();
     return { ok: true, data: undefined };
@@ -305,7 +310,8 @@ export async function linkCorrection(input: unknown): Promise<ActionResult> {
     const { ticketId, correctionId } = parsed.data;
     await db.transaction(async (tx) => {
       const ticket = await lockTicket(tx, ticketId);
-      await standingOn(tx, actor, ticket);
+      if (!(await canHandle(tx, actor, ticket))) throw new ForbiddenError("support.handle");
+      if (ticket.status === "closed") throw new ActionFailure(CLOSED);
       if (correctionId) {
         const found = (await tx.execute(sql`select 1 from time.clock_corrections where id = ${correctionId} and employee_id = ${ticket.employeeId}`)) as unknown as unknown[];
         if (found.length === 0) throw new ActionFailure("That correction is not for this person.");

@@ -2,7 +2,7 @@
 title: Work the Support desk
 summary: Answer the tickets that come to you, keep internal notes, and mark them resolved.
 category: attendance
-audience: super_admin, hr_admin, team_lead
+audience: super_admin, hr_admin, team_lead, support_agent
 order: 8
 updated: 2026-11-28
 ---
@@ -25,9 +25,9 @@ Tick **Internal note (the VA can't see it)**, write, and click **Save internal n
 
 # Use the controls
 
-- **Status**: choose **Waiting on requester** when you need something from the person.
+- **Status**: choose **Waiting on requester** when you need something from the person. Send your question as a reply first.
 - **Priority**: changes when the first reply is due, if you have not replied yet.
-- **Category**: move a ticket that was sent to the wrong place. It goes to the right people.
+- **Category**: move a ticket that was sent to the wrong place. It goes to the right people, and you return to the list if it is no longer yours.
 - **Handled by**: give it to someone who can answer it.
 - **Time correction**: link the correction this ticket is about.
 

@@ -1,11 +1,11 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, ne, notInArray, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
-import { ForbiddenError, authorize, scopeFor, type AuthzUser } from "@/lib/authz";
+import { ForbiddenError, authorize, can, scopeFor, type AuthzUser } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { fieldCrypto } from "@/lib/crypto";
 import { db } from "@/lib/db";
-import { paginate, type PageInfo } from "@/lib/pagination";
+import { pageInfo, paginate, type PageInfo } from "@/lib/pagination";
 import { listCorrectionsForLink, type LinkableCorrection } from "@/modules/attendance/queries";
 import { writeAudit } from "@/modules/audit/write";
 import { timeChainUserIds, timeChainsByEmployee, timeDownlineEmployeeIds } from "@/modules/org/service";
@@ -122,7 +122,7 @@ export async function getTicket(ticketId: string): Promise<TicketDetail> {
     events: events.map((e) => ({ id: e.id, kind: e.kind, from: e.fromValue, to: e.toValue, actorName: e.actorUserId ? (names.get(e.actorUserId) ?? "Unknown") : null, createdAt: e.createdAt.toISOString() })),
     files: files.map((f) => ({ id: f.id, purged: f.purgedAt !== null })),
     correctionId: t.correctionId,
-    corrections: t.employeeId ? await listCorrectionsForLink(t.employeeId) : [],
+    corrections: t.employeeId ? await listCorrectionsForLink(t.employeeId, t.correctionId) : [],
   };
 }
 
@@ -131,9 +131,32 @@ export async function listMyTickets(input: unknown): Promise<TicketPage> {
   const user = await requireUser();
   await authorize(user, "support.create", { ownerUserId: user.id });
   const { page, pageSize } = myTicketsSchema.parse(input);
-  const tickets = await db.select().from(supportTickets).where(eq(supportTickets.requesterUserId, user.id)).orderBy(desc(supportTickets.createdAt)).limit(500);
-  const paged = paginate(tickets, page, pageSize);
-  return { rows: await toRows(paged.rows), info: paged.info };
+  const mine = eq(supportTickets.requesterUserId, user.id);
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(supportTickets).where(mine);
+  const info = pageInfo(total, page, pageSize);
+  const tickets = await db.select().from(supportTickets).where(mine).orderBy(desc(supportTickets.createdAt), desc(supportTickets.number)).limit(info.pageSize).offset(info.offset);
+  return { rows: await toRows(tickets), info };
+}
+
+/**
+ * Where a link in an old notification (`/support?id=`) should lead now: the ticket that request was carried into, if the viewer may see
+ * it; else the desk for someone who was following it as a handler; else nowhere (they stay on Support).
+ */
+export async function oldRequestDestination(oldId: string, mine: boolean): Promise<string | null> {
+  const user = await requireUser();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(oldId)) {
+    const [t] = await db.select().from(supportTickets).where(and(eq(supportTickets.legacyType, "support"), eq(supportTickets.legacyId, oldId))).limit(1);
+    if (t) {
+      try {
+        await standingOn(db, user, { requesterUserId: t.requesterUserId, employeeId: t.employeeId, route: t.route as Route });
+        return `/support/${t.id}`;
+      } catch (error) {
+        if (!(error instanceof ForbiddenError)) throw error;
+      }
+    }
+  }
+  const handles = can(user, "support.handle_desk") || ["all", "team"].includes(String(scopeFor(user, "support.handle")));
+  return !mine && handles ? "/support-desk" : null;
 }
 
 /** Every ticket (matching the filters) the signed-in person may handle, never their own. Throws when they have no queue at all. */
@@ -155,6 +178,27 @@ async function handledBy(user: AuthzUser, filters: SQL[]): Promise<SQL | null> {
 
 /** What deciding "can the named person still handle it" needs from a ticket. */
 type Assigned = Pick<Ticket, "id" | "assigneeUserId" | "requesterUserId" | "employeeId" | "route">;
+
+/**
+ * Every matching ticket, but only what sorting and deciding who has it need: never the encrypted text, so no list has to be cut short.
+ */
+function outline(where: SQL) {
+  return db
+    .select({
+      id: supportTickets.id,
+      assigneeUserId: supportTickets.assigneeUserId,
+      requesterUserId: supportTickets.requesterUserId,
+      employeeId: supportTickets.employeeId,
+      route: supportTickets.route,
+      status: supportTickets.status,
+      createdAt: supportTickets.createdAt,
+      firstRepliedAt: supportTickets.firstRepliedAt,
+      firstReplyDueAt: supportTickets.firstReplyDueAt,
+    })
+    .from(supportTickets)
+    .where(where)
+    .orderBy(desc(supportTickets.createdAt));
+}
 
 /** The tickets whose named handler can still handle them (a changed lead or a removed flag makes a ticket unassigned again). */
 async function stillAssigned(tickets: Assigned[]): Promise<Set<string>> {
@@ -179,17 +223,21 @@ export async function listDesk(input: unknown): Promise<TicketPage> {
   if (category) filters.push(eq(supportTickets.category, category));
   if (priority) filters.push(eq(supportTickets.priority, priority));
   const mine = await handledBy(user, filters);
-  let tickets = mine ? await db.select().from(supportTickets).where(mine).orderBy(desc(supportTickets.createdAt)).limit(1000) : [];
+  let tickets = mine ? await outline(mine) : [];
   if (view === "mine") tickets = tickets.filter((t) => t.assigneeUserId === user.id);
   if (view === "unassigned") {
     const taken = await stillAssigned(tickets);
     tickets = tickets.filter((t) => !taken.has(t.id));
   }
   const now = new Date();
-  const late = (t: Ticket) => (isOverdue({ status: t.status as Status, firstRepliedAt: t.firstRepliedAt, firstReplyDueAt: t.firstReplyDueAt }, now) ? 0 : 1);
+  const late = (t: (typeof tickets)[number]) => (isOverdue({ status: t.status as Status, firstRepliedAt: t.firstRepliedAt, firstReplyDueAt: t.firstReplyDueAt }, now) ? 0 : 1);
   tickets.sort((a, b) => late(a) - late(b) || a.firstReplyDueAt.getTime() - b.firstReplyDueAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime());
   const paged = paginate(tickets, page, pageSize);
-  return { rows: await toRows(paged.rows, now), info: paged.info };
+  // Only this page's tickets are read in full, then put back in the queue's order.
+  const ids = paged.rows.map((t) => t.id);
+  const full = ids.length > 0 ? await db.select().from(supportTickets).where(inArray(supportTickets.id, ids)) : [];
+  full.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  return { rows: await toRows(full, now), info: paged.info };
 }
 
 /**
@@ -200,21 +248,7 @@ export const countDesk = cache(async (): Promise<{ waiting: number; overdue: num
   const user = await requireUser();
   const where = await handledBy(user, [inArray(supportTickets.status, ["new", "open"])]);
   if (!where) return { waiting: 0, overdue: 0 };
-  const tickets = await db
-    .select({
-      id: supportTickets.id,
-      assigneeUserId: supportTickets.assigneeUserId,
-      requesterUserId: supportTickets.requesterUserId,
-      employeeId: supportTickets.employeeId,
-      route: supportTickets.route,
-      status: supportTickets.status,
-      firstRepliedAt: supportTickets.firstRepliedAt,
-      firstReplyDueAt: supportTickets.firstReplyDueAt,
-    })
-    .from(supportTickets)
-    .where(where)
-    .orderBy(desc(supportTickets.createdAt))
-    .limit(1000);
+  const tickets = await outline(where);
   // Only tickets named to someone else need checking; one's own count either way.
   const taken = await stillAssigned(tickets.filter((t) => t.assigneeUserId !== user.id));
   const waiting = tickets.filter((t) => !taken.has(t.id));
