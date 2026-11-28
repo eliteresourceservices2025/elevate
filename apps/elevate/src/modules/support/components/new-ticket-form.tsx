@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useFormDialog } from "@/components/form-dialog";
 import { toast } from "@/components/feedback-dialog";
 import { TextField } from "@/components/form-fields";
@@ -14,17 +14,12 @@ import { cn } from "@/lib/utils";
 import { EvidenceField } from "@/modules/attendance/components/evidence-field";
 import { CATEGORIES, CATEGORY_INFO, DETAILS_MAX, SUBJECT_MAX, needsScreenshot, needsWorkDate, type Category } from "../rules";
 import { createTicket, requestTicketUpload } from "../ticket-actions";
+import { sendTicket, type UploadCache } from "./send-ticket";
 
-async function upload(files: File[]): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
-  const ids: string[] = [];
-  for (const f of files) {
-    const ticket = await requestTicketUpload({ mime: f.type, size: f.size });
-    if (!ticket.ok) return ticket;
-    const { error } = await createSupabaseBrowserClient().storage.from("support-files").uploadToSignedUrl(ticket.data.path, ticket.data.token, f, { contentType: f.type });
-    if (error) return { ok: false, error: "A screenshot did not upload. Try again." };
-    ids.push(ticket.data.id);
-  }
-  return { ok: true, ids };
+/** Puts one screenshot in the private bucket with the server's one-time token. */
+async function put(path: string, token: string, file: File): Promise<boolean> {
+  const { error } = await createSupabaseBrowserClient().storage.from("support-files").uploadToSignedUrl(path, token, file, { contentType: file.type });
+  return !error;
 }
 
 /** Files a ticket. `from` is the page the person came from, written into the description for them to keep or remove. */
@@ -37,6 +32,7 @@ export function NewTicketForm({ initialCategory, from }: { initialCategory: Cate
   const [details, setDetails] = useState(from ? `I was on ${from}.\n\n` : "");
   const [workDate, setWorkDate] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const uploaded = useRef<UploadCache>(new Map());
   const { markSaved } = useWarnWhenEdited({ subject, details });
   const missingShot = needsScreenshot(category) && files.length === 0;
 
@@ -47,9 +43,8 @@ export function NewTicketForm({ initialCategory, from }: { initialCategory: Cate
         e.preventDefault();
         startTransition(async () => {
           try {
-            const sent = await upload(files);
-            if (!sent.ok) return void toast.error(sent.error);
-            const result = await createTicket({ category, subject, details, workDate: needsWorkDate(category) ? workDate : "", fileIds: sent.ids });
+            const fields = { category, subject, details, workDate: needsWorkDate(category) ? workDate : "" };
+            const result = await sendTicket(fields, files, uploaded.current, { requestUpload: requestTicketUpload, put, create: createTicket });
             if (!result.ok) return void toast.error(result.error);
             markSaved();
             dialog?.markClean();

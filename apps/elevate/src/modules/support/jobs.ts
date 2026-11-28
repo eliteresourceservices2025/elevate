@@ -48,15 +48,15 @@ export async function runSupportSweep(now = new Date()): Promise<{ overdue: numb
 /** Daily: delete uploads never sent (after a day) and screenshots 90 days after the ticket closed (the row stays). */
 export async function purgeSupportFiles(now = new Date()): Promise<{ purged: number }> {
   const storage = getDocumentStorage();
-  const orphans = await db
-    .select({ id: supportTicketFiles.id, path: supportTicketFiles.storagePath })
-    .from(supportTicketFiles)
-    .where(and(isNull(supportTicketFiles.ticketId), lt(supportTicketFiles.createdAt, new Date(now.getTime() - DAY_MS))))
-    .limit(500);
-  if (orphans.length > 0) {
-    await storage.remove(BUCKETS.support, orphans.map((o) => o.path));
-    await db.delete(supportTicketFiles).where(inArray(supportTicketFiles.id, orphans.map((o) => o.id)));
-  }
+  // Delete the rows first, checking again that each is still unattached (a ticket may be taking it right now), then the files. One
+  // transaction, so a storage failure keeps the rows for the next run.
+  const unsent = and(isNull(supportTicketFiles.ticketId), lt(supportTicketFiles.createdAt, new Date(now.getTime() - DAY_MS)));
+  const orphans = await db.transaction(async (tx) => {
+    const batch = tx.select({ id: supportTicketFiles.id }).from(supportTicketFiles).where(unsent).limit(500);
+    const gone = await tx.delete(supportTicketFiles).where(and(inArray(supportTicketFiles.id, batch), unsent)).returning({ path: supportTicketFiles.storagePath });
+    if (gone.length > 0) await storage.remove(BUCKETS.support, gone.map((o) => o.path));
+    return gone;
+  });
 
   const old = await db
     .select({ id: supportTicketFiles.id, path: supportTicketFiles.storagePath, bucket: supportTicketFiles.bucket })

@@ -16,7 +16,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { BUCKETS, getDocumentStorage } from "@/modules/documents/storage";
 import { notify } from "@/modules/notifications/service";
 import { employees } from "@/modules/people/schema";
-import { CATEGORY_INFO, MAX_FILE_BYTES, MAX_UNRESOLVED, MAX_WAITING_UPLOADS, WORK_DATE_MAX_DAYS, defaultPriority, needsWorkDate, replyDueAt, routeFor, statusAfterRequesterReply, ticketRef, type Category, type Priority, type Route, type Status } from "./rules";
+import { CATEGORY_INFO, MAX_FILE_BYTES, MAX_UNRESOLVED, MAX_WAITING_UPLOADS, WORK_DATE_MAX_DAYS, defaultPriority, needsWorkDate, replyDueAt, routeFor, statusAfterRequesterReply, ticketRef, type Category, type Priority, type Route, type Status, STALE_UPLOAD } from "./rules";
 import { supportTicketEvents, supportTicketFiles, supportTicketMessages, supportTickets } from "./schema";
 import { authzUsers, bodyContext, canHandle, handlerAudience, handlersToTell, messageContext, readTargets, standingOn, subjectContext } from "./ticket-service";
 import { createTicketSchema, linkCorrectionSchema, replySchema, ticketFileSchema, ticketRefSchema, ticketUploadSchema, updateTicketSchema } from "./ticket-validators";
@@ -75,8 +75,6 @@ export async function createTicket(input: unknown): Promise<ActionResult<{ id: s
     const { category, subject, details } = parsed.data;
     const workDate = needsWorkDate(category) ? parsed.data.workDate! : null;
     const fileIds = [...new Set(parsed.data.fileIds)];
-    if (!(await allowRequest("support", actor.id))) return fail("You have sent several tickets in the last hour. Please wait a little.");
-
     const [person] = await db
       .select({ id: employees.id })
       .from(employees)
@@ -88,6 +86,8 @@ export async function createTicket(input: unknown): Promise<ActionResult<{ id: s
       if (age < 0) return fail("That day is in the future.");
       if (age > WORK_DATE_MAX_DAYS) return fail(`Choose a day within the last ${WORK_DATE_MAX_DAYS} days.`);
     }
+    // Counted only once the ticket is otherwise acceptable, so a mistake in the form does not use up the hour.
+    if (!(await allowRequest("support", actor.id))) return fail("You have sent several tickets in the last hour. Please wait a little.");
 
     const id = randomUUID();
     const route = routeFor(category);
@@ -109,7 +109,7 @@ export async function createTicket(input: unknown): Promise<ActionResult<{ id: s
           .from(supportTicketFiles)
           .where(and(eq(supportTicketFiles.id, fileId), eq(supportTicketFiles.uploadedBy, actor.id), isNull(supportTicketFiles.ticketId), isNull(supportTicketFiles.purgedAt)))
           .for("update");
-        if (!file) throw new ActionFailure("One of the screenshots is not valid. Add it again.");
+        if (!file) throw new ActionFailure(STALE_UPLOAD);
         const bytes = await getDocumentStorage().read(BUCKETS.support, file.storagePath);
         if (!bytes || imageType(bytes) !== file.mime || bytes.length > MAX_FILE_BYTES) throw new ActionFailure(BAD_FILE);
         verified.push({ id: file.id, sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });

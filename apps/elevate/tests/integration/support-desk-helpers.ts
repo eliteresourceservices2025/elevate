@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { RoleSlug } from "@/lib/roles";
+import { fieldCrypto } from "@/lib/crypto";
 import { db } from "@/lib/db";
+import { bodyContext, subjectContext } from "@/modules/support/ticket-service";
 
 // People and roles for the Support desk's database tests.
 
@@ -29,3 +31,9 @@ export async function makePerson(label: string, opts: { roles?: RoleSlug[]; mana
 }
 
 export const noticesFor = (userId: string, kind: string) => rows<{ title: string; body: string | null; link: string | null }>(sql`select title, body, link from ops.notifications where user_id = ${userId} and kind = ${kind} order by created_at`);
+
+/** A ticket id with readable encrypted text, for tests that insert rows directly (the queues decrypt whatever is there). */
+export function sealed(): { id: string; subject: string; body: string } {
+  const id = randomUUID();
+  return { id, subject: fieldCrypto().encrypt("A subject", subjectContext(id)), body: fieldCrypto().encrypt("A description of the problem.", bodyContext(id)) };
+}

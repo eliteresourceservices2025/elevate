@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { cache } from "react";
 import { ForbiddenError, authorize, scopeFor, type AuthzUser } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { fieldCrypto } from "@/lib/crypto";
@@ -7,7 +8,7 @@ import { db } from "@/lib/db";
 import { paginate, type PageInfo } from "@/lib/pagination";
 import { listCorrectionsForLink, type LinkableCorrection } from "@/modules/attendance/queries";
 import { writeAudit } from "@/modules/audit/write";
-import { timeChainUserIds, timeDownlineEmployeeIds } from "@/modules/org/service";
+import { timeChainUserIds, timeChainsByEmployee, timeDownlineEmployeeIds } from "@/modules/org/service";
 import { isOverdue, ticketRef, type Category, type Priority, type Route, type Status } from "./rules";
 import { supportTicketEvents, supportTicketFiles, supportTicketMessages, supportTickets } from "./schema";
 import { authzUsers, bodyContext, canHandle, handlerAudience, messageContext, namesOf, standingOn, subjectContext } from "./ticket-service";
@@ -136,7 +137,8 @@ export async function listMyTickets(input: unknown): Promise<TicketPage> {
 }
 
 /** Every ticket (matching the filters) the signed-in person may handle, never their own. Throws when they have no queue at all. */
-async function handled(user: AuthzUser, filters: SQL[]): Promise<Ticket[]> {
+/** The condition for the tickets this person can handle, or null when there are none. Refuses someone who handles nothing. */
+async function handledBy(user: AuthzUser, filters: SQL[]): Promise<SQL | null> {
   const desk = scopeFor(user, "support.handle_desk") === "all";
   const lead = scopeFor(user, "support.handle");
   if (!desk && lead !== "all" && lead !== "team") throw new ForbiddenError("support.handle");
@@ -147,29 +149,23 @@ async function handled(user: AuthzUser, filters: SQL[]): Promise<Ticket[]> {
     const mine = await timeDownlineEmployeeIds(db, user.id);
     if (mine.length > 0) routes.push(and(eq(supportTickets.route, "lead"), inArray(supportTickets.employeeId, mine))!);
   }
-  if (routes.length === 0) return [];
-  return db
-    .select()
-    .from(supportTickets)
-    .where(and(sql`(${sql.join(routes, sql` or `)})`, ne(supportTickets.requesterUserId, user.id), ...filters))
-    .orderBy(desc(supportTickets.createdAt))
-    .limit(1000);
+  if (routes.length === 0) return null;
+  return and(sql`(${sql.join(routes, sql` or `)})`, ne(supportTickets.requesterUserId, user.id), ...filters)!;
 }
 
+/** What deciding "can the named person still handle it" needs from a ticket. */
+type Assigned = Pick<Ticket, "id" | "assigneeUserId" | "requesterUserId" | "employeeId" | "route">;
+
 /** The tickets whose named handler can still handle them (a changed lead or a removed flag makes a ticket unassigned again). */
-async function stillAssigned(tickets: Ticket[]): Promise<Set<string>> {
+async function stillAssigned(tickets: Assigned[]): Promise<Set<string>> {
   const assigned = tickets.filter((t) => t.assigneeUserId);
   const people = await authzUsers(db, assigned.map((t) => t.assigneeUserId!));
-  const chains = new Map<string, string[]>();
+  const chains = await timeChainsByEmployee(db, assigned.flatMap((t) => (t.route === "lead" && t.employeeId ? [t.employeeId] : [])));
   const out = new Set<string>();
   for (const t of assigned) {
     const person = people.get(t.assigneeUserId!);
     if (!person) continue;
-    let chain: string[] = [];
-    if (t.route === "lead" && t.employeeId) {
-      chain = chains.get(t.employeeId) ?? (await timeChainUserIds(db, t.employeeId));
-      chains.set(t.employeeId, chain);
-    }
+    const chain = (t.employeeId ? chains.get(t.employeeId) : undefined) ?? [];
     if (await canHandle(db, person, { requesterUserId: t.requesterUserId, employeeId: t.employeeId, route: t.route as Route }, chain)) out.add(t.id);
   }
   return out;
@@ -182,7 +178,8 @@ export async function listDesk(input: unknown): Promise<TicketPage> {
   const filters: SQL[] = [status ? eq(supportTickets.status, status) : notInArray(supportTickets.status, ["resolved", "closed"])];
   if (category) filters.push(eq(supportTickets.category, category));
   if (priority) filters.push(eq(supportTickets.priority, priority));
-  let tickets = await handled(user, filters);
+  const mine = await handledBy(user, filters);
+  let tickets = mine ? await db.select().from(supportTickets).where(mine).orderBy(desc(supportTickets.createdAt)).limit(1000) : [];
   if (view === "mine") tickets = tickets.filter((t) => t.assigneeUserId === user.id);
   if (view === "unassigned") {
     const taken = await stillAssigned(tickets);
@@ -195,15 +192,35 @@ export async function listDesk(input: unknown): Promise<TicketPage> {
   return { rows: await toRows(paged.rows, now), info: paged.info };
 }
 
-/** For the badge and the dashboard: tickets waiting on this handler (theirs or nobody's), and how many of those are overdue. */
-export async function countDesk(): Promise<{ waiting: number; overdue: number }> {
+/**
+ * For the badge and the dashboard: tickets waiting on this handler (theirs or nobody's), and how many of those are overdue. Read on
+ * every page, so it takes only the columns it needs (never the encrypted text) and is worked out once per request.
+ */
+export const countDesk = cache(async (): Promise<{ waiting: number; overdue: number }> => {
   const user = await requireUser();
-  const tickets = await handled(user, [inArray(supportTickets.status, ["new", "open"])]);
-  const taken = await stillAssigned(tickets);
-  const mine = tickets.filter((t) => t.assigneeUserId === user.id || !taken.has(t.id));
+  const where = await handledBy(user, [inArray(supportTickets.status, ["new", "open"])]);
+  if (!where) return { waiting: 0, overdue: 0 };
+  const tickets = await db
+    .select({
+      id: supportTickets.id,
+      assigneeUserId: supportTickets.assigneeUserId,
+      requesterUserId: supportTickets.requesterUserId,
+      employeeId: supportTickets.employeeId,
+      route: supportTickets.route,
+      status: supportTickets.status,
+      firstRepliedAt: supportTickets.firstRepliedAt,
+      firstReplyDueAt: supportTickets.firstReplyDueAt,
+    })
+    .from(supportTickets)
+    .where(where)
+    .orderBy(desc(supportTickets.createdAt))
+    .limit(1000);
+  // Only tickets named to someone else need checking; one's own count either way.
+  const taken = await stillAssigned(tickets.filter((t) => t.assigneeUserId !== user.id));
+  const waiting = tickets.filter((t) => !taken.has(t.id));
   const now = new Date();
-  return { waiting: mine.length, overdue: mine.filter((t) => isOverdue({ status: t.status as Status, firstRepliedAt: t.firstRepliedAt, firstReplyDueAt: t.firstReplyDueAt }, now)).length };
-}
+  return { waiting: waiting.length, overdue: waiting.filter((t) => isOverdue({ status: t.status as Status, firstRepliedAt: t.firstRepliedAt, firstReplyDueAt: t.firstReplyDueAt }, now)).length };
+});
 
 /** Who a ticket can be given to: the people on its route who can actually handle it. */
 export async function listAssignable(ticketId: string): Promise<{ userId: string; name: string }[]> {

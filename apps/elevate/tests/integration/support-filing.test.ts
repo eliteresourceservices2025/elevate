@@ -8,6 +8,8 @@ import { makePerson, makeUser, noticesFor, rows, uniq, type Person, type TestUse
 const current = vi.hoisted(() => ({ user: null as unknown }));
 vi.mock("@/lib/auth", () => ({ requireUser: vi.fn(async () => current.user) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const limit = vi.hoisted(() => ({ fn: vi.fn(async (_name: string, _key: string) => true) }));
+vi.mock("@/lib/rate-limit", async (original) => ({ ...(await original<typeof import("@/lib/rate-limit")>()), allowRequest: limit.fn }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "198.51.100.41" }) }));
 
 const { setDocumentStorage } = await import("@/modules/documents/storage");
@@ -142,5 +144,17 @@ describe("filing a ticket", () => {
     expect((await actions.requestTicketUpload({ mime: "image/png", size: 100 })).ok).toBe(false);
     expect(await actions.requestTicketUpload({ mime: "image/gif", size: 100 })).toMatchObject({ ok: false });
     expect(await actions.requestTicketUpload({ mime: "image/png", size: 5_000_001 })).toMatchObject({ ok: false });
+  });
+});
+
+describe("the hourly filing limit", () => {
+  it("is not spent on a ticket refused for its day", async () => {
+    const person = await makePerson("sflimit", { managerId: lead.employeeId });
+    as(person.user);
+    const screenshot = await shot();
+    limit.fn.mockClear();
+    const input = { category: "hours", subject: "Clock stopped", details: "The clock stopped at two in the afternoon.", workDate: dayAgo(-1), fileIds: [screenshot] };
+    expect(await actions.createTicket(input)).toEqual({ ok: false, error: "That day is in the future." });
+    expect(limit.fn.mock.calls.filter(([name]) => name === "support")).toHaveLength(0);
   });
 });

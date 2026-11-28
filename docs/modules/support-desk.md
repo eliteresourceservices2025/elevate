@@ -27,7 +27,7 @@ One desk for everything a VA reports (owner decision 2026-11-27). It replaced Co
 `ticket-actions.ts` and `settings-actions.ts` (server actions), `ticket-queries.ts` and `settings-queries.ts`, `ticket-service.ts` (who may do what, audiences, encryption contexts), `rules.ts` (pure), `jobs.ts`.
 
 ## Screenshots
-Private bucket `support-files` (JPEG or PNG, 5 MB, three per ticket), checked by their bytes, opened by 60-second links that are audited, deleted 90 days after close. Screenshots carried over from the old reports stay in `employee-docs`.
+Private bucket `support-files` (JPEG or PNG, 5 MB, three per ticket), checked by their bytes, opened by 60-second links that are audited, deleted 90 days after close. An upload not yet on a ticket counts against the person (six at most, for a day), so the form checks itself before uploading and reuses uploads on a retry (`components/send-ticket.ts`); the daily clean-up deletes the row (only while still unattached) before the file. Screenshots carried over from the old reports stay in `employee-docs`.
 
 ## Jobs
 `support-sweep` every 30 minutes (overdue notice once, auto-close). `evidence-purge` daily also deletes ticket screenshots.

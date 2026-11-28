@@ -78,3 +78,6 @@ export function replyDueText(t: { status: Status; firstRepliedAt: Date | null; f
   const left = t.firstReplyDueAt.getTime() - now.getTime();
   return left < 0 ? `Overdue ${span(-left)}` : `in ${span(left)}`;
 }
+
+/** The refusal for an upload the server no longer has; the form uploads that picture again. */
+export const STALE_UPLOAD = "One of the screenshots is not valid. Add it again.";
