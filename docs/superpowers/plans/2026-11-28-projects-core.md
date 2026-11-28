@@ -29,7 +29,7 @@
 - UI follows `src/ui-conventions.test.ts` (`PageHeader`, `PageContainer` `canvas` for the board, `TabNav`, `FormDialog`, `EmptyState`, status tokens only). No `loading.tsx` on routes that call `notFound()`.
 - Commit locally after tests and a read of the diff. Never push without the owner's OK.
 
-## Decisions made while planning (owner to confirm)
+## Decisions made while planning (approved with the build steps)
 
 1. **A VA assigned to a card reads all of its comments, including ones written before they were added.** The card shows "A VA is assigned and can read every comment" to staff. They see title, dates, checklist and comments; never the board's name, the description, labels or files. They can tick checklist items and comment; they cannot move or edit the card.
 2. Staff must be board members to be assigned. Anyone else assigned gets the card-only view.
@@ -41,9 +41,18 @@
 8. Notifications say what happened, not which card: "A task was assigned to you", with a link.
 9. Templates (`template_id`) wait for P2.
 
-## Design gate (before Tasks 7 to 9)
+## Approved designs (no further design gate)
 
-Already approved: board with card side panel, handler ticket page with "Create task from ticket", My tasks. **Not yet shown:** the Projects list page, board settings (members, columns, labels), the List view, and the VA's card-only view. Show these and get a yes before building those screens.
+The owner approved all screens on 2026-11-28. Where a task says "after the design gate", that is satisfied.
+
+- **Board:** columns of cards; a card opens in a side panel (assignee, due date, priority, labels, checklist, comments).
+- **Handler ticket page:** "Create task from ticket" in the side controls.
+- **My tasks:** grouped by due date, with the board name and ticket number on a row.
+- **Projects list:** "New board", tabs "My boards" and "All boards" (HR and Super Admin only), "Show archived"; each board card shows open and overdue counts, member initials and your role. All boards shows name, owner and member count with "Join" and "Transfer owner".
+- **Board settings:** its own page (`/projects/<boardId>/settings`) with Members (role per person, add, remove), Columns (drag, rename, "Counts as done", add), Labels, and Archive board.
+- **List view:** a table (Card, Column, Assigned, Due, Priority), sortable and paged; a row opens the same side panel.
+- **VA card view:** title, due date, priority, done or not, checklist, comments, a comment box and the no-patient-data line. Staff see "A VA is assigned and can read every comment." on that card.
+- **Decision 1 confirmed:** an assigned VA reads every comment, including earlier ones.
 
 ## Review Focus
 
