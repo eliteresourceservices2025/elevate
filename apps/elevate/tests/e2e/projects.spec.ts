@@ -136,3 +136,28 @@ test("the team adds cards, moves them, and works on one in its side panel", asyn
   await expect(hrPage.getByRole("row").filter({ hasText: "Order laptops" })).toBeVisible(slow);
   await expect(hrPage.getByRole("row").filter({ hasText: "Prepare contracts" })).toBeVisible();
 });
+
+test("the assigned contractor/VA works on the task from My tasks, and sees only the task", async () => {
+  test.setTimeout(240_000);
+  await vaPage.goto("/tasks");
+  const later = vaPage.getByRole("region", { name: "Later" });
+  await expect(later.getByRole("link", { name: "Prepare contracts" })).toBeVisible(slow);
+  await expect(vaPage.getByText(boardName)).toHaveCount(0);
+
+  await later.getByRole("link", { name: "Prepare contracts" }).click();
+  const panel = vaPage.getByRole("dialog", { name: "Prepare contracts" });
+  await expect(panel.getByText(`Contracts go out on Monday ${stamp}`)).toBeVisible(slow);
+  await (await hydrated(panel.getByRole("checkbox", { name: "Collect signed forms" }))).check();
+  await expect(panel.getByRole("checkbox", { name: "Collect signed forms" })).toBeChecked();
+  await panel.getByLabel("Add a comment").fill(`Forms are signed ${stamp}`);
+  await panel.getByRole("button", { name: "Send comment" }).click();
+  await expect(panel.getByText(`Forms are signed ${stamp}`)).toBeVisible(slow);
+  await expect(panel.getByText("Never include client or patient information.")).toBeVisible();
+  for (const name of ["Description", "Files", "Labels", "Assigned"]) await expect(panel.getByRole("heading", { name, exact: true })).toHaveCount(0);
+  await expect(panel.getByLabel("Column")).toHaveCount(0);
+  await expect(panel.getByLabel("Due date")).toHaveCount(0);
+  await expect(panel.getByText(boardName)).toHaveCount(0);
+
+  await vaPage.reload();
+  await expect(vaPage.getByRole("dialog", { name: "Prepare contracts" }).getByRole("checkbox", { name: "Collect signed forms" })).toBeChecked(slow);
+});

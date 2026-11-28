@@ -61,6 +61,7 @@ export type CardDetail = AssigneeCard & {
   access: MemberRole;
   boardId: string;
   boardName: string;
+  boardArchived: boolean;
   description: string;
   archived: boolean;
   columnId: string;
@@ -264,6 +265,7 @@ export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard
     access,
     boardId: board.id,
     boardName: board.name,
+    boardArchived: Boolean(board.archivedAt),
     description: card.descriptionEnc ? fieldCrypto().decrypt(card.descriptionEnc, descriptionContext(card.id)) : "",
     archived: Boolean(card.archivedAt),
     columnId: card.columnId,
