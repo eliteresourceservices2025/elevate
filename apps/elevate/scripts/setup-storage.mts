@@ -30,6 +30,8 @@ const BUCKETS: { name: string; types: string[]; maxBytes: number }[] = [
   { name: "activity-shots", types: ["image/jpeg", "image/png"], maxBytes: 512 * 1024 },
   // Support ticket screenshots: JPEG or PNG, 5 MB, deleted 90 days after the ticket closes.
   { name: "support-files", types: ["image/jpeg", "image/png"], maxBytes: 5 * 1000 * 1000 },
+  // Files on project cards: documents and pictures up to 10 MB (the app also checks the real type by its bytes). Private, signed links only.
+  { name: "project-files", types: [FILE_TYPES.pdf.mime, FILE_TYPES.jpg.mime, FILE_TYPES.png.mime, FILE_TYPES.webp.mime, FILE_TYPES.doc.mime, FILE_TYPES.docx.mime], maxBytes: MAX_FILE_BYTES },
   // ELEVATE Tracker App installers and update files (registered by pnpm tracker:build). Not reachable except through signed links.
   { name: "tracker-builds", types: ["application/octet-stream", "application/x-msi", "application/x-msdownload", "application/x-apple-diskimage", "application/gzip"], maxBytes: 100 * 1024 * 1024 },
 ];

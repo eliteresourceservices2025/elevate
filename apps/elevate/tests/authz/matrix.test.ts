@@ -196,6 +196,10 @@ const EXPECTED: Record<string, string> = {
   "support.handle_desk": "A A - - - -", // plus the support agent flag
   "support.manage_settings": "A A - - - -",
   "support.designate_agent": "A - - - - -",
+  "projects.create_board": "A A A A A -", // internal staff run boards; a contractor/VA never does
+  "projects.use": "A A A A A -", // plus board membership, checked in the service
+  "projects.manage_all": "A A - - - -",
+  "projects.my_tasks": "O O O O O O", // a VA sees the cards they are assigned to
   "help.view": "A A A A A A",
   "incidents.report": "O O O O O O",
   "incidents.handle": "A A - - - -", // plus the Privacy Officer flag
