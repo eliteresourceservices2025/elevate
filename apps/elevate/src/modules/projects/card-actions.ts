@@ -29,6 +29,7 @@ import {
   touchCard,
   type Tx,
 } from "./service";
+import { resolvableTicket, ticketOwner } from "./ticket-link";
 import { addItemSchema, assigneesSchema, cardRefSchema, createCardSchema, itemRefSchema, moveCardSchema, tickItemSchema, updateCardSchema } from "./validators";
 
 // Cards. Staff changes need an owner or editor of the board; ticking a checklist item is also open to the card's assignee. Descriptions
@@ -133,6 +134,7 @@ export async function moveCard(input: unknown): Promise<ActionResult<{ resolveTi
     const parsed = moveCardSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const { cardId, columnId, beforeCardId } = parsed.data;
+    let resolveTicketId: string | null = null;
     const boardId = await db.transaction(async (tx) => {
       const { card } = await cardForWrite(tx, actor, cardId, "edit_card");
       const column = await columnOnBoard(tx, card.boardId, columnId);
@@ -156,12 +158,13 @@ export async function moveCard(input: unknown): Promise<ActionResult<{ resolveTi
       await tx.update(cards).set({ columnId, rank, completedAt: column.isDone ? (card.completedAt ?? new Date()) : null }).where(eq(cards.id, cardId));
       if (columnId === card.columnId) await cardEvent(tx, cardId, actor.id, "order");
       else await cardEvent(tx, cardId, actor.id, "column", card.columnId, columnId);
+      if (column.isDone && !card.completedAt && card.ticketId) resolveTicketId = await resolvableTicket(tx, actor, card.ticketId);
       await audit(tx, actor, "card_move", cardId, { columnId });
       await touchCard(tx, card);
       return card.boardId;
     });
     refresh(boardId);
-    return { ok: true, data: { resolveTicketId: null } };
+    return { ok: true, data: { resolveTicketId } };
   });
 }
 
@@ -181,6 +184,7 @@ export async function setAssignees(input: unknown): Promise<ActionResult> {
       const removed = have.filter((id) => !userIds.includes(id));
       if (added.length === 0 && removed.length === 0) return card.boardId;
       if (added.length > 0) {
+        if (card.ticketId && added.includes((await ticketOwner(tx, card.ticketId))?.requesterUserId ?? "")) throw new ActionFailure("The person who sent the ticket cannot be assigned to its task.");
         const members = (await tx.select({ id: boardMembers.userId }).from(boardMembers).where(and(eq(boardMembers.boardId, card.boardId), inArray(boardMembers.userId, added)))).map((r) => r.id);
         const active = await activePersonIds(tx, added);
         const staff = await staffIds(tx, added);

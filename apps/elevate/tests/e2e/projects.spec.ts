@@ -161,3 +161,40 @@ test("the assigned contractor/VA works on the task from My tasks, and sees only 
   await vaPage.reload();
   await expect(vaPage.getByRole("dialog", { name: "Prepare contracts" }).getByRole("checkbox", { name: "Collect signed forms" })).toBeChecked(slow);
 });
+
+test("a handler turns a support ticket into a task and resolves the ticket when it is done", async () => {
+  test.setTimeout(300_000);
+  const subject = `Broken headset ${stamp}`;
+  await vaPage.goto("/support");
+  await (await hydrated(vaPage.getByRole("button", { name: "New ticket" }))).click();
+  await vaPage.getByRole("radio", { name: /^Other/ }).check();
+  await vaPage.getByLabel("Short title").fill(subject);
+  await vaPage.getByLabel("What happened?").fill("The left side of my headset stopped working this morning.");
+  await vaPage.getByRole("button", { name: "Send ticket" }).click();
+  await vaPage.waitForURL(/\/support\/[0-9a-f-]{36}/, slow);
+  const ticketUrl = vaPage.url();
+  const ticketId = ticketUrl.split("/").pop()!;
+
+  await hrPage.goto(`/support-desk/${ticketId}`);
+  const task = hrPage.getByRole("region", { name: "Project task" });
+  await (await hydrated(task.getByRole("button", { name: "Create task from ticket" }))).click();
+  await hrPage.getByRole("combobox", { name: "Board", exact: true }).selectOption({ label: boardName });
+  await expect(hrPage.getByLabel("Task title")).toHaveValue(/^Follow up HD-\d{4}$/);
+  await hrPage.getByRole("button", { name: "Create task", exact: true }).click();
+  await task.getByRole("link", { name: "Open the task" }).click(slow);
+  await hrPage.waitForURL(/\/projects\/[0-9a-f-]{36}\?card=/, slow);
+  const panel = hrPage.getByRole("dialog", { name: /^Follow up HD-/ });
+  await expect(panel.getByText(/^From ticket HD-/)).toBeVisible(slow);
+  await (await hydrated(panel.getByLabel("Column"))).selectOption({ label: "Done" });
+  const ask = hrPage.getByRole("alertdialog", { name: /^Resolve HD-\d{4} too\?$/ });
+  await ask.getByRole("button", { name: "Resolve ticket" }).click(slow);
+
+  await expect
+    .poll(async () => {
+      await vaPage.goto(ticketUrl);
+      return vaPage.getByText("Resolved").count();
+    }, slow)
+    .toBeGreaterThan(0);
+  await expect(vaPage.getByText("Follow up HD-")).toHaveCount(0);
+  await expect(vaPage.getByRole("region", { name: "Project task" })).toHaveCount(0);
+});

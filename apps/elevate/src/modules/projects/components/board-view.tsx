@@ -8,11 +8,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { createCard, moveCard } from "../card-actions";
+import { createCard } from "../card-actions";
 import type { BoardView as Board, CardChip } from "../card-queries";
 import { CARD_TITLE_MAX, CARD_TITLE_MIN } from "../rules";
 import { CardChipView } from "./card-chip";
 import { NO_PATIENT_DATA } from "./shared";
+import { useMoveCard } from "./use-move-card";
 import { useRun } from "./use-run";
 
 const SHOWN = 25; // cards per column before "Show more"
@@ -125,7 +126,7 @@ function BoardColumn({ boardId, column, columns, canEdit, pending, move }: { boa
 
 /** The board. Drag a card by its grip (mouse, finger, or space and the arrow keys), or use the card's "Move to" menu. */
 export function BoardView({ view, canEdit }: { view: Board; canEdit: boolean }) {
-  const { run, pending } = useRun();
+  const { move: send, pending } = useMoveCard();
   const [columns, setColumns] = useState(view.columns);
   const [seen, setSeen] = useState(view.columns);
   // Whatever the server says wins when the page's data changes; between, a move shows at once.
@@ -138,7 +139,7 @@ export function BoardView({ view, canEdit }: { view: Board; canEdit: boolean }) 
 
   const move: Move = (cardId, columnId, beforeCardId) => {
     setColumns((now) => moved(now, cardId, columnId, beforeCardId));
-    run(() => moveCard({ cardId, columnId, beforeCardId }));
+    send({ cardId, columnId, beforeCardId }, columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.ticketRef ?? null);
   };
 
   const onDragStart = ({ active }: DragStartEvent) => setActive(columns.flatMap((c) => c.cards).find((c) => c.id === active.id) ?? null);

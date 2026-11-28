@@ -14,6 +14,7 @@ import { DUE_GROUPS, PRIORITIES, dueGroup, type DueGroup, type LabelTone, type M
 import { boardColumns, boardLabels, boards, cardAssignees, cardChecklistItems, cardCommentRevisions, cardComments, cardEvents, cardFiles, cardLabels, cardWatchers, cards } from "./schema";
 import { boardAccess, boardMemberList, cardAccess, commentContext, descriptionContext, itemContext, revisionContext, staffIds, todayFor } from "./service";
 import type { Label, Member, Person } from "./board-queries";
+import { ticketOwner } from "./ticket-link";
 import { cardListSchema } from "./validators";
 
 // Reading cards. Every query starts with requireUser(); pages wrap them in orNotFound(). A card or board that does not exist reads the
@@ -254,10 +255,12 @@ export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard
     const staff = await staffIds(db);
     const others = active.map((u) => u.id).filter((id) => !staff.has(id) && !members.some((m) => m.userId === id));
     const names = await namesOf(db, others);
+    // The person who sent the ticket cannot be put on its task.
+    const requester = card.ticketId ? (await ticketOwner(db, card.ticketId))?.requesterUserId : null;
     assignable = [
       ...members.filter((m) => staff.has(m.userId)).map(({ userId, name }) => ({ userId, name })),
       ...others.map((userId) => ({ userId, name: names.get(userId) ?? "Unknown" })).sort((a, b) => a.name.localeCompare(b.name)),
-    ];
+    ].filter((p) => p.userId !== requester);
   }
 
   return {

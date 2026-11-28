@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Textarea } from "@/components/ui/textarea";
 import { useUnsavedChanges } from "@/components/unsaved-changes";
 import { activityText } from "../activity-text";
-import { archiveCard, moveCard, restoreCard, setAssignees, updateCard } from "../card-actions";
+import { archiveCard, restoreCard, setAssignees, updateCard } from "../card-actions";
 import type { CardDetail } from "../card-queries";
 import { setWatching } from "../comment-actions";
 import { CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, PRIORITIES, PRIORITY_LABELS } from "../rules";
@@ -23,6 +23,7 @@ import { CardFiles } from "./card-files";
 import { Checklist } from "./checklist";
 import { Comments } from "./comments";
 import { LabelChip, NO_PATIENT_DATA } from "./shared";
+import { useMoveCard } from "./use-move-card";
 import { useRun } from "./use-run";
 
 /** A text box that follows the server until it is edited, so a reload never overwrites what is being typed. */
@@ -38,6 +39,7 @@ function useDraft(saved: string) {
 
 function Fields({ card, canEdit }: { card: CardDetail; canEdit: boolean }) {
   const { run, pending } = useRun();
+  const { move, pending: moving } = useMoveCard();
   const [title, setTitle, titleChanged] = useDraft(card.title);
   const [description, setDescription, descriptionChanged] = useDraft(card.description);
   const [start, setStart] = useDraft(card.startDate ?? "");
@@ -71,7 +73,7 @@ function Fields({ card, canEdit }: { card: CardDetail; canEdit: boolean }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="card-column">Column</Label>
-          <NativeSelect id="card-column" value={card.columnId} disabled={!canEdit || pending} onChange={(e) => run(() => moveCard({ cardId: card.id, columnId: e.target.value, beforeCardId: null }))}>
+          <NativeSelect id="card-column" value={card.columnId} disabled={!canEdit || pending || moving} onChange={(e) => move({ cardId: card.id, columnId: e.target.value, beforeCardId: null }, card.ticketRef)}>
             {card.columns.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

@@ -15,6 +15,7 @@ const cards = await import("@/modules/projects/card-actions");
 const queries = await import("@/modules/projects/card-queries");
 const comments = await import("@/modules/projects/comment-actions");
 const files = await import("@/modules/projects/file-actions");
+const link = await import("@/modules/projects/ticket-link-actions");
 
 const NO_ACCESS = "You do not have access to do that.";
 const STAFF: RoleSlug[] = ["super_admin", "hr_admin", "team_lead", "recruiter", "executive"];
@@ -36,6 +37,7 @@ const staffOnly: (() => Promise<Result>)[] = [
   () => cards.removeItem({ itemId: ID }),
   () => cards.archiveCard({ cardId: ID }),
   () => cards.restoreCard({ cardId: ID }),
+  () => link.createCardFromTicket({ ticketId: ID, boardId: ID, columnId: ID, title: "Follow up" }),
   () => files.requestCardUpload({ cardId: ID, name: "a.pdf", mime: "application/pdf", size: 10 }),
   () => files.finalizeCardUpload({ fileId: ID }),
   () => files.openCardFile({ fileId: ID }),
