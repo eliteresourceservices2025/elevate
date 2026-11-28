@@ -75,3 +75,64 @@ test("a contractor/VA has no Projects menu and finds nothing there", async () =>
   await vaPage.goto("/projects");
   await expect(vaPage.getByText(/not found|could not be found/i).first()).toBeVisible(slow);
 });
+
+test("the team adds cards, moves them, and works on one in its side panel", async ({ browser }) => {
+  test.setTimeout(420_000);
+  await hrPage.goto(boardUrl);
+  const backlog = hrPage.getByRole("region", { name: /^Backlog/ });
+  const done = hrPage.getByRole("region", { name: /^Done/ });
+  const doing = hrPage.getByRole("region", { name: /^In progress/ });
+  for (const title of ["Order laptops", "Prepare contracts"]) {
+    await (await hydrated(backlog.getByLabel("New task in Backlog"))).fill(title);
+    await backlog.getByRole("button", { name: "Add task" }).click();
+    await expect(backlog.getByRole("link", { name: title })).toBeVisible(slow);
+  }
+
+  // Keyboard: pick the card up, go right twice, drop
+  const handle = backlog.getByRole("button", { name: /^Drag Order laptops/ });
+  await handle.focus();
+  for (const key of ["Space", "ArrowRight", "ArrowRight", "Space"]) {
+    await hrPage.keyboard.press(key);
+    await hrPage.waitForTimeout(250);
+  }
+  await expect(done.getByRole("link", { name: "Order laptops" })).toBeVisible(slow);
+
+  await backlog.getByLabel("Move Prepare contracts to").selectOption({ label: "In progress" });
+  await expect(doing.getByRole("link", { name: "Prepare contracts" })).toBeVisible(slow);
+
+  // A second person on the same board sees changes without reloading
+  const other = await signedIn(browser, lead);
+  await other.goto(boardUrl);
+  await expect(other.getByRole("link", { name: "Prepare contracts" })).toBeVisible(slow);
+  await other.getByRole("link", { name: "Prepare contracts" }).click();
+  const otherPanel = other.getByRole("dialog", { name: "Prepare contracts" });
+  await (await hydrated(otherPanel.getByLabel("Add a comment"))).fill("A half written thought");
+
+  await doing.getByRole("link", { name: "Prepare contracts" }).click();
+  await hrPage.waitForURL(/\?card=[0-9a-f-]{36}/, slow);
+  const panel = hrPage.getByRole("dialog", { name: "Prepare contracts" });
+  await (await hydrated(panel.getByLabel("Assign a person"))).selectOption({ label: `Vina Va${stamp}` });
+  await expect(panel.getByText("A VA is assigned and can read every comment.")).toBeVisible(slow);
+  await panel.getByLabel("Due date").fill("2031-05-20");
+  await panel.getByLabel("Due date").blur();
+  await panel.getByLabel("New checklist item").fill("Collect signed forms");
+  await panel.getByRole("button", { name: "Add item" }).click();
+  await expect(panel.getByRole("checkbox", { name: "Collect signed forms" })).toBeVisible(slow);
+  await panel.getByLabel("Add a comment").fill(`Contracts go out on Monday ${stamp}`);
+  await panel.getByRole("button", { name: "Send comment" }).click();
+  await expect(panel.getByText(`Contracts go out on Monday ${stamp}`)).toBeVisible(slow);
+
+  await hrPage.reload();
+  const reopened = hrPage.getByRole("dialog", { name: "Prepare contracts" });
+  await expect(reopened.getByLabel("Due date")).toHaveValue("2031-05-20", slow);
+
+  // The other screen catches up within 30 seconds, and keeps what was being typed
+  await expect(otherPanel.getByText(`Contracts go out on Monday ${stamp}`)).toBeVisible({ timeout: 45_000 });
+  await expect(otherPanel.getByLabel("Add a comment")).toHaveValue("A half written thought");
+  await other.context().close();
+
+  await (await hydrated(reopened.getByRole("button", { name: "Close" }))).click();
+  await hrPage.getByRole("link", { name: "List", exact: true }).click();
+  await expect(hrPage.getByRole("row").filter({ hasText: "Order laptops" })).toBeVisible(slow);
+  await expect(hrPage.getByRole("row").filter({ hasText: "Prepare contracts" })).toBeVisible();
+});
