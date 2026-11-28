@@ -1,61 +1,39 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/authz";
-import { orNotFound } from "@/lib/or-not-found";
 import { FormDialog } from "@/components/form-dialog";
-import { TabNav } from "@/components/tab-nav";
-import { SupportForm, SupportList } from "@/modules/support/components/support-panels";
-import { listMySupportRequests, listSupportInbox } from "@/modules/support/queries";
-import { supportEmail } from "@/modules/support/service";
-import { PageHeader } from "@/components/page-header";
 import { PageContainer } from "@/components/page-container";
+import { PageHeader } from "@/components/page-header";
+import { PagerLinks } from "@/components/pager";
+import { orNotFound } from "@/lib/or-not-found";
+import { parsePaging } from "@/lib/pagination";
+import { MyTicketList } from "@/modules/support/components/ticket-list";
+import { NewTicketForm } from "@/modules/support/components/new-ticket-form";
+import { CATEGORIES, type Category } from "@/modules/support/rules";
+import { listMyTickets } from "@/modules/support/ticket-queries";
 
-export const metadata: Metadata = { title: "Contact support" };
+export const metadata: Metadata = { title: "Support" };
 
 export default async function SupportPage({ searchParams }: PageProps<"/support">) {
-  const user = await requireUser();
   const params = await searchParams;
   const from = typeof params.from === "string" && /^\/(?!\/)[A-Za-z0-9/_\-.?=&%#]{0,199}$/.test(params.from) ? params.from : null;
-  const isManager = can(user, "support.manage");
-  const tab = isManager && params.tab !== "mine" ? "inbox" : "mine";
-  const [mine, inbox] = await Promise.all([tab === "mine" ? orNotFound(listMySupportRequests()) : Promise.resolve(null), tab === "inbox" && isManager ? orNotFound(listSupportInbox()) : Promise.resolve(null)]);
+  const category = CATEGORIES.find((c): c is Category => c === params.category) ?? null;
+  const mine = await orNotFound(listMyTickets(parsePaging(params)));
 
   return (
-    <PageContainer width="form">
+    <PageContainer width="wide">
       <PageHeader
-        title="Contact support"
-        description={
-          <p>
-            Something not working, or you cannot sign in? Tell us here. You can also email{" "}
-            <a href={`mailto:${supportEmail()}`} className="text-primary underline-offset-4 hover:underline">
-              {supportEmail()}
-            </a>
-            .
-          </p>
-        }
+        title="Support"
+        description={<p>Something not working, or a problem with your hours? Send a ticket and follow the answer here.</p>}
         actions={
-          <>
-            {/* A link that asks for support from another page (it carries ?from=) opens the form straight away */}
-            <FormDialog label="Send a request to support" title="Contact support" defaultOpen={Boolean(from)} size="lg">
-              <SupportForm page={from} email={user.email} />
-            </FormDialog>
-          </>
+          // A link from another page (it carries ?from= or ?category=) opens the form straight away
+          <FormDialog label="New ticket" title="New ticket" defaultOpen={Boolean(from || category)} size="lg">
+            <NewTicketForm initialCategory={category} from={from} />
+          </FormDialog>
         }
       />
-
-      {isManager ? <TabNav label="Contact support sections" current={tab} items={[{ key: "inbox", label: "Support inbox", href: "/support" }, { key: "mine", label: "My requests", href: "/support?tab=mine" }]} /> : null}
-
-      {mine ? (
-        <section aria-label="Your requests" className="space-y-3">
-          <SupportList rows={mine} canManage={false} empty="You have not sent any requests." />
-        </section>
-      ) : null}
-
-      {inbox ? (
-        <section aria-label="Support inbox" className="space-y-3">
-          <SupportList rows={inbox} canManage empty="Nobody has sent a request yet." />
-        </section>
-      ) : null}
+      <section aria-label="Your tickets" className="space-y-3">
+        <MyTicketList rows={mine.rows} />
+        {mine.rows.length > 0 ? <PagerLinks info={mine.info} basePath="/support" label="tickets" /> : null}
+      </section>
     </PageContainer>
   );
 }
