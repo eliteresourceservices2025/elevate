@@ -11,8 +11,8 @@ import { supportTickets } from "@/modules/support/schema";
 import { ticketRef } from "@/modules/support/rules";
 import { namesOf } from "@/modules/support/ticket-service";
 import { DUE_GROUPS, PRIORITIES, dueGroup, type DueGroup, type LabelTone, type MemberRole, type Priority } from "./rules";
-import { boardColumns, boardLabels, boards, cardAssignees, cardChecklistItems, cardEvents, cardLabels, cards } from "./schema";
-import { boardAccess, boardMemberList, cardAccess, descriptionContext, itemContext, staffIds, todayFor } from "./service";
+import { boardColumns, boardLabels, boards, cardAssignees, cardChecklistItems, cardCommentRevisions, cardComments, cardEvents, cardLabels, cardWatchers, cards } from "./schema";
+import { boardAccess, boardMemberList, cardAccess, commentContext, descriptionContext, itemContext, revisionContext, staffIds, todayFor } from "./service";
 import type { Label, Member, Person } from "./board-queries";
 import { cardListSchema } from "./validators";
 
@@ -74,6 +74,9 @@ export type CardDetail = AssigneeCard & {
   boardLabels: Label[];
   activity: CardActivity[];
   ticketRef: string | null;
+  watching: boolean;
+  /** Who can be mentioned in a comment: people who can open this card. */
+  mentionable: Person[];
 };
 
 export const isMemberCard = (card: CardDetail | AssigneeCard): card is CardDetail => "access" in card;
@@ -177,8 +180,17 @@ async function itemsOf(cardId: string): Promise<CardItem[]> {
   return rows.map((i) => ({ id: i.id, text: fieldCrypto().decrypt(i.textEnc, itemContext(i.id)), done: Boolean(i.doneAt) }));
 }
 
-async function commentsOf(_cardId: string, _viewerId: string): Promise<CardComment[]> {
-  return [];
+/** Every comment on the card, oldest first, showing the newest revision. A removed one carries no text. */
+async function commentsOf(cardId: string, viewerId: string): Promise<CardComment[]> {
+  const rows = await db.select().from(cardComments).where(eq(cardComments.cardId, cardId)).orderBy(asc(cardComments.createdAt), asc(cardComments.id));
+  if (rows.length === 0) return [];
+  const revisions = await db.select().from(cardCommentRevisions).where(inArray(cardCommentRevisions.commentId, rows.map((r) => r.id))).orderBy(asc(cardCommentRevisions.createdAt));
+  const names = await namesOf(db, rows.map((r) => r.authorUserId));
+  return rows.map((r) => {
+    const revision = revisions.filter((v) => v.commentId === r.id).at(-1);
+    const body = r.removedAt ? "" : revision ? fieldCrypto().decrypt(revision.bodyEnc, revisionContext(r.id, revision.id)) : fieldCrypto().decrypt(r.bodyEnc, commentContext(r.id));
+    return { id: r.id, authorName: names.get(r.authorUserId) ?? "Unknown", mine: r.authorUserId === viewerId, body, createdAt: r.createdAt.toISOString(), edited: Boolean(revision) && !r.removedAt, removed: Boolean(r.removedAt) };
+  });
 }
 
 async function activityOf(cardId: string, columnNames: Map<string, string>): Promise<CardActivity[]> {
@@ -254,6 +266,8 @@ export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard
     boardLabels: labels,
     activity: await activityOf(card.id, new Map(columns.map((c) => [c.id, c.name]))),
     ticketRef: card.ticketId ? (refs.get(card.ticketId) ?? null) : null,
+    watching: (await db.select({ id: cardWatchers.userId }).from(cardWatchers).where(and(eq(cardWatchers.cardId, card.id), eq(cardWatchers.userId, user.id)))).length > 0,
+    mentionable: [...members.map(({ userId, name }) => ({ userId, name })), ...assignees.filter((a) => !a.member).map(({ userId, name }) => ({ userId, name }))].filter((p) => p.userId !== user.id),
   };
 }
 

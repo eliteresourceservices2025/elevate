@@ -2,6 +2,7 @@ import "server-only";
 import { DEFAULT_TIMEZONE, SECONDARY_TIMEZONE, formatInZone } from "@/lib/time";
 import { purgeShots, rebuildActivityMinutes, runTrackerOfflineAlerts } from "@/modules/activity/jobs";
 import { purgeEvidence, purgeSelfies, rebuildAttendanceDays, runExtraHoursReminders, runHrApprovalSummary, runLeadApprovalReminders, runMissedClockouts, runOverbreakAlerts, runQuietSessionAlerts, runWeeklyExtraHoursNotice } from "@/modules/attendance/jobs";
+import { runCardDueReminders } from "@/modules/projects/jobs";
 import { purgeSupportFiles, runSupportSweep } from "@/modules/support/jobs";
 import { runAckReminders } from "@/modules/announcements/jobs";
 import { purgeOrphanContentFiles } from "@/modules/announcements/content-files";
@@ -102,7 +103,7 @@ export const documentPendingCleanup = inngest.createFunction(
 /** Daily at 1:30 AM: acknowledgment reminders (3 days before, the due day, weekly while overdue). */
 export const acknowledgmentReminders = inngest.createFunction(
   { id: "acknowledgment-reminders", triggers: { cron: `TZ=${DEFAULT_TIMEZONE} 30 1 * * *` } },
-  async ({ step }) => step.run("remind", () => track("acknowledgment-reminders", () => runAckReminders(todayInZone()))),
+  async ({ step }) => step.run("remind", () => track("acknowledgment-reminders", async () => ({ acknowledgments: await runAckReminders(todayInZone()), cardsDue: await runCardDueReminders(todayInZone()) }))),
 );
 
 /** Weekdays at 8:00 AM Manila time: queue the daily digest for people with unread notifications. */

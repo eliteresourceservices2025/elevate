@@ -11,7 +11,7 @@ import { userRoles, users } from "@/modules/core/schema";
 import { employees } from "@/modules/people/schema";
 import { namesOf } from "@/modules/support/ticket-service";
 import { STAFF_ROLES, evenRanks, rankBetween, allows, type Access, type Doing, type MemberRole } from "./rules";
-import { boardColumns, boardMembers, boards, cardAssignees, cardEvents, cards } from "./schema";
+import { boardColumns, boardMembers, boards, cardAssignees, cardEvents, cardWatchers, cards } from "./schema";
 
 // The gates and shared steps of boards. Server-only (not actions): callers run requireUser() and authorize() first.
 
@@ -90,6 +90,8 @@ export async function todayFor(executor: Executor, userId: string, now = new Dat
 
 export const descriptionContext = (cardId: string) => `card:${cardId}:description`;
 export const itemContext = (itemId: string) => `card_item:${itemId}`;
+export const commentContext = (commentId: string) => `card_comment:${commentId}`;
+export const revisionContext = (commentId: string, revisionId: string) => `card_comment_rev:${commentId}:${revisionId}`;
 
 /**
  * The card, its board and what this person is on it. A board member acts by their role (and nothing else, even when also assigned); a
@@ -168,6 +170,7 @@ export async function insertCard(tx: Tx, actor: { id: string; email: string }, i
   const now = new Date();
   await tx.insert(cards).values({ id, boardId: input.boardId, columnId: column.id, title: input.title, ticketId: input.ticketId ?? null, rank: await endRank(tx, column.id), completedAt: column.isDone ? now : null, createdBy: actor.id, createdAt: now, updatedAt: now });
   await cardEvent(tx, id, actor.id, "created", null, column.id);
+  await tx.insert(cardWatchers).values({ cardId: id, userId: actor.id });
   await writeAudit({ actor, action: "projects.card_create", targetType: "project_card", targetId: id, metadata: { boardId: input.boardId } }, tx);
   await touchBoard(tx, input.boardId);
   return id;

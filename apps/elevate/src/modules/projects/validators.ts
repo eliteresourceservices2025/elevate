@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, COLUMN_NAME_MAX, ITEM_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_ASSIGNEES, MAX_LABELS, MEMBER_ROLES, PRIORITIES } from "./rules";
+import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, COLUMN_NAME_MAX, ITEM_MAX, COMMENT_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_ASSIGNEES, MAX_LABELS, MEMBER_ROLES, PRIORITIES } from "./rules";
 
 // One schema per projects action, used by the forms and the server.
 
@@ -44,6 +44,12 @@ export const assigneesSchema = z.object({ cardId: id, userIds: z.array(id).max(M
 export const addItemSchema = z.object({ cardId: id, text: z.string().trim().min(1, "Write the item").max(ITEM_MAX, `Use ${ITEM_MAX} characters or fewer`) });
 export const tickItemSchema = z.object({ itemId: id, done: z.boolean() });
 export const itemRefSchema = z.object({ itemId: id });
+
+const commentBody = z.string().trim().min(1, "Write a comment").max(COMMENT_MAX, `Use ${COMMENT_MAX.toLocaleString("en-US")} characters or fewer`);
+export const addCommentSchema = z.object({ cardId: id, body: commentBody });
+export const editCommentSchema = z.object({ commentId: id, body: commentBody });
+export const commentRefSchema = z.object({ commentId: id });
+export const watchingSchema = z.object({ cardId: id, watching: z.boolean() });
 
 export const CARD_SORTS = ["column", "-column", "card", "-card", "assigned", "-assigned", "due", "-due", "priority", "-priority"] as const;
 export const cardListSchema = z.object({

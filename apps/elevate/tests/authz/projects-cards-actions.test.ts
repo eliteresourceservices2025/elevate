@@ -13,6 +13,7 @@ vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => true) }));
 
 const cards = await import("@/modules/projects/card-actions");
 const queries = await import("@/modules/projects/card-queries");
+const comments = await import("@/modules/projects/comment-actions");
 
 const NO_ACCESS = "You do not have access to do that.";
 const STAFF: RoleSlug[] = ["super_admin", "hr_admin", "team_lead", "recruiter", "executive"];
@@ -35,7 +36,13 @@ const staffOnly: (() => Promise<Result>)[] = [
   () => cards.archiveCard({ cardId: ID }),
   () => cards.restoreCard({ cardId: ID }),
 ];
-const assigneeToo: (() => Promise<Result>)[] = [() => cards.tickItem({ itemId: ID, done: true })];
+const assigneeToo: (() => Promise<Result>)[] = [
+  () => cards.tickItem({ itemId: ID, done: true }),
+  () => comments.addComment({ cardId: ID, body: "Hello" }),
+  () => comments.editComment({ commentId: ID, body: "Hello" }),
+  () => comments.removeComment({ commentId: ID }),
+  () => comments.setWatching({ cardId: ID, watching: true }),
+];
 
 describe("card actions, every role", () => {
   for (const role of ROLE_SLUGS) {

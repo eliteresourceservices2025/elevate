@@ -9,6 +9,7 @@ import { fieldCrypto } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { ActionFailure, fail, runAction, type ActionResult } from "@/lib/run-action";
 import { writeAudit } from "@/modules/audit/write";
+import { tell, watch } from "./notices";
 import { MAX_ITEMS, evenRanks, rankBetween } from "./rules";
 import { boardColumns, boardLabels, boardMembers, cardAssignees, cardChecklistItems, cardLabels, cards } from "./schema";
 import {
@@ -190,6 +191,8 @@ export async function setAssignees(input: unknown): Promise<ActionResult> {
         await tx.insert(cardAssignees).values(added.map((userId) => ({ cardId, userId })));
       }
       if (removed.length > 0) await tx.delete(cardAssignees).where(and(eq(cardAssignees.cardId, cardId), inArray(cardAssignees.userId, removed)));
+      await watch(tx, cardId, added);
+      await tell(tx, card, added.filter((id) => id !== actor.id), "assigned");
       for (const id of added) await cardEvent(tx, cardId, actor.id, "assigned", null, id);
       for (const id of removed) await cardEvent(tx, cardId, actor.id, "unassigned", id, null);
       await audit(tx, actor, "card_assign", cardId, { added, removed });
