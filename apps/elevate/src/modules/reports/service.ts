@@ -22,7 +22,7 @@ export type ReportStanding = {
 };
 
 type Subject = { employeeId: string; userId: string | null; name: string };
-type EmployeeTable = "time.tech_issue_reports" | "time.clock_corrections" | "time.extra_hours_requests" | "time.makeup_requests" | "time.leave_requests";
+type EmployeeTable = "time.clock_corrections" | "time.extra_hours_requests" | "time.makeup_requests" | "time.leave_requests";
 
 async function employeeSubject(executor: Executor, table: EmployeeTable, id: string): Promise<Subject | null> {
   const [row] = (await executor.execute(sql`
@@ -31,8 +31,7 @@ async function employeeSubject(executor: Executor, table: EmployeeTable, id: str
   return row ? { employeeId: row.employee_id, userId: row.user_id, name: reportName({ first: row.first, last: row.last, preferred: row.preferred }) } : null;
 }
 
-const TABLES: Record<Exclude<ReportType, "support">, EmployeeTable> = {
-  tech_issue: "time.tech_issue_reports",
+const TABLES: Record<ReportType, EmployeeTable> = {
   correction: "time.clock_corrections",
   extra_hours: "time.extra_hours_requests",
   makeup: "time.makeup_requests",
@@ -41,17 +40,6 @@ const TABLES: Record<Exclude<ReportType, "support">, EmployeeTable> = {
 
 /** What the viewer is to this report, or ForbiddenError when they are neither the person nor a handler. ActionFailure when it does not exist. */
 export async function resolveReport(executor: Executor, actor: AuthzUser, type: ReportType, id: string): Promise<ReportStanding> {
-  if (type === "support") {
-    const [row] = (await executor.execute(sql`
-      select s.user_id, coalesce(nullif(trim(e.legal_first_name || ' ' || e.legal_last_name), ''), u.email) as name
-      from ops.support_requests s join core.users u on u.id = s.user_id left join core.employees e on e.user_id = s.user_id
-      where s.id = ${id}`)) as unknown as { user_id: string; name: string }[];
-    if (!row) throw new ActionFailure("That request was not found.");
-    if (row.user_id === actor.id) return { standing: "reporter", reporterUserId: row.user_id, reporterName: row.name, leadUserIds: [] };
-    await authorize(actor, "support.manage");
-    return { standing: "handler", reporterUserId: row.user_id, reporterName: row.name, leadUserIds: [] };
-  }
-
   const subject = await employeeSubject(executor, TABLES[type], id);
   if (!subject) throw new ActionFailure("That request was not found.");
   const chain = await timeChainUserIds(executor as never, subject.employeeId);
@@ -60,9 +48,6 @@ export async function resolveReport(executor: Executor, actor: AuthzUser, type: 
 
   const resource = { ownerUserId: subject.userId ?? undefined, managerChainUserIds: chain };
   switch (type) {
-    case "tech_issue":
-      await authorize(actor, "attendance.handle_issue", resource);
-      break;
     case "correction":
       await authorize(actor, "attendance.approve_correction", resource);
       break;

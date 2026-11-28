@@ -95,9 +95,7 @@ const EXPECTED: Record<string, string> = {
   "activity.manage": "A A - - - -",
   "attendance.clock": "O O O O O O",
   "attendance.request_correction": "O O O O O O",
-  "attendance.report_issue": "O O O O O O",
   "attendance.edit_hours": "A A T - - -",
-  "attendance.handle_issue": "A A T - - -",
   "attendance.set_preferences": "O O O O O O",
   "attendance.approve_correction": "A A T - - -",
   "attendance.manage_rules": "A A - - - -",
@@ -199,7 +197,6 @@ const EXPECTED: Record<string, string> = {
   "support.manage_settings": "A A - - - -",
   "support.designate_agent": "A - - - - -",
   "help.view": "A A A A A A",
-  "support.manage": "A A - - - -",
   "incidents.report": "O O O O O O",
   "incidents.handle": "A A - - - -", // plus the Privacy Officer flag
   "incidents.designate": "A A - - - -",

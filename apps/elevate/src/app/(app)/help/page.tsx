@@ -45,7 +45,7 @@ export default async function HelpPage({ searchParams }: PageProps<"/help">) {
             {results.length} {results.length === 1 ? "guide" : "guides"} for &ldquo;{q}&rdquo;
           </h2>
           {results.length === 0 ? (
-            <EmptyState icon={SearchX} title="Nothing matched" description="Try fewer or different words, or ask for help on the Contact support page." />
+            <EmptyState icon={SearchX} title="Nothing matched" description="Try fewer or different words, or ask for help on the Support page." />
           ) : (
             <ul className="divide-y rounded-lg border">
               {results.map((a) => (

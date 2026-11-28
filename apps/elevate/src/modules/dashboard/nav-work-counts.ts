@@ -2,7 +2,6 @@ import "server-only";
 
 import { can, scopeFor } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
-import { listIssueQueue } from "@/modules/attendance/issue-queries";
 import { getTeamReview } from "@/modules/attendance/hours-queries";
 import { countOpenIncidents } from "@/modules/incidents/queries";
 import { countDesk } from "@/modules/support/ticket-queries";
@@ -19,12 +18,10 @@ export type NavWorkCounts = Partial<Record<"/approvals" | "/messages" | "/time-o
 export async function getNavWorkCounts(): Promise<NavWorkCounts> {
   const user = await requireUser();
   const canReviewHours = ["all", "team"].includes(String(scopeFor(user, "hours.approve")));
-  const canHandleIssues = ["all", "team"].includes(String(scopeFor(user, "attendance.handle_issue")));
 
-  const [approvals, hours, issues, support, incidents, unreadMessages] = await Promise.all([
+  const [approvals, hours, support, incidents, unreadMessages] = await Promise.all([
     getApprovalQueue(),
     canReviewHours ? getTeamReview().then((review) => review.pending) : Promise.resolve(0),
-    canHandleIssues ? listIssueQueue().then((queue) => queue.items.filter((item) => item.canHandle).length) : Promise.resolve(0),
     can(user, "support.handle_desk") || ["all", "team"].includes(String(scopeFor(user, "support.handle"))) ? countDesk().then((c) => c.waiting) : Promise.resolve(0),
     can(user, "incidents.handle") ? countOpenIncidents() : Promise.resolve(0),
     countMyUnread().catch(() => 0),
@@ -34,7 +31,7 @@ export async function getNavWorkCounts(): Promise<NavWorkCounts> {
   return {
     "/approvals": (approvals.length + hours) || undefined,
     "/time-off": count("time_off") || undefined,
-    "/attendance": (count("correction") + issues) || undefined,
+    "/attendance": count("correction") || undefined,
     "/extra-hours": count("extra_hours") || undefined,
     "/hours-review": hours || undefined,
     "/messages": unreadMessages || undefined,
