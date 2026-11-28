@@ -13,6 +13,7 @@ vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => true) }));
 
 const boards = await import("@/modules/projects/board-actions");
 const boardQueries = await import("@/modules/projects/board-queries");
+const { hiddenNavFor } = await import("@/lib/nav-access");
 
 const NO_ACCESS = "You do not have access to do that.";
 const STAFF: RoleSlug[] = ["super_admin", "hr_admin", "team_lead", "recruiter", "executive"];
@@ -81,5 +82,12 @@ describe("board actions, every role", () => {
     currentUser.value = { id: "33333333-3333-4333-8333-333333333333", email: "guest@example.com", roles: [], isGuest: true };
     await expectAccess(staffActions, false);
     await expectAccess([() => boards.joinBoard({ boardId: ID })], false);
+  });
+});
+
+describe("the Projects menu item", () => {
+  it("shows for staff only", () => {
+    expect(hiddenNavFor({ id: "u", roles: ["employee"] })).toContain("/projects");
+    for (const role of STAFF) expect(hiddenNavFor({ id: "u", roles: [role, "employee"] })).not.toContain("/projects");
   });
 });
