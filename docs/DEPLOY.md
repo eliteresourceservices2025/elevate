@@ -230,3 +230,13 @@ In this order:
 5. A Super Admin adds the support agents in Settings, Support desk.
 
 Do steps 3 and 4 close together: between them the old open requests are not on any screen.
+
+## Releasing Projects (once)
+
+After the Support desk release, in this order:
+
+1. `pnpm db:migrate` (the boards tables and their guards)
+2. `pnpm storage:setup` (creates the private bucket `project-files`)
+3. Deploy the app.
+
+Check first that no other branch has taken the migration numbers 0182 and 0183; if one has, regenerate these on top of it.

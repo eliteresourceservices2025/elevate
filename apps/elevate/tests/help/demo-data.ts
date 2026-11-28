@@ -195,6 +195,35 @@ export async function seedDemoData(): Promise<void> {
         await sql`insert into talent.asset_assignments (asset_id, employee_id, condition_out, assigned_by) values (${laptop.id}, ${joy.id}, 'good', ${maria.id})`;
       }
     }
+    // A project board of Maria's, with a task assigned to Joy, for the board and My tasks pictures.
+    if (joy && maria) {
+      const [board] = await sql`select 1 from ops.boards where name = 'Hiring drive' and created_by = ${maria.id}`;
+      if (!board) {
+        const [made] = await sql<{ id: string }[]>`insert into ops.boards (name, description, created_by) values ('Hiring drive', 'Everything for the next group of new starters.', ${maria.id}) returning id`;
+        await sql`insert into ops.board_members (board_id, user_id, role) values (${made.id}, ${maria.id}, 'owner')`;
+        const columns: string[] = [];
+        for (const [i, name] of ["To do", "In progress", "Done"].entries()) {
+          const [column] = await sql<{ id: string }[]>`insert into ops.board_columns (board_id, name, rank, is_done) values (${made.id}, ${name}, ${["9", "i", "r"][i]}, ${i === 2}) returning id`;
+          columns.push(column.id);
+        }
+        const task = async (column: number, rank: string, title: string, priority: string, days: number) => {
+          const [card] = await sql<{ id: string }[]>`
+            insert into ops.cards (board_id, column_id, rank, title, priority, due_date, completed_at, created_by)
+            values (${made.id}, ${columns[column]}, ${rank}, ${title}, ${priority}, ${iso(new Date(Date.now() + days * 86_400_000))}, ${column === 2 ? new Date() : null}, ${maria.id}) returning id`;
+          return card.id;
+        };
+        const forms = await task(0, "9", "Collect signed forms", "high", 3);
+        await task(0, "i", "Order headsets", "normal", 10);
+        await task(1, "i", "Plan the first week", "normal", 6);
+        await task(2, "i", "Post the job ad", "normal", -4);
+        await sql`insert into ops.card_assignees (card_id, user_id) values (${forms}, ${joy.user_id})`;
+        const crypto = createFieldCrypto(process.env.FIELD_ENCRYPTION_KEYS);
+        for (const [i, text] of ["Contract", "Tax form", "Emergency contact"].entries()) {
+          const id = randomUUID();
+          await sql`insert into ops.card_checklist_items (id, card_id, text_enc, rank) values (${id}, ${forms}, ${crypto.encrypt(text, `card_item:${id}`)}, ${["9", "i", "r"][i]})`;
+        }
+      }
+    }
     // An announcement made by SQL has no recipients, so remove one an earlier run left; the screen makes it properly (startDemoCases)
     await sql`
       delete from docs.announcements a

@@ -307,3 +307,7 @@ Fill in before go-live: developer, Jibble support, the host (Vercel), Supabase s
 
 - **Support tickets: overdue and auto-close** (`support-sweep`, every 30 minutes): tells the handler once about a ticket past its first-reply target and closes tickets resolved 7 days ago. If it stops, tickets still work; the queue still shows what is overdue.
 - Ticket screenshots are deleted by **Screenshot proof cleanup** (`evidence-purge`, daily): 90 days after the ticket closed, and uploads never sent after a day.
+
+## Project boards jobs
+
+- No jobs of their own. The daily `acknowledgment-reminders` run also tells assignees that a task is due tomorrow (once per due date). The daily `evidence-purge` run also deletes card uploads never finished after a day. If either stops, boards keep working; people just miss the reminder.

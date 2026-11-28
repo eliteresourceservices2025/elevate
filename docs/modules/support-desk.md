@@ -38,4 +38,4 @@ Private bucket `support-files` (JPEG or PNG, 5 MB, three per ticket), checked by
 `ops.support_requests` and `time.tech_issue_reports` are kept, read by nothing but `carry-over.ts` and the screenshot purge. `pnpm support:carry-over` (preview) then `-- --apply` copies the open items once. Old closed items are not shown on any screen. The old message threads for those two kinds were copied into tickets; `src/modules/reports` still serves corrections, extra hours, make-up hours and time off.
 
 ## Not built
-Linking an extra hours request, export, creating a project task from a ticket (comes with Projects).
+Linking an extra hours request, export. A project task can be made from a ticket (see `docs/modules/projects.md`).

@@ -181,3 +181,14 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - Only the correction link is built (no extra-hours link) and there is no export. "Create task from ticket" and `card_id` arrive with Projects (P1).
 - Closed history from the old inboxes stays in the database but is no longer on screen.
 - Build steps: `docs/superpowers/plans/2026-11-27-support-desk.md`.
+
+## Changes found while building Projects core (P1, 2026-11-28)
+
+- `boards` has no owner column: ownership is the `owner` member role, and a board may have several until a transfer.
+- Owners and editors change columns and labels; members, name, description and archive are for owners (archive also for HR and Super Admin).
+- Removing a member also removes their assignments on that board. The person who sent a ticket cannot be assigned to its task.
+- An assignee who is not a member loses an archived card. My tasks lists open tasks only.
+- "From ticket HD-xxxx" shows as a tag on the card, not as a board label.
+- Marking a card done by changing a column's **Counts as done** does not ask to resolve a ticket; moving the card does.
+- `@dnd-kit/sortable` was added. The card's address is the `card` search parameter (no `nuqs`).
+- Build steps: `docs/superpowers/plans/2026-11-28-projects-core.md`. Module notes: `docs/modules/projects.md`.

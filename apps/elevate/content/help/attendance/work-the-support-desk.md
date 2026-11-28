@@ -33,6 +33,10 @@ Tick **Internal note (the VA can't see it)**, write, and click **Save internal n
 
 Click **Mark resolved** when it is fixed. If the person replies, it opens again. After 7 days it closes.
 
+# Turn a ticket into a task
+
+When a ticket needs work that takes more than a reply, click **Create task from ticket** and choose a **Board**, a **Column** and a **Task title**. You need to be on the board. Nothing is copied from the ticket, and the person who sent it never sees the task. See "Use project boards".
+
 # Hours still need a correction
 
 A ticket never changes hours. Use **Open time corrections**. See "Approve a time correction".

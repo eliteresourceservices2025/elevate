@@ -120,6 +120,47 @@ export const SHOTS: Shot[] = [
     ready: (p) => p.getByRole("heading", { name: "Support desk", level: 1 }),
   },
   {
+    article: "use-project-boards",
+    file: "01-projects",
+    alt: "Projects: your boards, with how many tasks are open.",
+    role: "hr_admin",
+    path: "/projects",
+    ready: (p) => p.getByRole("link", { name: "Hiring drive" }),
+    highlight: (p) => [p.getByRole("button", { name: "New board" })],
+  },
+  {
+    article: "use-project-boards",
+    file: "02-board",
+    alt: "A board with its columns and tasks.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return (await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!;
+    },
+    ready: (p) => p.getByRole("heading", { name: "Hiring drive", level: 1 }),
+  },
+  {
+    article: "use-project-boards",
+    file: "03-task",
+    alt: "A task open in the side panel.",
+    role: "hr_admin",
+    viewport: { width: 1280, height: 1100 },
+    path: async (page) => {
+      await page.goto("/projects");
+      await page.goto((await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!);
+      return (await page.getByRole("link", { name: "Collect signed forms" }).getAttribute("href"))!;
+    },
+    ready: (p) => p.getByRole("dialog", { name: "Collect signed forms" }),
+  },
+  {
+    article: "your-tasks",
+    file: "01-my-tasks",
+    alt: "My tasks, grouped by when they are due.",
+    role: "employee",
+    path: "/tasks",
+    ready: (p) => p.getByRole("link", { name: "Collect signed forms" }),
+  },
+  {
     article: "handle-support-requests",
     file: "01-support-settings",
     alt: "Support desk settings: first reply targets and support agents.",

@@ -648,5 +648,25 @@
     "article": "handle-support-requests",
     "file": "01-support-settings.png",
     "alt": "Support desk settings: first reply targets and support agents."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "01-projects.png",
+    "alt": "Projects: your boards, with how many tasks are open."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "02-board.png",
+    "alt": "A board with its columns and tasks."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "03-task.png",
+    "alt": "A task open in the side panel."
+  },
+  {
+    "article": "your-tasks",
+    "file": "01-my-tasks.png",
+    "alt": "My tasks, grouped by when they are due."
   }
 ]

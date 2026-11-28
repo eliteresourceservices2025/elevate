@@ -221,6 +221,13 @@ Tickets from VAs (`/support`), the handler queue (`/support-desk`) and its setti
 - `hours` and `internet_power` tickets go to the person's time chain, the rest to support agents (`core.users.is_support_agent`, a Super Admin picks); HR handles any. Nobody handles their own.
 - A ticket never changes hours. Times show in Arizona and Manila for everyone.
 
+### Projects (boards) — `docs/modules/projects.md`
+Boards for internal staff (`/projects`), My tasks (`/tasks`) and tasks made from support tickets.
+
+- Every read and write goes through `boardAccess` (member AND active staff) or `cardAccess` (member, or the card's assignee). A new action needs one of them.
+- A contractor/VA assigned to a card sees only that card (`AssigneeCard`: title, dates, priority, checklist, every comment), never the board, description, labels or files. The person who sent a ticket cannot be assigned to its task and learns nothing about it.
+- Titles and names are plain text; descriptions, checklist items and comments are encrypted. Notices and audit rows hold no card text. No email, no Realtime. Nothing is deleted.
+
 ### Invitations, certificates, deactivation, support, anniversaries — `docs/modules/people-admin.md`
 Invitation roles, Certificates, account deactivation, Contact support, anniversary reminders.
 
