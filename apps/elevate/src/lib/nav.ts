@@ -1,6 +1,7 @@
 import {
   Activity,
   BookOpen,
+  Headset,
   LifeBuoy,
   PencilRuler,
   ShieldAlert,
@@ -125,7 +126,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Speak up",
     items: [
       { href: "/incidents", label: "Privacy incidents", icon: ShieldAlert, description: "Report a privacy or security mistake or worry; the privacy team handles reports here." },
-      { href: "/support", label: "Contact support", icon: LifeBuoy, description: "Something not working in ELEVATE? Ask for help." },
+      { href: "/support", label: "Support", icon: LifeBuoy, description: "Something not working, or a problem with your hours? Send a ticket." },
+      { href: "/support-desk", label: "Support desk", icon: Headset, description: "Answer the tickets that come to you.", access: [{ action: "support.handle", scopes: ["team", "all"] }, { action: "support.handle_desk", scopes: ["all"] }] },
     ],
   },
 ];

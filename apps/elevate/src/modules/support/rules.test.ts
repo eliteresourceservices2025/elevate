@@ -8,6 +8,7 @@ import {
   needsScreenshot,
   needsWorkDate,
   replyDueAt,
+  replyDueText,
   routeFor,
   statusAfterRequesterReply,
   ticketRef,
@@ -62,5 +63,21 @@ describe("support ticket rules", () => {
   it("writes the reference", () => {
     expect(ticketRef(1001)).toBe("HD-1001");
     expect(ticketRef(7)).toBe("HD-0007");
+  });
+});
+
+describe("the reply due column", () => {
+  const now = new Date("2026-11-27T12:00:00Z");
+  const t = (due: string, extra: Partial<{ status: "new" | "open" | "waiting_on_requester" | "resolved"; firstRepliedAt: Date }> = {}) =>
+    replyDueText({ status: extra.status ?? "new", firstRepliedAt: extra.firstRepliedAt ?? null, firstReplyDueAt: new Date(due) }, now);
+
+  it("says how late or how soon, and nothing when no reply is owed", () => {
+    expect(t("2026-11-27T11:40:00Z")).toBe("Overdue 20m");
+    expect(t("2026-11-27T09:55:00Z")).toBe("Overdue 2h 5m");
+    expect(t("2026-11-24T12:00:00Z")).toBe("Overdue 3d");
+    expect(t("2026-11-27T14:10:00Z")).toBe("in 2h 10m");
+    expect(t("2026-11-30T12:00:00Z")).toBe("in 3d");
+    expect(t("2026-11-27T11:00:00Z", { firstRepliedAt: now })).toBe("Replied");
+    expect(t("2026-11-27T11:00:00Z", { status: "waiting_on_requester" })).toBe("—");
   });
 });

@@ -29,7 +29,9 @@ export function MyTicketList({ rows }: { rows: TicketRow[] }) {
                 {t.subject}
               </Link>
             </TableCell>
-            <TableCell label="Ticket" className="font-mono text-xs">{t.ref}</TableCell>
+            <TableCell label="Ticket">
+              <span className="font-mono text-xs">{t.ref}</span>
+            </TableCell>
             <TableCell label="Category">{CATEGORY_INFO[t.category].label}</TableCell>
             <TableCell label="Status">
               <TicketStatus status={t.status} forRequester />

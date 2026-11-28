@@ -63,3 +63,18 @@ export function statusAfterRequesterReply(status: Status): Status | null {
 }
 
 export const ticketRef = (n: number): string => `HD-${String(n).padStart(4, "0")}`;
+
+const span = (ms: number) => {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 48 * 60) return minutes % 60 === 0 ? `${minutes / 60}h` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return `${Math.round(minutes / 1440)}d`;
+};
+
+/** The queue's "Reply due" words: how late, how soon, answered, or nothing owed. */
+export function replyDueText(t: { status: Status; firstRepliedAt: Date | null; firstReplyDueAt: Date }, now: Date): string {
+  if (t.firstRepliedAt) return "Replied";
+  if (t.status !== "new" && t.status !== "open") return "—";
+  const left = t.firstReplyDueAt.getTime() - now.getTime();
+  return left < 0 ? `Overdue ${span(-left)}` : `in ${span(left)}`;
+}

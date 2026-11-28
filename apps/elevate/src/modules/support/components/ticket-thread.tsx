@@ -125,7 +125,7 @@ export function TicketThread({ ticket }: { ticket: TicketDetail }) {
             </label>
           ) : null}
           <Label htmlFor="tk-reply">{internal ? "Internal note" : "Reply"}</Label>
-          <Textarea id="tk-reply" value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={DETAILS_MAX} required className={cn(internal && "border-warning bg-warning-surface")} />
+          <Textarea id="tk-reply" value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={DETAILS_MAX} required disabled={pending} className={cn(internal && "border-warning bg-warning-surface")} />
           <p className="text-xs text-muted-foreground">Never include passwords, client names or patient information.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending || !body.trim()}>

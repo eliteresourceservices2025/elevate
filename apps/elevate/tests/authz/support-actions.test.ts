@@ -13,6 +13,8 @@ vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => true) }));
 const actions = await import("@/modules/support/actions");
 const tickets = await import("@/modules/support/ticket-actions");
 const desk = await import("@/modules/support/ticket-queries");
+const settings = await import("@/modules/support/settings-actions");
+const { hiddenNavFor } = await import("@/lib/nav-access");
 const queries = await import("@/modules/support/queries");
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -66,4 +68,31 @@ describe("support desk queue, every role", () => {
       }
     });
   }
+});
+
+describe("support settings, every role", () => {
+  for (const role of ROLE_SLUGS) {
+    const targets = HR.includes(role);
+    const agents = role === "super_admin";
+    it(`${role}: targets ${targets ? "allowed" : "refused"}, picking agents ${agents ? "allowed" : "refused"}`, async () => {
+      as(role);
+      for (const [result, allowed] of [
+        [await settings.setSupportTargets({ low: 72, normal: 24, high: 4, urgent: 1 }), targets],
+        [await settings.setSupportAgent({ email: "someone@example.com", enabled: true }), agents],
+      ] as const) {
+        if (allowed) expect(result.ok === false && result.error).not.toBe(NO_ACCESS);
+        else expect(result).toEqual({ ok: false, error: NO_ACCESS });
+      }
+    });
+  }
+});
+
+describe("the Support desk menu item", () => {
+  const user = (roles: RoleSlug[], isSupportAgent = false) => ({ id: "u", roles, isSupportAgent });
+  it("shows for leads, HR and flagged agents only", () => {
+    expect(hiddenNavFor(user(["employee"]))).toContain("/support-desk");
+    expect(hiddenNavFor(user(["recruiter", "employee"]))).toContain("/support-desk");
+    expect(hiddenNavFor(user(["employee"]))).not.toContain("/support");
+    for (const u of [user(["team_lead", "employee"]), user(["hr_admin"]), user(["employee"], true)]) expect(hiddenNavFor(u)).not.toContain("/support-desk");
+  });
 });

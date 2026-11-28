@@ -45,11 +45,12 @@ test("a VA files a ticket and their lead answers and resolves it", async ({ brow
   await (await hydrated(desk.getByRole("checkbox", { name: /Internal note/ }))).check();
   await desk.getByLabel("Internal note", { exact: true }).fill(note);
   await desk.getByRole("button", { name: "Save internal note" }).click();
-  await expect(desk.getByText(note)).toBeVisible(slow);
+  const thread = desk.getByRole("list", { name: "Replies and status changes" });
+  await expect(thread.getByText(note)).toBeVisible(slow);
   await desk.getByRole("checkbox", { name: /Internal note/ }).uncheck();
   await desk.getByLabel("Reply").fill(`Was extra time approved? ${stamp}`);
   await desk.getByRole("button", { name: "Send reply" }).click();
-  await expect(desk.getByText(`Was extra time approved? ${stamp}`)).toBeVisible(slow);
+  await expect(thread.getByText(`Was extra time approved? ${stamp}`)).toBeVisible(slow);
   await desk.getByRole("button", { name: "Mark resolved" }).click();
   await expect(desk.getByText("Resolved").first()).toBeVisible(slow);
 
