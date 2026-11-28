@@ -58,3 +58,14 @@ export function formatDateOnly(ymd: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return ymd;
   return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(d);
 }
+
+/**
+ * One instant written in both company zones (Arizona and Manila), whatever the viewer chose: support tickets show these two to everyone
+ * (owner decision 2026-11-27). Each side carries its own date, so a Manila "next day" is visible.
+ */
+export function dualZoneLabel(date: Date | string): { full: string; compact: string } {
+  const zones = { zone: DEFAULT_TIMEZONE, secondaryZone: SECONDARY_TIMEZONE };
+  const long = formatDual(date, { ...zones, pattern: "EEE MMM d, h:mm a" });
+  const short = formatDual(date, { ...zones, pattern: "MMM d, h:mm a" });
+  return { full: `${long.primary} AZ · ${long.secondary} Manila`, compact: `${short.primary} AZ / ${short.secondary} MNL` };
+}

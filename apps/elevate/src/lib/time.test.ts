@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_TIMEZONE,
+  dualZoneLabel,
   SECONDARY_TIMEZONE,
   formatDual,
   formatInZone,
@@ -42,5 +43,14 @@ describe("time zones", () => {
     expect(t.primaryZone).toBe("America/New_York");
     expect(t.secondaryZone).toBe(SECONDARY_TIMEZONE);
     expect(t.primary).toBe("07:00");
+  });
+});
+
+describe("Arizona and Manila together", () => {
+  it("shows the day for each, so a Manila next day is visible", () => {
+    expect(dualZoneLabel("2026-11-27T21:14:00Z")).toEqual({
+      full: "Fri Nov 27, 2:14 PM AZ · Sat Nov 28, 5:14 AM Manila",
+      compact: "Nov 27, 2:14 PM AZ / Nov 28, 5:14 AM MNL",
+    });
   });
 });
