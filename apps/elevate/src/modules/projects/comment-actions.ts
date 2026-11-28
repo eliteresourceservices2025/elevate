@@ -13,7 +13,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { extractMentions } from "@/modules/messages/mentions";
 import { tell, watch } from "./notices";
 import { cardCommentRevisions, cardComments, cardWatchers } from "./schema";
-import { cardAccess, cardEvent, cardForWrite, commentContext, revisionContext, touchCard, type Tx } from "./service";
+import { ARCHIVED_CARD, assertLive, cardAccess, cardEvent, cardForWrite, commentContext, revisionContext, touchCard, type Tx } from "./service";
 import { addCommentSchema, commentRefSchema, editCommentSchema, watchingSchema } from "./validators";
 
 // Comments on a card: board owners and editors, and the card's assignee. Encrypted, never rewritten (an edit adds a revision) and never
@@ -122,7 +122,9 @@ export async function setWatching(input: unknown): Promise<ActionResult> {
     if (!parsed.success) return fail(first(parsed.error));
     const { cardId, watching } = parsed.data;
     const boardId = await db.transaction(async (tx) => {
-      const { card } = await cardAccess(tx, actor, cardId, { lock: true });
+      const { card, board } = await cardAccess(tx, actor, cardId, { lock: true });
+      assertLive(board);
+      if (card.archivedAt) throw new ActionFailure(ARCHIVED_CARD);
       if (watching) await watch(tx, cardId, [actor.id]);
       else await tx.delete(cardWatchers).where(and(eq(cardWatchers.cardId, cardId), eq(cardWatchers.userId, actor.id)));
       return card.boardId;

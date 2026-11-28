@@ -191,4 +191,5 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - "From ticket HD-xxxx" shows as a tag on the card, not as a board label.
 - Marking a card done by changing a column's **Counts as done** does not ask to resolve a ticket; moving the card does.
 - `@dnd-kit/sortable` was added. The card's address is the `card` search parameter (no `nuqs`).
+- After the review (owner decision 2026-11-28): removing a card file destroys the stored file; any member can leave a board; a card view is audited once per 10 minutes per person.
 - Build steps: `docs/superpowers/plans/2026-11-28-projects-core.md`. Module notes: `docs/modules/projects.md`.

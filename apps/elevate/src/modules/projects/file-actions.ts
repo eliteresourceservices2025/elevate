@@ -61,16 +61,20 @@ export async function finalizeCardUpload(input: unknown): Promise<ActionResult> 
     const parsed = fileRefSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const { fileId } = parsed.data;
+    const [found] = await db.select().from(cardFiles).where(eq(cardFiles.id, fileId)).limit(1);
+    if (!found) return fail(STALE_CARD_UPLOAD);
+    if (found.uploadedBy !== actor.id) throw new ForbiddenError("projects.use");
+    // Checked first without locks, so the file is only read for someone who may still add it, and the board is not held while it is.
+    const { access } = await cardAccess(db, actor, found.cardId);
+    if (!allows(access, "edit_card")) throw new ForbiddenError("projects.use");
+    const storage = getDocumentStorage();
+    const bytes = found.sha256 ? null : await storage.read(BUCKETS.projects, found.storagePath);
+
     const outcome = await db.transaction(async (tx) => {
-      const [found] = await tx.select({ cardId: cardFiles.cardId, uploadedBy: cardFiles.uploadedBy }).from(cardFiles).where(eq(cardFiles.id, fileId)).limit(1);
-      if (!found) throw new ActionFailure(STALE_CARD_UPLOAD);
-      if (found.uploadedBy !== actor.id) throw new ForbiddenError("projects.use");
       const { card } = await cardForWrite(tx, actor, found.cardId, "edit_card");
       const [file] = await tx.select().from(cardFiles).where(eq(cardFiles.id, fileId)).for("update");
       if (!file) throw new ActionFailure(STALE_CARD_UPLOAD);
       if (file.sha256) return { boardId: card.boardId, error: null };
-      const storage = getDocumentStorage();
-      const bytes = await storage.read(BUCKETS.projects, file.storagePath);
       if (!bytes) throw new ActionFailure(NOT_ARRIVED);
       const kind = sniffFileKind(bytes);
       if (!kind || kind !== kindFromMime(file.mime) || bytes.length > MAX_FILE_BYTES) {
@@ -109,7 +113,10 @@ export async function openCardFile(input: unknown): Promise<ActionResult<{ url: 
   });
 }
 
-/** Marks a file removed: nobody can open it any more. The stored object is kept, like everything on a board. */
+/**
+ * Destroys the stored file, so something added by mistake is really gone. The row stays, marked removed, with who and when in the history.
+ * If storage cannot delete it, nothing changes and the person can try again.
+ */
 export async function removeCardFile(input: unknown): Promise<ActionResult> {
   const actor = await requireUser();
   return runAction(async () => {
@@ -121,11 +128,13 @@ export async function removeCardFile(input: unknown): Promise<ActionResult> {
       const [found] = await tx.select({ cardId: cardFiles.cardId }).from(cardFiles).where(eq(cardFiles.id, fileId)).limit(1);
       if (!found) throw new ForbiddenError("projects.use");
       const { card } = await cardForWrite(tx, actor, found.cardId, "edit_card");
-      const [removed] = await tx.update(cardFiles).set({ removedAt: new Date() }).where(and(eq(cardFiles.id, fileId), isNull(cardFiles.removedAt))).returning({ id: cardFiles.id });
+      const [removed] = await tx.update(cardFiles).set({ removedAt: new Date() }).where(and(eq(cardFiles.id, fileId), isNull(cardFiles.removedAt))).returning({ path: cardFiles.storagePath });
       if (!removed) return card.boardId;
       await cardEvent(tx, card.id, actor.id, "file_removed", fileId, null);
       await writeAudit({ actor, action: "projects.file_remove", targetType: "project_card", targetId: card.id, metadata: { fileId } }, tx);
       await touchCard(tx, card);
+      // Last, so a failure rolls everything above back.
+      await getDocumentStorage().remove(BUCKETS.projects, [removed.path]);
       return card.boardId;
     });
     refresh(boardId);

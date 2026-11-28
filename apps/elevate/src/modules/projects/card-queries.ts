@@ -1,12 +1,14 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { authorize } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { fieldCrypto } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { pageInfo, paginate, type PageInfo } from "@/lib/pagination";
+import { auditLog } from "@/modules/audit/schema";
 import { writeAudit } from "@/modules/audit/write";
-import { users } from "@/modules/core/schema";
+import { userRoles, users } from "@/modules/core/schema";
+import { splitMentions } from "@/modules/messages/mentions";
 import { supportTickets } from "@/modules/support/schema";
 import { ticketRef } from "@/modules/support/rules";
 import { namesOf } from "@/modules/support/ticket-service";
@@ -218,13 +220,38 @@ async function filesOf(cardId: string): Promise<CardFile[]> {
   return rows.map((r) => ({ id: r.id, name: r.fileName, size: r.sizeBytes ?? 0, uploadedByName: names.get(r.uploadedBy) ?? "Unknown", createdAt: r.createdAt.toISOString() }));
 }
 
-/** One card. Opening it is recorded every time. A person who is only assigned gets the card-only view. */
+/** A visit: an open card reloads itself, and those reloads are not new openings. */
+const VIEW_WINDOW_MS = 10 * 60_000;
+
+async function auditView(user: Awaited<ReturnType<typeof requireUser>>, cardId: string) {
+  const [seen] = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(eq(auditLog.targetType, "project_card"), eq(auditLog.targetId, cardId), eq(auditLog.action, "projects.card_view"), eq(auditLog.actorUserId, user.id), gt(auditLog.occurredAt, new Date(Date.now() - VIEW_WINDOW_MS))))
+    .limit(1);
+  if (!seen) await writeAudit({ actor: user, action: "projects.card_view", targetType: "project_card", targetId: cardId });
+}
+
+const NAMELESS = "Staff member";
+/** An account with no people record is named by its email address, which an assignee is not given. */
+const safeName = (name: string) => (name.includes("@") ? NAMELESS : name);
+
+/** A comment as an assignee gets it: names only, no account ids inside mentions and no email addresses. */
+function forAssignee(comment: CardComment): CardComment {
+  const body = splitMentions(comment.body)
+    .map((part) => ("text" in part ? part.text : `@${safeName(part.mention.name)}`))
+    .join("");
+  return { ...comment, authorName: safeName(comment.authorName), body };
+}
+
+/** One card. Opening it is recorded once per visit. A person who is only assigned gets the card-only view. */
 export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard> {
   const user = await requireUser();
   await authorize(user, "projects.my_tasks", { ownerUserId: user.id });
   const { card, board, access } = await cardAccess(db, user, cardId);
-  await writeAudit({ actor: user, action: "projects.card_view", targetType: "project_card", targetId: card.id });
-  const [items, comments] = await Promise.all([itemsOf(card.id), commentsOf(card.id, user.id)]);
+  await auditView(user, card.id);
+  const [items, written] = await Promise.all([itemsOf(card.id), commentsOf(card.id, user.id)]);
+  const comments = access === "assignee" ? written.map(forAssignee) : written;
   const shared: AssigneeCard = {
     id: card.id,
     title: card.title,
@@ -251,7 +278,8 @@ export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard
   let assignable: Person[] = [];
   if (access !== "viewer") {
     // Members, then contractors/VAs: any other staff person has to join the board first.
-    const active = await db.select({ id: users.id }).from(users).where(and(isNull(users.archivedAt), eq(users.isGuest, false)));
+    // Active accounts that hold a role: one with none cannot be assigned.
+    const active = await db.selectDistinct({ id: users.id }).from(users).innerJoin(userRoles, eq(userRoles.userId, users.id)).where(and(isNull(users.archivedAt), eq(users.isGuest, false)));
     const staff = await staffIds(db);
     const others = active.map((u) => u.id).filter((id) => !staff.has(id) && !members.some((m) => m.userId === id));
     const names = await namesOf(db, others);

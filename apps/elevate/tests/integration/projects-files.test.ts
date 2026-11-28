@@ -146,13 +146,13 @@ describe("who may touch a file", () => {
     expect("files" in (await queries.getCard(s.card))).toBe(false);
   });
 
-  it("hides a removed file from everyone but keeps it, and refuses changes on an archived board", async () => {
+  it("hides a removed file from everyone and destroys it, and refuses changes on an archived board", async () => {
     const s = await setup();
     const made = must(await upload(s.card, PDF_BYTES, "a.pdf", "application/pdf"));
     const second = must(await upload(s.card, PDF_BYTES, "b.pdf", "application/pdf"));
     must(await files.removeCardFile({ fileId: made.fileId }));
     expect(await files.openCardFile({ fileId: made.fileId })).toEqual({ ok: false, error: "That file was removed." });
-    expect(fake.objects.has(fake.key("project-files", made.path))).toBe(true);
+    expect(fake.objects.has(fake.key("project-files", made.path))).toBe(false);
     const seen = await queries.getCard(s.card);
     expect("files" in seen && seen.files.map((f) => f.id)).toEqual([second.fileId]);
 

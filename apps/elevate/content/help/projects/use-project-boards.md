@@ -31,7 +31,7 @@ Click a task's title. A panel opens on the side.
 - **Assign a person...** adds someone. Staff must be members of the board first.
 - **Description**: write, then click **Save description**.
 - **Checklist**: type and click **Add item**. Tick items when they are done.
-- **Files**: choose a file and click **Add file**. PDF, JPG, PNG, WEBP, DOC or DOCX, up to 10 MB.
+- **Files**: choose a file and click **Add file**. PDF, JPG, PNG, WEBP, DOC or DOCX, up to 10 MB. **Remove** deletes the file for good.
 - **Comments**: use **Mention...** to tell someone, then click **Send comment**.
 - **Tell me about new comments** turns notices for that task on or off.
 - **Archive task** takes it off the board. Nothing is deleted.
@@ -53,6 +53,7 @@ Click **Board settings**.
 - **Members**: choose a **Person** and a **Role**, then **Add member**. An **Owner** manages the board, an **Editor** works on tasks, a **Viewer** only reads.
 - **Columns**: drag to reorder, rename and **Save**, tick **Counts as done**, or **Add column**.
 - **Labels**: add colored labels to sort tasks.
+- **Leave board**: takes you off the board and its tasks. A board always keeps one owner.
 - **Archive board**: owners only. Nothing is deleted.
 
 # HR and Super Admin

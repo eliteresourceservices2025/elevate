@@ -37,6 +37,13 @@ function Details({ board }: { board: BoardSettings["board"] }) {
   const { run, pending } = useRun();
   const [name, setName] = useState(board.name);
   const [description, setDescription] = useState(board.description);
+  // Someone else's change shows in a field nobody here has typed in.
+  const [seen, setSeen] = useState({ name: board.name, description: board.description });
+  if (board.name !== seen.name || board.description !== seen.description) {
+    if (name === seen.name) setName(board.name);
+    if (description === seen.description) setDescription(board.description);
+    setSeen({ name: board.name, description: board.description });
+  }
   return (
     <form
       className="space-y-3"
@@ -315,6 +322,27 @@ function Labels({ view, disabled }: { view: BoardSettings; disabled: boolean }) 
   );
 }
 
+function LeavePanel({ view }: { view: BoardSettings }) {
+  const { run, pending } = useRun();
+  const router = useRouter();
+  const confirm = useConfirm();
+  return (
+    <Button
+      variant="outline"
+      disabled={pending}
+      onClick={async () => {
+        if (await confirm({ title: `Leave ${view.board.name}?`, description: "You can no longer open this board, and you are taken off its tasks.", confirmLabel: "Leave board", destructive: true }))
+          run(
+            () => removeMember({ boardId: view.board.id, userId: view.userId }),
+            () => router.push("/projects"),
+          );
+      }}
+    >
+      Leave board
+    </Button>
+  );
+}
+
 function ArchivePanel({ view }: { view: BoardSettings }) {
   const { run, pending } = useRun();
   const router = useRouter();
@@ -362,6 +390,9 @@ export function BoardSettingsPanels({ view }: { view: BoardSettings }) {
       </Section>
       <Section id="labels-heading" title="Labels">
         <Labels view={view} disabled={locked} />
+      </Section>
+      <Section id="leave-heading" title="Leave this board" hint="A board always keeps one owner: if that is you, make someone else an owner first.">
+        <LeavePanel view={view} />
       </Section>
       {owner ? (
         <Section id="archive-heading" title={view.board.archived ? "Archived board" : "Archive board"}>

@@ -144,10 +144,14 @@ export async function cardForWrite(tx: Tx, user: AuthzUser, cardId: string, doin
   return found;
 }
 
-/** Of these accounts, the ones that are active and not client guests. */
+/** Of these accounts, the ones that are active, not client guests and hold a role. */
 export async function activePersonIds(executor: Executor, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
-  const rows = await executor.select({ id: users.id }).from(users).where(and(inArray(users.id, [...userIds]), isNull(users.archivedAt), eq(users.isGuest, false)));
+  const rows = await executor
+    .selectDistinct({ id: users.id })
+    .from(users)
+    .innerJoin(userRoles, eq(userRoles.userId, users.id))
+    .where(and(inArray(users.id, [...userIds]), isNull(users.archivedAt), eq(users.isGuest, false)));
   return new Set(rows.map((r) => r.id));
 }
 

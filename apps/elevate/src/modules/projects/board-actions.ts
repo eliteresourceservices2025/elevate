@@ -160,7 +160,10 @@ export async function setMember(input: unknown): Promise<ActionResult> {
   });
 }
 
-/** Removing a member also takes them off every card on the board, so nothing of the board stays open to them. Allowed on archived boards. */
+/**
+ * Removing a member also takes them off every card on the board, so nothing of the board stays open to them. Owners remove anyone; every
+ * member may remove themselves (leave). Allowed on archived boards.
+ */
 export async function removeMember(input: unknown): Promise<ActionResult> {
   const actor = await requireUser();
   return runAction(async () => {
@@ -169,7 +172,8 @@ export async function removeMember(input: unknown): Promise<ActionResult> {
     if (!parsed.success) return fail(first(parsed.error));
     const { boardId, userId } = parsed.data;
     await db.transaction(async (tx) => {
-      await forWrite(tx, actor, boardId, "manage");
+      if (userId === actor.id) await boardAccess(tx, actor, boardId, { lock: true });
+      else await forWrite(tx, actor, boardId, "manage");
       const before = await memberOf(tx, boardId, userId);
       if (!before) return;
       if (before === "owner") await keepAnOwner(tx, boardId, userId);

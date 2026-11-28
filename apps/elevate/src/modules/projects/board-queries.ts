@@ -20,6 +20,10 @@ export type BoardListing = { id: string; name: string; archived: boolean; member
 export type BoardSettings = {
   board: { id: string; name: string; description: string; archived: boolean };
   role: MemberRole;
+  /** The signed-in person, so they can leave. */
+  userId: string;
+  /** What the open screen compares against to notice a change. */
+  version: number;
   members: Member[];
   columns: { id: string; name: string; isDone: boolean }[];
   labels: Label[];
@@ -115,6 +119,8 @@ export async function getBoardSettings(boardId: string): Promise<BoardSettings> 
   return {
     board: { id: board.id, name: board.name, description: board.description, archived: Boolean(board.archivedAt) },
     role,
+    userId: user.id,
+    version: board.version,
     members,
     columns: columns.map((c) => ({ id: c.id, name: c.name, isDone: c.isDone })),
     labels: labels.map((l) => ({ id: l.id, name: l.name, tone: l.tone as LabelTone })),

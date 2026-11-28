@@ -198,3 +198,35 @@ test("a handler turns a support ticket into a task and resolves the ticket when 
   await expect(vaPage.getByText("Follow up HD-")).toHaveCount(0);
   await expect(vaPage.getByRole("region", { name: "Project task" })).toHaveCount(0);
 });
+
+test("an open settings page follows another owner's rename, and a member can leave the board", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const second = await createEmployeeAccount("Sam", `Second${stamp}`, { roles: ["team_lead", "employee"] });
+  await hrPage.goto(`${boardUrl}/settings`);
+  const members = hrPage.getByRole("region", { name: "Members" });
+  await (await hydrated(members.getByLabel("Person"))).selectOption({ label: `Sam Second${stamp}` });
+  await members.getByLabel("Role", { exact: true }).selectOption("owner");
+  await members.getByRole("button", { name: "Add member" }).click();
+  await expect(members.getByLabel(`Role of Sam Second${stamp}`)).toHaveValue("owner", slow);
+
+  const other = await signedIn(browser, second);
+  await other.goto(`${boardUrl}/settings`);
+  const theirs = other.getByRole("region", { name: "Board", exact: true });
+  await (await hydrated(theirs.getByLabel("What is this board for?"))).fill("Half way through a new description");
+
+  const renamed = `${boardName} renamed`;
+  const mine = hrPage.getByRole("region", { name: "Board", exact: true });
+  await mine.getByLabel("Board name").fill(renamed);
+  await mine.getByRole("button", { name: "Save board" }).click();
+
+  // The other screen takes the new name, and keeps what was being typed
+  await expect(theirs.getByLabel("Board name")).toHaveValue(renamed, { timeout: 45_000 });
+  await expect(theirs.getByLabel("What is this board for?")).toHaveValue("Half way through a new description");
+
+  await other.getByRole("button", { name: "Leave board" }).click();
+  await other.getByRole("alertdialog").getByRole("button", { name: "Leave board" }).click();
+  await other.waitForURL(/\/projects$/, slow);
+  await expect(other.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible(slow);
+  await expect(other.getByText(renamed)).toHaveCount(0);
+  await other.context().close();
+});

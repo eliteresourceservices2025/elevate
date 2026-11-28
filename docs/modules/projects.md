@@ -12,9 +12,11 @@ Boards for internal staff (columns, cards, list view, My tasks), with support ti
 - **The person who sent a ticket cannot be assigned to its task** and learns nothing about it. A staff sender is covered too: the task cannot go on a board they are on, and they cannot be added to, join or take over a board that holds one (archived tasks count). The link lives on the card (`cards.ticket_id`) only; the Support desk's tables are never written, and nothing is copied from the ticket. One live task per ticket (unique index).
 - Card titles, board and column and label names and board descriptions are plain text. Card descriptions, checklist items, comments and comment edits are encrypted (`card:<id>:description`, `card_item:<id>`, `card_comment:<id>`, `card_comment_rev:<commentId>:<revisionId>`).
 - Notifications say what happened, never which card. Audit rows hold ids and slugs, never names, titles, text or file names. No email.
-- Nothing is deleted: boards, columns, labels and cards are archived; comments, checklist items and files are marked removed (database triggers). Only an upload never finished is deleted.
+- Nothing is deleted, with one exception (owner decision 2026-11-28): removing a card file destroys the stored file, in the same transaction, so a storage failure leaves it in place to try again. The row stays, marked removed (its file name included). Boards, columns, labels and cards are archived; comments, checklist items and files are marked removed (database triggers). Only an upload never finished is deleted.
 - An archived board or card refuses every write. Exceptions: restoring, removing a member and joining (reading an old board).
-- Opening a card is audited every time (`projects.card_view`).
+- Opening a card is audited once per person per card in 10 minutes (`projects.card_view`), so an open card reloading itself adds nothing.
+- The assignee's comments carry names only: no account ids inside mentions, and "Staff member" in place of an email address.
+- Only an active account that holds a role can be assigned.
 - No client or patient information: every free-text form says so.
 
 ## Who may do what
@@ -23,6 +25,8 @@ Boards for internal staff (columns, cards, list view, My tasks), with support ti
 | Owner | everything below, plus members, name and description, archive, transfer, removing any comment |
 | Editor | cards, checklist, comments, files, columns, labels |
 | Viewer | read only, files included (they may switch their own watching) |
+
+Any member may leave a board (Board settings > Leave this board); the last owner cannot. Watching cannot be changed on an archived card or board.
 
 `projects.create_board`, `projects.use` (staff), `projects.manage_all` (HR Admin and Super Admin: list every board by name and members, join with an audit row and a notice to the owners, archive, restore, transfer) and `projects.my_tasks` (everyone, own). A role only opens the door; membership is checked in the service.
 
@@ -36,7 +40,7 @@ A card's place is a `rank`: a base-36 fraction compared as text (the columns use
 No Supabase Realtime (the Realtime exception is for Messages only). `boards.version` goes up with every change; an open board polls `pollBoard` on focus and every 20 seconds and reloads its data only when it changed. Typed text survives a reload.
 
 ## Files on cards
-Private bucket `project-files` (`pnpm storage:setup`). PDF, JPG, PNG, WEBP, DOC, DOCX judged by bytes, 10 MB, 20 per card, 6 unfinished uploads per person, 60-second audited links. A removed file keeps its stored object.
+Private bucket `project-files` (`pnpm storage:setup`). PDF, JPG, PNG, WEBP, DOC, DOCX judged by bytes, 10 MB, 20 per card, 6 unfinished uploads per person, 60-second audited links. Removing a file destroys the stored object. An upload is read and checked without holding the board's lock.
 
 ## Jobs
 No new jobs. `acknowledgment-reminders` (daily) also tells assignees once per due date that a task is due tomorrow (company time zone). `evidence-purge` (daily) also deletes uploads unfinished after a day.

@@ -314,6 +314,9 @@ export async function restoreCard(input: unknown): Promise<ActionResult> {
     if (!parsed.success) return fail(first(parsed.error));
     const { cardId } = parsed.data;
     const boardId = await db.transaction(async (tx) => {
+      // A ticket's task: hold the ticket first, as making one does, so the two cannot both succeed. A card's ticket never changes.
+      const [linked] = await tx.select({ ticketId: cards.ticketId }).from(cards).where(eq(cards.id, cardId)).limit(1);
+      if (linked?.ticketId) await ticketOwner(tx, linked.ticketId, true);
       const { card, board, access } = await cardAccess(tx, actor, cardId, { lock: true });
       if (access !== "owner" && access !== "editor") throw new ForbiddenError("projects.use");
       assertLive(board);

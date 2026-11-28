@@ -55,7 +55,7 @@ export function CardFiles({ cardId, files, canEdit }: { cardId: string; files: C
                 aria-label={`Remove file ${f.name}`}
                 disabled={pending}
                 onClick={async () => {
-                  if (await confirm({ title: "Remove this file?", description: "Nobody can open it any more.", confirmLabel: "Remove file", destructive: true })) run(() => removeCardFile({ fileId: f.id }));
+                  if (await confirm({ title: "Remove this file?", description: "The file is deleted for good. This cannot be undone.", confirmLabel: "Remove file", destructive: true })) run(() => removeCardFile({ fileId: f.id }));
                 }}
               >
                 Remove
