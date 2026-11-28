@@ -1,23 +1,27 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { ForbiddenError, can, type AuthzUser } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { ActionFailure } from "@/lib/run-action";
 import { DEFAULT_TIMEZONE, formatInZone } from "@/lib/time";
 import { prefsFor } from "@/modules/attendance/service";
+import { writeAudit } from "@/modules/audit/write";
 import { userRoles, users } from "@/modules/core/schema";
 import { employees } from "@/modules/people/schema";
 import { namesOf } from "@/modules/support/ticket-service";
-import { STAFF_ROLES, type MemberRole } from "./rules";
-import { boardMembers, boards } from "./schema";
+import { STAFF_ROLES, evenRanks, rankBetween, allows, type Access, type Doing, type MemberRole } from "./rules";
+import { boardColumns, boardMembers, boards, cardAssignees, cardEvents, cards } from "./schema";
 
 // The gates and shared steps of boards. Server-only (not actions): callers run requireUser() and authorize() first.
 
 export type Executor = Pick<typeof db, "select" | "selectDistinct" | "execute" | "insert" | "update" | "delete">;
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Board = typeof boards.$inferSelect;
+export type Card = typeof cards.$inferSelect;
 
 export const ARCHIVED_BOARD = "This board is archived.";
+export const ARCHIVED_CARD = "This task is archived.";
 const NO_ACCESS = "projects.use";
 
 /** Of these accounts, the ones that are staff right now: active, not a guest and holding an internal role. Read from the database. */
@@ -82,4 +86,89 @@ export async function todayFor(executor: Executor, userId: string, now = new Dat
   const [person] = await executor.select({ id: employees.id }).from(employees).where(and(eq(employees.userId, userId), isNull(employees.archivedAt))).limit(1);
   const zone = person ? (await prefsFor(executor as typeof db, person.id)).zone : DEFAULT_TIMEZONE;
   return formatInZone(now, zone, "yyyy-MM-dd");
+}
+
+export const descriptionContext = (cardId: string) => `card:${cardId}:description`;
+export const itemContext = (itemId: string) => `card_item:${itemId}`;
+
+/**
+ * The card, its board and what this person is on it. A board member acts by their role (and nothing else, even when also assigned); a
+ * person with no membership row who is assigned sees that card only. A member who stopped being staff gets neither. `lock` holds the
+ * board and then the card for the rest of the transaction.
+ */
+export async function cardAccess(executor: Executor, user: AuthzUser, cardId: string, opts: { lock?: boolean } = {}): Promise<{ card: Card; board: Board; access: Access }> {
+  const [found] = await executor.select({ boardId: cards.boardId }).from(cards).where(eq(cards.id, cardId)).limit(1);
+  if (!found) throw new ForbiddenError(NO_ACCESS);
+  const boardQuery = executor.select().from(boards).where(eq(boards.id, found.boardId));
+  const [board] = opts.lock ? await boardQuery.for("update") : await boardQuery;
+  const cardQuery = executor.select().from(cards).where(eq(cards.id, cardId));
+  const [card] = opts.lock ? await cardQuery.for("update") : await cardQuery;
+
+  const [member] = await executor.select({ role: boardMembers.role }).from(boardMembers).where(and(eq(boardMembers.boardId, board.id), eq(boardMembers.userId, user.id))).limit(1);
+  if (member) {
+    if (!can(user, "projects.use") || !(await staffIds(executor, [user.id])).has(user.id)) throw new ForbiddenError(NO_ACCESS);
+    return { card, board, access: member.role as MemberRole };
+  }
+  // An archived task is gone from the assignee's view: it may have been put there by mistake.
+  if (!can(user, "projects.my_tasks", { ownerUserId: user.id }) || card.archivedAt || board.archivedAt) throw new ForbiddenError(NO_ACCESS);
+  const [assigned] = await executor.select({ id: cardAssignees.userId }).from(cardAssignees).where(and(eq(cardAssignees.cardId, cardId), eq(cardAssignees.userId, user.id))).limit(1);
+  if (!assigned || !(await activePersonIds(executor, [user.id])).has(user.id)) throw new ForbiddenError(NO_ACCESS);
+  return { card, board, access: "assignee" };
+}
+
+/** A card, locked, for a person who may do this to it, on a board and card that are not archived. */
+export async function cardForWrite(tx: Tx, user: AuthzUser, cardId: string, doing: Doing) {
+  const found = await cardAccess(tx, user, cardId, { lock: true });
+  if (!allows(found.access, doing)) throw new ForbiddenError(NO_ACCESS);
+  assertLive(found.board);
+  if (found.card.archivedAt) throw new ActionFailure(ARCHIVED_CARD);
+  return found;
+}
+
+/** Of these accounts, the ones that are active and not client guests. */
+export async function activePersonIds(executor: Executor, userIds: readonly string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const rows = await executor.select({ id: users.id }).from(users).where(and(inArray(users.id, [...userIds]), isNull(users.archivedAt), eq(users.isGuest, false)));
+  return new Set(rows.map((r) => r.id));
+}
+
+export async function cardEvent(tx: Executor, cardId: string, actorUserId: string, kind: string, from: string | null = null, to: string | null = null) {
+  await tx.insert(cardEvents).values({ cardId, actorUserId, kind, fromValue: from, toValue: to });
+}
+
+/** Every change to a card: its updated time and its board's version. */
+export async function touchCard(tx: Executor, card: { id: string; boardId: string }) {
+  await tx.update(cards).set({ updatedAt: new Date() }).where(eq(cards.id, card.id));
+  await touchBoard(tx, card.boardId);
+}
+
+/** The column, when it is a live column of this board. */
+export async function columnOnBoard(executor: Executor, boardId: string, columnId: string) {
+  const [column] = await executor.select().from(boardColumns).where(and(eq(boardColumns.id, columnId), eq(boardColumns.boardId, boardId), isNull(boardColumns.archivedAt))).limit(1);
+  if (!column) throw new ActionFailure("That column is not on this board.");
+  return column;
+}
+
+/** The rank for a card added at the end of a column. */
+export async function endRank(tx: Executor, columnId: string): Promise<string> {
+  const live = and(eq(cards.columnId, columnId), isNull(cards.archivedAt));
+  const [last] = await tx.select({ rank: cards.rank }).from(cards).where(live).orderBy(desc(cards.rank), desc(cards.id)).limit(1);
+  const next = rankBetween(last?.rank ?? null, null);
+  if (next) return next;
+  const all = await tx.select({ id: cards.id }).from(cards).where(live).orderBy(asc(cards.rank), asc(cards.id));
+  const fresh = evenRanks(all.length + 1);
+  for (const [i, c] of all.entries()) await tx.update(cards).set({ rank: fresh[i] }).where(eq(cards.id, c.id));
+  return fresh[all.length];
+}
+
+/** Adds a card at the end of a column, with its history and audit row. The caller has checked the person may edit this live board. */
+export async function insertCard(tx: Tx, actor: { id: string; email: string }, input: { boardId: string; columnId: string; title: string; ticketId?: string }): Promise<string> {
+  const column = await columnOnBoard(tx, input.boardId, input.columnId);
+  const id = randomUUID();
+  const now = new Date();
+  await tx.insert(cards).values({ id, boardId: input.boardId, columnId: column.id, title: input.title, ticketId: input.ticketId ?? null, rank: await endRank(tx, column.id), completedAt: column.isDone ? now : null, createdBy: actor.id, createdAt: now, updatedAt: now });
+  await cardEvent(tx, id, actor.id, "created", null, column.id);
+  await writeAudit({ actor, action: "projects.card_create", targetType: "project_card", targetId: id, metadata: { boardId: input.boardId } }, tx);
+  await touchBoard(tx, input.boardId);
+  return id;
 }

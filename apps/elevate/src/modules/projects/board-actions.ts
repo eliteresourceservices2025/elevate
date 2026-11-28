@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ForbiddenError, authorize, can, type AuthzUser } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -11,7 +11,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { notify } from "@/modules/notifications/service";
 import { DEFAULT_COLUMNS, MAX_COLUMNS, MAX_LABELS, evenRanks, rankBetween, type MemberRole } from "./rules";
 import { boardColumns, boardLabels, boardMembers, boards, cards } from "./schema";
-import { activeOwnerIds, assertLive, boardAccess, staffIds, touchBoard, type Board, type Tx } from "./service";
+import { activeOwnerIds, assertLive, boardAccess, cardEvent, staffIds, touchBoard, type Board, type Tx } from "./service";
 import {
   addColumnSchema,
   addLabelSchema,
@@ -333,6 +333,12 @@ export async function setColumnDone(input: unknown): Promise<ActionResult> {
       const column = await columnForWrite(tx, actor, columnId);
       if (column.isDone === isDone) return column.boardId;
       await tx.update(boardColumns).set({ isDone }).where(eq(boardColumns.id, columnId));
+      const changed = await tx
+        .update(cards)
+        .set({ completedAt: isDone ? new Date() : null })
+        .where(and(eq(cards.columnId, columnId), isNull(cards.archivedAt), isDone ? isNull(cards.completedAt) : isNotNull(cards.completedAt)))
+        .returning({ id: cards.id });
+      for (const card of changed) await cardEvent(tx, card.id, actor.id, isDone ? "completed" : "reopened");
       await touchBoard(tx, column.boardId);
       await audit(tx, actor, "column_done", column.boardId, { columnId, isDone });
       return column.boardId;

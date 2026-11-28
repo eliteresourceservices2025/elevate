@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, COLUMN_NAME_MAX, LABEL_NAME_MAX, LABEL_TONES, MEMBER_ROLES } from "./rules";
+import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, COLUMN_NAME_MAX, ITEM_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_ASSIGNEES, MAX_LABELS, MEMBER_ROLES, PRIORITIES } from "./rules";
 
 // One schema per projects action, used by the forms and the server.
 
@@ -24,3 +24,31 @@ export const addLabelSchema = z.object({ boardId: id, name: labelName, tone });
 export const updateLabelSchema = z.object({ labelId: id, name: labelName, tone });
 export const labelRefSchema = z.object({ labelId: id });
 export const boardListSchema = z.object({ archived: z.boolean().default(false) });
+
+export const cardTitle = z.string().trim().min(CARD_TITLE_MIN, `Give the task a title of ${CARD_TITLE_MIN} characters or more`).max(CARD_TITLE_MAX, `Use ${CARD_TITLE_MAX} characters or fewer`);
+const day = z.iso.date("Choose a date").nullable();
+
+export const createCardSchema = z.object({ boardId: id, columnId: id, title: cardTitle });
+export const updateCardSchema = z.object({
+  cardId: id,
+  title: cardTitle.optional(),
+  description: z.string().trim().max(CARD_DESCRIPTION_MAX, `Use ${CARD_DESCRIPTION_MAX.toLocaleString("en-US")} characters or fewer`).optional(),
+  priority: z.enum(PRIORITIES).optional(),
+  startDate: day.optional(),
+  dueDate: day.optional(),
+  labelIds: z.array(id).max(MAX_LABELS).optional(),
+});
+export const moveCardSchema = z.object({ cardId: id, columnId: id, beforeCardId: id.nullable() });
+export const cardRefSchema = z.object({ cardId: id });
+export const assigneesSchema = z.object({ cardId: id, userIds: z.array(id).max(MAX_ASSIGNEES, `Assign ${MAX_ASSIGNEES} people at most`) });
+export const addItemSchema = z.object({ cardId: id, text: z.string().trim().min(1, "Write the item").max(ITEM_MAX, `Use ${ITEM_MAX} characters or fewer`) });
+export const tickItemSchema = z.object({ itemId: id, done: z.boolean() });
+export const itemRefSchema = z.object({ itemId: id });
+
+export const CARD_SORTS = ["column", "-column", "card", "-card", "assigned", "-assigned", "due", "-due", "priority", "-priority"] as const;
+export const cardListSchema = z.object({
+  boardId: id,
+  sort: z.enum(CARD_SORTS).catch("column").default("column"),
+  page: z.number().int().min(1).max(10_000).default(1),
+  pageSize: z.number().int().min(1).max(100).default(25),
+});
