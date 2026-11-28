@@ -18,7 +18,7 @@ import { notify } from "@/modules/notifications/service";
 import { employees } from "@/modules/people/schema";
 import { CATEGORY_INFO, MAX_FILE_BYTES, MAX_UNRESOLVED, MAX_WAITING_UPLOADS, WORK_DATE_MAX_DAYS, defaultPriority, needsWorkDate, replyDueAt, routeFor, statusAfterRequesterReply, ticketRef, type Category, type Priority, type Route, type Status } from "./rules";
 import { supportTicketEvents, supportTicketFiles, supportTicketMessages, supportTickets } from "./schema";
-import { authzUsers, bodyContext, canHandle, handlerAudience, messageContext, readTargets, standingOn, subjectContext, type TicketOwner } from "./ticket-service";
+import { authzUsers, bodyContext, canHandle, handlerAudience, handlersToTell, messageContext, readTargets, standingOn, subjectContext } from "./ticket-service";
 import { createTicketSchema, linkCorrectionSchema, replySchema, ticketFileSchema, ticketRefSchema, ticketUploadSchema, updateTicketSchema } from "./ticket-validators";
 
 // The Support desk. Subjects and descriptions are encrypted; notifications and the audit log carry ids and labels only.
@@ -36,14 +36,6 @@ async function lockTicket(tx: Tx, id: string) {
   return { ...ticket, route: ticket.route as Route, status: ticket.status as Status };
 }
 
-/** The assignee if they can still handle it, else everyone who looks after the route. */
-async function handlersToTell(tx: Tx, ticket: TicketOwner & { assigneeUserId: string | null }): Promise<string[]> {
-  if (ticket.assigneeUserId) {
-    const user = (await authzUsers(tx, [ticket.assigneeUserId])).get(ticket.assigneeUserId);
-    if (user && (await canHandle(tx, user, ticket))) return [user.id];
-  }
-  return handlerAudience(tx, ticket);
-}
 
 function refresh() {
   revalidatePath("/support");

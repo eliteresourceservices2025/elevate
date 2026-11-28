@@ -94,3 +94,12 @@ export async function namesOf(executor: Executor, userIds: readonly (string | nu
     where u.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)) as unknown as { id: string; name: string }[];
   return new Map(rows.map((r) => [r.id, r.name]));
 }
+
+/** The named handler if they can still handle it, else everyone who looks after the route. */
+export async function handlersToTell(executor: Executor, ticket: TicketOwner & { assigneeUserId: string | null }): Promise<string[]> {
+  if (ticket.assigneeUserId) {
+    const user = (await authzUsers(executor, [ticket.assigneeUserId])).get(ticket.assigneeUserId);
+    if (user && (await canHandle(executor, user, ticket))) return [user.id];
+  }
+  return handlerAudience(executor, ticket);
+}
