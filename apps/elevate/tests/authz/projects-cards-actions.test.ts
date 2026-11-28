@@ -14,6 +14,7 @@ vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => true) }));
 const cards = await import("@/modules/projects/card-actions");
 const queries = await import("@/modules/projects/card-queries");
 const comments = await import("@/modules/projects/comment-actions");
+const files = await import("@/modules/projects/file-actions");
 
 const NO_ACCESS = "You do not have access to do that.";
 const STAFF: RoleSlug[] = ["super_admin", "hr_admin", "team_lead", "recruiter", "executive"];
@@ -35,6 +36,10 @@ const staffOnly: (() => Promise<Result>)[] = [
   () => cards.removeItem({ itemId: ID }),
   () => cards.archiveCard({ cardId: ID }),
   () => cards.restoreCard({ cardId: ID }),
+  () => files.requestCardUpload({ cardId: ID, name: "a.pdf", mime: "application/pdf", size: 10 }),
+  () => files.finalizeCardUpload({ fileId: ID }),
+  () => files.openCardFile({ fileId: ID }),
+  () => files.removeCardFile({ fileId: ID }),
 ];
 const assigneeToo: (() => Promise<Result>)[] = [
   () => cards.tickItem({ itemId: ID, done: true }),

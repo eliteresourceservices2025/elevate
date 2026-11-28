@@ -2,7 +2,7 @@ import "server-only";
 import { DEFAULT_TIMEZONE, SECONDARY_TIMEZONE, formatInZone } from "@/lib/time";
 import { purgeShots, rebuildActivityMinutes, runTrackerOfflineAlerts } from "@/modules/activity/jobs";
 import { purgeEvidence, purgeSelfies, rebuildAttendanceDays, runExtraHoursReminders, runHrApprovalSummary, runLeadApprovalReminders, runMissedClockouts, runOverbreakAlerts, runQuietSessionAlerts, runWeeklyExtraHoursNotice } from "@/modules/attendance/jobs";
-import { runCardDueReminders } from "@/modules/projects/jobs";
+import { purgeCardUploads, runCardDueReminders } from "@/modules/projects/jobs";
 import { purgeSupportFiles, runSupportSweep } from "@/modules/support/jobs";
 import { runAckReminders } from "@/modules/announcements/jobs";
 import { purgeOrphanContentFiles } from "@/modules/announcements/content-files";
@@ -215,7 +215,7 @@ export const quietSessionAlerts = inngest.createFunction(
 /** Daily at 2:50 AM: delete time-claim screenshots 90 days after the decision (and ones never attached). */
 export const evidencePurge = inngest.createFunction(
   { id: "evidence-purge", triggers: { cron: `TZ=${DEFAULT_TIMEZONE} 50 2 * * *` } },
-  async ({ step }) => step.run("purge", () => track("evidence-purge", async () => ({ claims: await purgeEvidence(), support: await purgeSupportFiles() }))),
+  async ({ step }) => step.run("purge", () => track("evidence-purge", async () => ({ claims: await purgeEvidence(), support: await purgeSupportFiles(), cards: await purgeCardUploads() }))),
 );
 
 /** Every 30 minutes: overdue notices for support tickets, and closing the ones resolved a week ago. */

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { MAX_FILE_BYTES, kindFromMime } from "@/modules/documents/files";
+import { BAD_CARD_FILE } from "./file-rules";
 import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, COLUMN_NAME_MAX, ITEM_MAX, COMMENT_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_ASSIGNEES, MAX_LABELS, MEMBER_ROLES, PRIORITIES } from "./rules";
 
 // One schema per projects action, used by the forms and the server.
@@ -50,6 +52,14 @@ export const addCommentSchema = z.object({ cardId: id, body: commentBody });
 export const editCommentSchema = z.object({ commentId: id, body: commentBody });
 export const commentRefSchema = z.object({ commentId: id });
 export const watchingSchema = z.object({ cardId: id, watching: z.boolean() });
+
+export const cardUploadSchema = z.object({
+  cardId: id,
+  name: z.string().min(1).max(255),
+  mime: z.string().refine((m) => kindFromMime(m) !== null, BAD_CARD_FILE),
+  size: z.number().int().min(1, BAD_CARD_FILE).max(MAX_FILE_BYTES, BAD_CARD_FILE),
+});
+export const fileRefSchema = z.object({ fileId: id });
 
 export const CARD_SORTS = ["column", "-column", "card", "-card", "assigned", "-assigned", "due", "-due", "priority", "-priority"] as const;
 export const cardListSchema = z.object({

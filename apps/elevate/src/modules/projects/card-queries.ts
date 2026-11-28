@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { authorize } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { fieldCrypto } from "@/lib/crypto";
@@ -11,7 +11,7 @@ import { supportTickets } from "@/modules/support/schema";
 import { ticketRef } from "@/modules/support/rules";
 import { namesOf } from "@/modules/support/ticket-service";
 import { DUE_GROUPS, PRIORITIES, dueGroup, type DueGroup, type LabelTone, type MemberRole, type Priority } from "./rules";
-import { boardColumns, boardLabels, boards, cardAssignees, cardChecklistItems, cardCommentRevisions, cardComments, cardEvents, cardLabels, cardWatchers, cards } from "./schema";
+import { boardColumns, boardLabels, boards, cardAssignees, cardChecklistItems, cardCommentRevisions, cardComments, cardEvents, cardFiles, cardLabels, cardWatchers, cards } from "./schema";
 import { boardAccess, boardMemberList, cardAccess, commentContext, descriptionContext, itemContext, revisionContext, staffIds, todayFor } from "./service";
 import type { Label, Member, Person } from "./board-queries";
 import { cardListSchema } from "./validators";
@@ -77,7 +77,10 @@ export type CardDetail = AssigneeCard & {
   watching: boolean;
   /** Who can be mentioned in a comment: people who can open this card. */
   mentionable: Person[];
+  files: CardFile[];
 };
+
+export type CardFile = { id: string; name: string; size: number; uploadedByName: string; createdAt: string };
 
 export const isMemberCard = (card: CardDetail | AssigneeCard): card is CardDetail => "access" in card;
 
@@ -207,6 +210,12 @@ async function activityOf(cardId: string, columnNames: Map<string, string>): Pro
   return rows.map((e) => ({ id: e.id, kind: e.kind, actorName: e.actorUserId ? (names.get(e.actorUserId) ?? "Unknown") : null, from: shown(e.kind, e.fromValue), to: shown(e.kind, e.toValue), createdAt: e.createdAt.toISOString() }));
 }
 
+async function filesOf(cardId: string): Promise<CardFile[]> {
+  const rows = await db.select().from(cardFiles).where(and(eq(cardFiles.cardId, cardId), isNull(cardFiles.removedAt), isNotNull(cardFiles.sha256))).orderBy(asc(cardFiles.createdAt));
+  const names = await namesOf(db, rows.map((r) => r.uploadedBy));
+  return rows.map((r) => ({ id: r.id, name: r.fileName, size: r.sizeBytes ?? 0, uploadedByName: names.get(r.uploadedBy) ?? "Unknown", createdAt: r.createdAt.toISOString() }));
+}
+
 /** One card. Opening it is recorded every time. A person who is only assigned gets the card-only view. */
 export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard> {
   const user = await requireUser();
@@ -268,6 +277,7 @@ export async function getCard(cardId: string): Promise<CardDetail | AssigneeCard
     ticketRef: card.ticketId ? (refs.get(card.ticketId) ?? null) : null,
     watching: (await db.select({ id: cardWatchers.userId }).from(cardWatchers).where(and(eq(cardWatchers.cardId, card.id), eq(cardWatchers.userId, user.id)))).length > 0,
     mentionable: [...members.map(({ userId, name }) => ({ userId, name })), ...assignees.filter((a) => !a.member).map(({ userId, name }) => ({ userId, name }))].filter((p) => p.userId !== user.id),
+    files: await filesOf(card.id),
   };
 }
 

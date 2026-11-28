@@ -1,9 +1,10 @@
 import "server-only";
 import { addDays, format, parseISO } from "date-fns";
-import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { BUCKETS, getDocumentStorage } from "@/modules/documents/storage";
 import { tell } from "./notices";
-import { boards, cardAssignees, cards } from "./schema";
+import { boards, cardAssignees, cardFiles, cards } from "./schema";
 
 // The boards' scheduled work, run inside existing daily jobs (src/inngest/functions.ts).
 
@@ -29,4 +30,20 @@ export async function runCardDueReminders(today: string): Promise<{ told: number
     });
   }
   return { told };
+}
+
+const DAY_MS = 86_400_000;
+
+/** Daily: delete card uploads never finished. */
+export async function purgeCardUploads(now = new Date()): Promise<{ purged: number }> {
+  const unfinished = and(isNull(cardFiles.sha256), lt(cardFiles.createdAt, new Date(now.getTime() - DAY_MS)));
+  // Delete the rows first, checking again that each is still unfinished (it may be finishing right now), then the objects. One
+  // transaction, so a storage failure keeps the rows for the next run.
+  const gone = await db.transaction(async (tx) => {
+    const batch = tx.select({ id: cardFiles.id }).from(cardFiles).where(unfinished).limit(500);
+    const rows = await tx.delete(cardFiles).where(and(inArray(cardFiles.id, batch), unfinished)).returning({ path: cardFiles.storagePath });
+    if (rows.length > 0) await getDocumentStorage().remove(BUCKETS.projects, rows.map((r) => r.path));
+    return rows;
+  });
+  return { purged: gone.length };
 }
