@@ -11,6 +11,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => true) }));
 
 const actions = await import("@/modules/support/actions");
+const tickets = await import("@/modules/support/ticket-actions");
 const queries = await import("@/modules/support/queries");
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -24,6 +25,13 @@ beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
 
 describe("support actions, every role", () => {
   for (const role of ROLE_SLUGS) {
+    it(`${role}: may file a ticket and upload a screenshot`, async () => {
+      as(role);
+      for (const result of [
+        await tickets.createTicket({ category: "other", subject: "A question", details: "A fine long question about ELEVATE.", fileIds: [] }),
+        await tickets.requestTicketUpload({ mime: "image/png", size: 100 }),
+      ]) expect(result.ok === false && result.error).not.toBe(NO_ACCESS);
+    });
     it(`${role}: may ask for help`, async () => {
       as(role);
       const result = await actions.submitSupportRequest({ topic: "sign_in", subject: "Cannot sign in", message: "It keeps saying my password is wrong." });
