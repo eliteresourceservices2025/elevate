@@ -36,7 +36,7 @@ Never include client or patient information in a screenshot or a reason.
 
 # If it is your internet, your device or Jibble
 
-Use **Report a technical issue** too. See "Report a clock or Jibble problem".
+Send a ticket from **Support** too. See "Ask for help".
 
 # Common mistakes
 

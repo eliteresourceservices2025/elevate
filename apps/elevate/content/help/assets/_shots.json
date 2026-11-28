@@ -628,5 +628,25 @@
     "article": "how-payroll-works",
     "file": "01-menu.png",
     "alt": "The left menu for a Preparer or Approver: Payroll under Admin. The Runs tab lists each run with its period and status."
+  },
+  {
+    "article": "ask-for-help",
+    "file": "01-support.png",
+    "alt": "Open Support, then click New ticket."
+  },
+  {
+    "article": "ask-for-help",
+    "file": "02-new-ticket.png",
+    "alt": "The new ticket form: what you need help with, a title, what happened and a screenshot."
+  },
+  {
+    "article": "work-the-support-desk",
+    "file": "01-desk.png",
+    "alt": "The Support desk: your tickets, with when a reply is due."
+  },
+  {
+    "article": "handle-support-requests",
+    "file": "01-support-settings.png",
+    "alt": "Support desk settings: first reply targets and support agents."
   }
 ]

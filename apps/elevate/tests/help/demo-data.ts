@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { config } from "dotenv";
 import postgres from "postgres";
 import type { Page } from "@playwright/test";
+import { createFieldCrypto } from "../../src/lib/crypto-core";
 import { keywordSetKey } from "../../src/modules/recruiting/keywords";
 
 config({ path: ".env.local" });
@@ -158,15 +160,6 @@ export async function seedDemoData(): Promise<void> {
       }
     }
 
-    // Two support requests in the inbox
-    const [asked] = await sql`select 1 from ops.support_requests limit 1`;
-    if (!asked && requesters[0]) {
-      const who = await sql<{ email: string }[]>`select email from core.users where id = ${requesters[0].user_id}`;
-      await sql`
-        insert into ops.support_requests (user_id, email, topic, subject, message, page)
-        values (${requesters[0].user_id}, ${who[0].email}, 'time_clock', 'I forgot to clock out yesterday', 'I closed my laptop without clocking out. My shift ended at 5:00 PM Phoenix time.', '/attendance'),
-               (${requesters[0].user_id}, ${who[0].email}, 'sign_in', 'New phone, cannot get my code', 'I changed phones and my old authenticator is gone.', null)`;
-    }
     // Joy (the Employee account the screenshots use) gets a client, a schedule, prize days, a certificate, equipment and an announcement to read
     const [joy] = await sql<{ id: string; user_id: string }[]>`select id, user_id from core.employees where lower(work_email) = 'joy.villanueva@example.com'`;
     const [maria] = await sql<{ id: string }[]>`select id from core.users where lower(email) = 'maria.santos@example.com'`;
@@ -179,6 +172,20 @@ export async function seedDemoData(): Promise<void> {
       if (!awarded && prize) await sql`insert into time.leave_ledger (employee_id, leave_type_id, entry_type, days, reason, effective_on, expires_on, created_by) values (${joy.id}, ${prize.id}, 'award', 2, 'Team game winner', ${iso(new Date(Date.now() - 10 * 86_400_000))}, ${iso(new Date(Date.now() + 170 * 86_400_000))}, ${maria?.id ?? null})`;
       const [cert] = await sql`select 1 from talent.credentials where employee_id = ${joy.id}`;
       if (!cert) await sql`insert into talent.credentials (employee_id, name, issued_on, expires_on, source, created_by) values (${joy.id}, 'HIPAA awareness', ${iso(new Date(Date.now() - 200 * 86_400_000))}, ${iso(new Date(Date.now() + 165 * 86_400_000))}, 'manual', ${maria?.id ?? null})`;
+    }
+    // One Support ticket waiting for Joy's lead (Daniel), so the desk picture has something to show.
+    const [daniel] = await sql<{ id: string }[]>`select id from core.employees where lower(work_email) = 'daniel.brooks@example.com'`;
+    if (joy && daniel) {
+      await sql`update core.employees set manager_id = ${daniel.id} where id = ${joy.id} and manager_id is null`;
+      const [asked] = await sql`select 1 from ops.support_tickets where requester_user_id = ${joy.user_id}`;
+      if (!asked) {
+        const id = randomUUID();
+        const crypto = createFieldCrypto(process.env.FIELD_ENCRYPTION_KEYS);
+        await sql`
+          insert into ops.support_tickets (id, requester_user_id, employee_id, category, route, priority, subject_enc, body_enc, first_reply_due_at)
+          values (${id}, ${joy.user_id}, ${joy.id}, 'hours', 'lead', 'normal', ${crypto.encrypt("My clock stopped in the afternoon", `support_ticket:${id}:subject`)},
+                  ${crypto.encrypt("The clock stopped at 2 PM and I kept working until 5 PM.", `support_ticket:${id}:body`)}, now() + interval '1 day')`;
+      }
     }
     if (joy && maria) {
       const [item] = await sql`select 1 from talent.assets where tag = 'ERS-LT-0001'`;

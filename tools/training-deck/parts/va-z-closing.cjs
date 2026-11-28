@@ -55,10 +55,10 @@ module.exports = {
       title: "Where to go next",
       cards: [
         { icon: "LuBookOpen", head: "Help center", text: "A guide for every task, and short videos for the long ones. Search first." },
-        { icon: "LuLifeBuoy", head: "Contact support", text: "Something not working? Tell us, with the page and what you saw." },
+        { icon: "LuLifeBuoy", head: "Support", text: "Something not working? Tell us, with the page and what you saw." },
         { icon: "LuShieldCheck", head: "Speak up", text: "A privacy mistake goes to Privacy incidents. A concern you want to keep anonymous goes to Safe Voice." },
       ],
-      say: "Keep the Help center open in a tab for the first weeks. If something is not working, use Contact support. If you made a privacy mistake, report it at once. If you have a concern and want to stay anonymous, use Safe Voice. Thank you for your time.",
+      say: "Keep the Help center open in a tab for the first weeks. If something is not working, send a ticket from Support. If you made a privacy mistake, report it at once. If you have a concern and want to stay anonymous, use Safe Voice. Thank you for your time.",
       ask: "What would make the next session more useful?",
       minutes: 3,
     },

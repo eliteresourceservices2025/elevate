@@ -1,49 +1,36 @@
 ---
-title: Handle Contact support requests
-summary: Read the support inbox and mark requests as handled.
+title: Set up the Support desk
+summary: Set how quickly tickets should get a first reply, and choose the support agents.
 category: settings
 audience: super_admin, hr_admin
 order: 2
-updated: 2026-10-21
+updated: 2026-11-28
 ---
 
-When someone sends a request from **Contact support**, HR is notified in ELEVATE and by email. The email carries a count and a link only, never the text.
+Open **Settings** in the left menu, then **Support desk**.
 
-# Open the inbox
+![Support desk settings: first reply targets and support agents.](help:handle-support-requests/01-support-settings.png)
 
-Click **Contact support** in the left menu. As HR you see two lists:
+# First reply targets
 
-- **Your requests**, the ones you sent yourself.
-- **Inbox**, with the number of open requests.
+Set the hours for **Urgent**, **High**, **Normal** and **Low**, then click **Save targets**. Hours are counted day and night, weekends too. Tickets already sent keep their time.
 
-![The support inbox, with the open requests.](help:handle-support-requests/01-support-inbox.png)
+New tickets start as Normal. **Internet or power** and **Sign-in** start as High. Only the people answering a ticket can change its priority.
 
-# Read a request
+# Support agents
 
-Each request shows the topic (*Signing in or my account*, *The time clock or my hours*, *Jibble or screenshots*, *My information or a record is wrong*, or *Something else*), a short title, the details and the page the person was on.
+Support agents answer **Device**, **Sign-in**, **Time tracker app** and **Other** tickets. **My hours** and **Internet or power** go to the person's lead.
 
-# Solve it
+A Super Admin types the person's sign-in email in **Add by sign-in email** and clicks **Add support agent**. Use **Remove** to take it away. HR and Super Admins can always work the desk.
 
-Fix what you can, then reply to the person directly. Common fixes are in these guides:
+# Overdue tickets
 
-- Sign-in or authenticator: "Set up two-step sign-in" and "Roles and what each can do".
-- Clock or hours: "Approve a time correction".
-- Jibble: "Check the Jibble link".
-- A wrong record: "Add or edit a person".
-
-# Mark it handled
-
-Click **Mark as handled**. A message says **Marked as handled.** It moves to **Handled**. Use **Reopen** if you need it again. A message says **Reopened.**
-
-# Never ask for secrets
-
-Never ask a person to send a password, a code or a government ID in a request.
+When a ticket passes its target without a reply, the person handling it is told once, within about 30 minutes.
 
 # Common mistakes
 
-- **Closing without replying.** Tell the person what you did.
-- **Asking for a screenshot with client information.** Ask them to hide it first.
+- **No support agents.** Then device and sign-in tickets only reach HR and Super Admins.
 
 # Try it yourself
 
-- Send a test request as yourself, then mark it handled.
+- Open **Support desk** settings and read the targets.

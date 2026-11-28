@@ -218,3 +218,15 @@ Then push and let Vercel deploy. Adding a column with a default is safe for the 
 - Reports are refused (429) on Safe Voice: the Upstash variables are missing.
 - No emails: custom SMTP or the Brevo (or Resend) sending domain is not verified yet.
 - Anything about outages and recovery: `docs/RUNBOOK.md`.
+
+## Releasing the Support desk (once)
+
+In this order:
+
+1. `pnpm db:migrate`
+2. `pnpm storage:setup` (creates the private bucket `support-files`)
+3. Deploy the app.
+4. `pnpm support:carry-over` (preview: counts only), then `pnpm support:carry-over -- --apply`. It needs the environment's database URL and `FIELD_ENCRYPTION_KEYS`.
+5. A Super Admin adds the support agents in Settings, Support desk.
+
+Do steps 3 and 4 close together: between them the old open requests are not on any screen.

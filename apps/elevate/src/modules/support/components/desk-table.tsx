@@ -16,7 +16,6 @@ export function DeskTable({ rows, now }: { rows: TicketRow[]; now: Date }) {
       <TableHeader>
         <TableRow>
           <TableHead>Subject</TableHead>
-          <TableHead>Ticket</TableHead>
           <TableHead>Requester</TableHead>
           <TableHead>Category</TableHead>
           <TableHead>Priority</TableHead>
@@ -32,10 +31,9 @@ export function DeskTable({ rows, now }: { rows: TicketRow[]; now: Date }) {
               <Link href={`/support-desk/${t.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
                 {t.subject}
               </Link>
-              <span className="block text-xs text-muted-foreground">{t.assigneeName ? `Handled by ${t.assigneeName}` : "Nobody yet"}</span>
-            </TableCell>
-            <TableCell label="Ticket">
-              <span className="font-mono text-xs">{t.ref}</span>
+              <span className="block text-xs text-muted-foreground">
+                <span className="font-mono">{t.ref}</span> · {t.assigneeName ? `Handled by ${t.assigneeName}` : "Nobody yet"}
+              </span>
             </TableCell>
             <TableCell label="Requester">{t.requesterName}</TableCell>
             <TableCell label="Category">{CATEGORY_INFO[t.category].label}</TableCell>
@@ -45,7 +43,7 @@ export function DeskTable({ rows, now }: { rows: TicketRow[]; now: Date }) {
             <TableCell label="Status">
               <TicketStatus status={t.status} />
             </TableCell>
-            <TableCell label="Submitted" className="text-xs text-muted-foreground">
+            <TableCell label="Submitted" className="max-w-52 whitespace-normal text-xs text-muted-foreground">
               <DualZoneTime at={t.createdAt} variant="compact" />
             </TableCell>
             <TableCell label="Reply due" className={cn("text-sm", t.overdue && "font-medium text-destructive")}>

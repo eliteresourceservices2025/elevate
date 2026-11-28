@@ -55,7 +55,7 @@ module.exports = {
       title: "Where to go next",
       cards: [
         { icon: "LuBookOpen", head: "Help center", text: "{{guides}} guides and {{videos}} videos. Search first." },
-        { icon: "LuLifeBuoy", head: "Contact support", text: "Something not working? Tell us, with the page and what you saw." },
+        { icon: "LuLifeBuoy", head: "Support", text: "Something not working? Tell us, with the page and what you saw." },
         { icon: "LuGraduationCap", head: "Teach the VAs next", text: "A shorter session covers the clock, time off, profile and privacy." },
       ],
       say: "You now know where everything is. Keep the Help center open in a tab for the first weeks. The next training is a shorter one for the VAs and contractors, covering how to clock in, ask for time off, update a profile and report a concern. Thank you for your time.",

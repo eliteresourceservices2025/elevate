@@ -214,6 +214,13 @@ CSV and Excel import, API pull, reconciliation, go-live checklist.
 - Imports are previewed first, committed in one transaction, and rolled back by archiving, never deleting.
 - `talenthr:pull` refuses to run unless `ELEVATE_ENV=production`; the API key lives only in a git-ignored env file.
 
+### Support desk — `docs/modules/support-desk.md`
+Tickets from VAs (`/support`), the handler queue (`/support-desk`) and its settings. Replaced Contact support and technical issue reports.
+
+- Ticket text is encrypted; notifications, audit rows and email never carry it. An internal note never reaches the requester.
+- `hours` and `internet_power` tickets go to the person's time chain, the rest to support agents (`core.users.is_support_agent`, a Super Admin picks); HR handles any. Nobody handles their own.
+- A ticket never changes hours. Times show in Arizona and Manila for everyone.
+
 ### Invitations, certificates, deactivation, support, anniversaries — `docs/modules/people-admin.md`
 Invitation roles, Certificates, account deactivation, Contact support, anniversary reminders.
 

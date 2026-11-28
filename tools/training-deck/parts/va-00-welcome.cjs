@@ -48,7 +48,7 @@ module.exports = {
         "The menu on the left groups pages by topic",
         "You only see the pages your role allows",
         "Press Ctrl+K to search for a person or a page",
-        "Help center and Contact support are always there",
+        "Help center and Support are always there",
       ],
       watch: "The clock is at the top right of every page.",
       pic: "find-your-way-around/01-menu",
