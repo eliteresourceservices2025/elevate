@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status: waiting for the owner. Do not build until the owner approves both these steps and the screens.**
+> **Status: the build steps and the screens were approved by the owner on 2026-11-29.**
 
 **Goal:** A Timeline view on every board: a bar per task from its start date to its due date, which can be moved and resized.
 
@@ -25,7 +25,7 @@
 - Every free-text form warns: never include client or patient information.
 - Commit locally after tests and a read of the diff. Never push without the owner's OK.
 
-## Decisions made while planning (the owner approves these with the steps)
+## Decisions made while planning (approved with the build steps)
 
 1. **Two zooms.** "Weeks" shows 4 weeks, one column per day. "Months" shows 26 weeks (about 6 months), one column per week. The arrows move one week, or four weeks; "Today" returns.
 2. **A task with only a due date is a one-day mark on that day; one with only a start date, on the start day.** Tasks with neither are listed below under "No dates" and can be given dates with "Change dates".
@@ -38,7 +38,9 @@
 9. Viewers and archived boards: read only.
 10. On a phone the timeline is a list by group, each task with its dates and "Change dates"; no bars.
 
-## Screens (owner approval needed)
+## Approved screens (no further design gate)
+
+Mock-ups: https://claude.ai/artifact/2WSzhXeBomCeqawttpwGak. Where a task says "after the design gate", that is satisfied.
 
 - **Timeline tab:** `Board | List | Calendar | Timeline`. Arrows, "Today", the shown range, "Weeks | Months", "Group by". Task names in a left column, bars on a day or week grid, a line on today. A task name opens the side panel. Each row has "Change dates". "No dates" list below.
 - **Change dates:** a form with "Start date", "Due date", "Save dates".
