@@ -376,7 +376,9 @@ test("the calendar shows tasks by due date and changes the date by dragging or b
 test("a new board starts from a template, and HR saves a board as one", async ({ browser }) => {
   test.setTimeout(600_000);
   const patient = { timeout: 90_000 };
-  const leadPage = await signedIn(browser, lead);
+  // Their own account: one that signed in earlier already has two-step sign-in set up
+  const maker = await createEmployeeAccount("Tess", `Maker${stamp}`, { roles: ["team_lead", "employee"] });
+  const leadPage = await signedIn(browser, maker);
   leadPage.setDefaultTimeout(90_000);
 
   await leadPage.goto("/projects");
