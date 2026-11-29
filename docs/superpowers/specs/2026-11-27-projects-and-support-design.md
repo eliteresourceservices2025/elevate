@@ -200,3 +200,9 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - A template keeps columns, labels, tasks, priorities, checklists and due offsets from one key date. It never keeps descriptions, comments, files, assignees or tasks made from tickets. Its contents are encrypted.
 - `boards.template_id` is not added; the audit row records the template.
 - Build steps: `docs/superpowers/plans/2026-11-28-projects-calendar-and-templates.md`.
+
+## Changes found while building P2 (2026-11-28)
+
+- Built as planned. The preview before saving a template is a server action (the form needs it in the browser).
+- Settings > Board templates marks a saved template that cannot be read, so it can be archived.
+- The calendar waits for a change to save before the next drag. On a phone the drag hint is not shown.

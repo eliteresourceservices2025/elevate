@@ -656,11 +656,6 @@
   },
   {
     "article": "use-project-boards",
-    "file": "02-board.png",
-    "alt": "A board with its columns and tasks."
-  },
-  {
-    "article": "use-project-boards",
     "file": "03-task.png",
     "alt": "A task open in the side panel."
   },
@@ -668,5 +663,20 @@
     "article": "your-tasks",
     "file": "01-my-tasks.png",
     "alt": "My tasks, grouped by when they are due."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "02-board.png",
+    "alt": "A board with its columns and tasks."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "04-template.png",
+    "alt": "New board, starting from the Offboarding template with its tasks and due dates."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "05-calendar.png",
+    "alt": "The calendar tab, with tasks on their due dates."
   }
 ]

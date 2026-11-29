@@ -3,7 +3,7 @@
 > Notes for `apps/elevate/src/modules/projects/`, `/projects`, `/tasks` and the task panel on `/support-desk`. Read before changing them. Design: `docs/superpowers/specs/2026-11-27-projects-and-support-design.md`.
 
 ## What it is
-Boards for internal staff (columns, cards, list view, My tasks), with support tickets turned into tasks (owner approval 2026-11-28). Staff roles: Super Admin, HR Admin, Team Lead, Recruiter, Executive. Contractors/VAs never run boards; they can be assigned to a card. Tables are `ops.boards`, `board_*`, `cards`, `card_*`.
+Boards for internal staff (columns, cards, list and calendar views, My tasks, board templates), with support tickets turned into tasks (owner approval 2026-11-28). Staff roles: Super Admin, HR Admin, Team Lead, Recruiter, Executive. Contractors/VAs never run boards; they can be assigned to a card. Tables are `ops.boards`, `board_*`, `cards`, `card_*`.
 
 ## Hard rules
 - **Two gates in `service.ts`; every read and write goes through one.** `boardAccess` (a membership row AND the account is active staff now) and `cardAccess` (membership, or being the card's assignee). A person who has a membership row but stopped being staff gets neither, not even the card-only view.
@@ -18,6 +18,8 @@ Boards for internal staff (columns, cards, list view, My tasks), with support ti
 - The assignee's comments carry names only: no account ids inside mentions, and "Staff member" in place of an email address.
 - Only an active account that holds a role can be assigned.
 - No client or patient information: every free-text form says so.
+- **A template is read by everyone who can make a board**, though the board it came from was private. So only a member of that board with `projects.manage_templates` can save it, the screen lists what will be saved first, and `contentFromBoard` copies only columns, labels and tasks (title, column, labels, priority, checklist, due offset). Never descriptions, comments, files, people, history, archived or removed things, or any task made from a ticket.
+- Template contents are encrypted (`board_template:<id>`) and written once (database trigger); templates are archived, never deleted.
 
 ## Who may do what
 | Member role | May |
@@ -28,10 +30,16 @@ Boards for internal staff (columns, cards, list view, My tasks), with support ti
 
 Any member may leave a board (Board settings > Leave this board); the last owner cannot. Watching cannot be changed on an archived card or board.
 
-`projects.create_board`, `projects.use` (staff), `projects.manage_all` (HR Admin and Super Admin: list every board by name and members, join with an audit row and a notice to the owners, archive, restore, transfer) and `projects.my_tasks` (everyone, own). A role only opens the door; membership is checked in the service.
+`projects.create_board` (also: use a template), `projects.manage_templates` (HR Admin and Super Admin: save, rename, archive, restore), `projects.use` (staff), `projects.manage_all` (HR Admin and Super Admin: list every board by name and members, join with an audit row and a notice to the owners, archive, restore, transfer) and `projects.my_tasks` (everyone, own). A role only opens the door; membership is checked in the service.
 
 ## Files
-`rules.ts` (pure: ranks, who may, due groups, limits), `service.ts` (gates and shared steps), `notices.ts`, `board-actions.ts` / `board-queries.ts`, `card-actions.ts` / `card-queries.ts`, `comment-actions.ts`, `file-actions.ts` with `file-rules.ts` and `send-file.ts` (browser upload), `ticket-link.ts` / `ticket-link-actions.ts`, `jobs.ts`, `validators.ts`.
+`rules.ts` (pure: ranks, who may, due groups, limits), `service.ts` (gates and shared steps), `notices.ts`, `board-actions.ts` / `board-queries.ts`, `card-actions.ts` / `card-queries.ts`, `comment-actions.ts`, `file-actions.ts` with `file-rules.ts` and `send-file.ts` (browser upload), `ticket-link.ts` / `ticket-link-actions.ts`, `jobs.ts`, `validators.ts`, `calendar.ts`, `templates.ts`, `builtin-templates.ts`, `template-actions.ts` / `template-queries.ts`.
+
+## Calendar
+`/projects/<id>?view=calendar&month=yyyy-MM`. A month of plain days (never turned into instants), Sunday first; "today" is the viewer's. Dragging (mouse or finger) or "Change date" (the keyboard way) calls `updateCard({ dueDate })`: there is no separate write path. The start date is left alone (the timeline in P3 needs a rule). The calendar is `aria-busy` and refuses a new drag while a change saves. A phone shows a list of days. `calendar.ts`, `getCalendar`, `components/calendar-*.tsx`, `change-date.tsx`.
+
+## Templates
+Four built-in ones are code (`builtin-templates.ts`) and cannot be edited. Saved ones are `ops.board_templates`, made from a board (`template-actions.ts`); to change the tasks, save again and archive the old one. Due dates are calendar days from one key date (weekends included). `createBoard({ template })` fills the board in bulk in its own transaction; nobody is assigned or notified; the board does not remember its template (the audit row does). A done column's tasks start in the first open column. 50 saved templates at most; a stored one that cannot be read is left out of New board and marked on `/settings/board-templates`.
 
 ## Order
 A card's place is a `rank`: a base-36 fraction compared as text (the columns use the "C" collation, set in the guards migration). `rankBetween` returns null when two neighbours share a rank, and the mover renumbers the column with `evenRanks`. Every write locks the board row first, so moves on one board happen one at a time.
@@ -46,4 +54,4 @@ Private bucket `project-files` (`pnpm storage:setup`). PDF, JPG, PNG, WEBP, DOC,
 No new jobs. `acknowledgment-reminders` (daily) also tells assignees once per due date that a task is due tomorrow (company time zone). `evidence-purge` (daily) also deletes uploads unfinished after a day.
 
 ## Not built
-Calendar view and templates (P2), Timeline (P3). Mentions added by editing a comment notify nobody. My tasks lists open tasks only.
+Timeline (P3). Mentions added by editing a comment notify nobody. My tasks lists open tasks only.

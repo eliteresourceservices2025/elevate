@@ -222,11 +222,12 @@ Tickets from VAs (`/support`), the handler queue (`/support-desk`) and its setti
 - A ticket never changes hours. Times show in Arizona and Manila for everyone.
 
 ### Projects (boards) — `docs/modules/projects.md`
-Boards for internal staff (`/projects`), My tasks (`/tasks`) and tasks made from support tickets.
+Boards for internal staff (`/projects`, list and calendar views), My tasks (`/tasks`), board templates (`/settings/board-templates`) and tasks made from support tickets.
 
 - Every read and write goes through `boardAccess` (member AND active staff) or `cardAccess` (member, or the card's assignee). A new action needs one of them.
 - A contractor/VA assigned to a card sees only that card (`AssigneeCard`: title, dates, priority, checklist, every comment), never the board, description, labels or files. The person who sent a ticket cannot be assigned to its task and learns nothing about it.
 - Titles and names are plain text; descriptions, checklist items and comments are encrypted. Notices and audit rows hold no card text. No email, no Realtime. Nothing is deleted, except that removing a card file destroys the stored file (owner decision 2026-11-28).
+- A saved template is read by everyone who can make a board: only HR or Super Admin on that board saves one, and it copies titles, labels, checklists and due offsets only, never descriptions, comments, files, people or ticket tasks.
 
 ### Invitations, certificates, deactivation, support, anniversaries — `docs/modules/people-admin.md`
 Invitation roles, Certificates, account deactivation, Contact support, anniversary reminders.

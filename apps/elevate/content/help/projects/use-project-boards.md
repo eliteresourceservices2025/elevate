@@ -1,6 +1,6 @@
 ---
 title: Use project boards
-summary: Make a board, add tasks, move them along and work on one with your team.
+summary: Make a board, add tasks, move them along, see them on a calendar and start from a template.
 category: projects
 audience: super_admin, hr_admin, team_lead, recruiter, executive
 order: 1
@@ -13,9 +13,15 @@ Task titles are plain text and everyone on the board can read them. Never put cl
 
 # Make a board
 
-Click **New board**, give it a **Board name**, say what it is for, and click **Create board**. You are its owner. It starts with **To do**, **In progress** and **Done**.
+Click **New board**, give it a **Board name**, say what it is for, and click **Create board**. You are its owner. A **Blank board** starts with **To do**, **In progress** and **Done**.
 
 ![Projects: your boards, with how many tasks are open.](help:use-project-boards/01-projects.png)
+
+# Start from a template
+
+In **New board**, choose a template under **Start from**, for example **Offboarding**. You see its columns and tasks. Set the key date (for Offboarding it is **Last working day**): each task is due that many days before or after it, weekends included. Nobody is assigned yet.
+
+![New board, starting from the Offboarding template with its tasks and due dates.](help:use-project-boards/04-template.png)
 
 # Add and move tasks
 
@@ -46,6 +52,12 @@ A contractor/VA can be assigned to one task. They see its title, dates, priority
 
 The **List** tab shows every task as a table. Click a heading to sort by it.
 
+# The calendar
+
+The **Calendar** tab shows tasks on the day they are due. Drag a task to another day, or click its calendar button (**Change date**), pick a **Due date** and click **Save date**. **Remove date** puts it under **No due date** below the calendar. A busy day shows three tasks: click **+ more** to see the rest. Overdue tasks are marked and finished ones are struck through. On a phone the calendar is a list of days.
+
+![The calendar tab, with tasks on their due dates.](help:use-project-boards/05-calendar.png)
+
 # Board settings
 
 Click **Board settings**.
@@ -55,6 +67,14 @@ Click **Board settings**.
 - **Labels**: add colored labels to sort tasks.
 - **Leave board**: takes you off the board and its tasks. A board always keeps one owner.
 - **Archive board**: owners only. Nothing is deleted.
+
+# Save a board as a template
+
+Open a board you are on, click **Board settings** and go to **Save as template**. Give a **Template name**, say **What to call the key date** and set the **Key date on this board**. Read the list of what will be saved: **everyone who can make a board will see those titles and checklist items**, so remove names first. Click **Save template**.
+
+A template keeps columns, labels, tasks, priorities, checklists and due dates. It does not keep descriptions, comments, files, people, archived tasks or tasks made from support tickets.
+
+**Settings** > **Board templates** lists them: **View**, **Edit** the wording, **Archive** or **Restore**. To change the tasks, save a board again and archive the old template. The four built-in templates cannot be changed.
 
 # HR and Super Admin
 

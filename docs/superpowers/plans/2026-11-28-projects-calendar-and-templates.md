@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status: the build steps, the screens and the built-in templates were approved by the owner on 2026-11-28. Not built yet.**
+> **Status: the build steps, the screens and the built-in templates were approved by the owner on 2026-11-28. Built on 2026-11-28; not pushed.**
 
 **Goal:** A Calendar view on every board, and board templates that start a new board with columns, labels and dated tasks.
 
