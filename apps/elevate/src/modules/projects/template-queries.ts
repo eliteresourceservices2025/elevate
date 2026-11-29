@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { BUILTIN_TEMPLATES } from "./builtin-templates";
 import { boardTemplates } from "./schema";
-import { readTemplateContent } from "./service";
+import { readTemplateContent, todayFor } from "./service";
 import type { TemplateContent } from "./templates";
 import { boardListSchema } from "./validators";
 
@@ -46,6 +46,13 @@ export async function listTemplates(): Promise<TemplateSummary[]> {
   const user = await requireUser();
   await authorize(user, "projects.create_board");
   return [...builtins(), ...(await saved(false)).filter((t) => t.readable)];
+}
+
+/** Today in the person's own zone: what a key date field starts with. */
+export async function templateToday(): Promise<string> {
+  const user = await requireUser();
+  await authorize(user, "projects.create_board");
+  return todayFor(db, user.id);
 }
 
 /** For Settings > Board templates: the saved ones, current or archived. */

@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { addColumn, addLabel, archiveBoard, archiveColumn, archiveLabel, moveColumn, removeMember, renameColumn, restoreBoard, setColumnDone, setMember, updateBoard, updateLabel } from "../board-actions";
 import type { BoardSettings } from "../board-queries";
 import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, COLUMN_NAME_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_COLUMNS, MAX_LABELS, MEMBER_ROLES, type LabelTone, type MemberRole } from "../rules";
+import { SaveTemplate } from "./save-template";
 import { LabelChip, ROLE_NAMES, TONE_NAMES } from "./shared";
 import { useRun } from "./use-run";
 
@@ -372,7 +373,8 @@ function ArchivePanel({ view }: { view: BoardSettings }) {
   );
 }
 
-export function BoardSettingsPanels({ view }: { view: BoardSettings }) {
+/** `templatesFrom` is today when this person may save templates, else null. */
+export function BoardSettingsPanels({ view, templatesFrom }: { view: BoardSettings; templatesFrom: string | null }) {
   const owner = view.role === "owner";
   const locked = view.board.archived || view.role === "viewer";
   return (
@@ -391,6 +393,11 @@ export function BoardSettingsPanels({ view }: { view: BoardSettings }) {
       <Section id="labels-heading" title="Labels">
         <Labels view={view} disabled={locked} />
       </Section>
+      {templatesFrom ? (
+        <Section id="save-template-heading" title="Save as template" hint="A new board can then start with this board's columns, labels and tasks.">
+          <SaveTemplate boardId={view.board.id} version={view.version} today={templatesFrom} />
+        </Section>
+      ) : null}
       <Section id="leave-heading" title="Leave this board" hint="A board always keeps one owner: if that is you, make someone else an owner first.">
         <LeavePanel view={view} />
       </Section>

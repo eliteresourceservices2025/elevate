@@ -370,3 +370,84 @@ test("the calendar shows tasks by due date and changes the date by dragging or b
   await expect(sixth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
   await expect(eighth.getByRole("link", { name: "Step 01" })).toHaveCount(0);
 });
+
+test("a new board starts from a template, and HR saves a board as one", async ({ browser }) => {
+  test.setTimeout(600_000);
+  const patient = { timeout: 90_000 };
+  const leadPage = await signedIn(browser, lead);
+  leadPage.setDefaultTimeout(90_000);
+
+  await leadPage.goto("/projects");
+  await (await hydrated(leadPage.getByRole("button", { name: "New board" }))).click();
+  const dialog = leadPage.getByRole("dialog", { name: "New board" });
+  const name = `From template ${stamp}`;
+  await dialog.getByLabel("Board name").fill(name);
+  await dialog.getByLabel("Start from").selectOption({ label: "Offboarding" });
+  await expect(dialog.getByLabel("Board name")).toHaveValue(name);
+  const key = dialog.getByLabel("Last working day");
+  await expect(key).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await key.fill("");
+  await expect(dialog.getByRole("button", { name: "Create board" })).toBeDisabled();
+  await key.fill("2031-05-16");
+  await expect(dialog.getByText("Collect equipment")).toBeVisible();
+  await dialog.getByRole("button", { name: "Create board" }).click();
+  await leadPage.waitForURL(/\/projects\/[0-9a-f-]{36}$/, patient);
+  const made = leadPage.url();
+  await expect(leadPage.getByRole("link", { name: "Collect equipment" })).toBeVisible(patient);
+  await leadPage.goto(`${made}?view=calendar&month=2031-05`);
+  await expect(leadPage.getByRole("cell", { name: "Friday, May 16, 2031" }).getByRole("link", { name: "Collect equipment" })).toBeVisible(patient);
+
+  // A team lead cannot save or manage templates
+  await leadPage.goto(`${made}/settings`);
+  await expect(leadPage.getByRole("heading", { name: "Labels", exact: true })).toBeVisible(patient);
+  await expect(leadPage.getByRole("heading", { name: "Save as template" })).toHaveCount(0);
+  await leadPage.goto("/settings/board-templates");
+  await expect(leadPage.getByText(/not found|could not be found/i).first()).toBeVisible(patient);
+
+  // HR saves a board of their own
+  const source = `Monthly source ${stamp}`;
+  const templateName = `Monthly cycle ${stamp}`;
+  await hrPage.goto("/projects");
+  await (await hydrated(hrPage.getByRole("button", { name: "New board" }))).click();
+  await hrPage.getByLabel("Board name").fill(source);
+  await hrPage.getByRole("button", { name: "Create board" }).click();
+  await hrPage.waitForURL(/\/projects\/[0-9a-f-]{36}$/, patient);
+  const sourceUrl = hrPage.url();
+  const todo = hrPage.getByRole("region", { name: /^To do/ });
+  await (await hydrated(todo.getByLabel("New task in To do"))).fill("Check certificates");
+  await todo.getByRole("button", { name: "Add task" }).click();
+  await expect(todo.getByRole("link", { name: "Check certificates" })).toBeVisible(patient);
+
+  await hrPage.goto(`${sourceUrl}/settings`);
+  const save = hrPage.getByRole("region", { name: "Save as template" });
+  await (await hydrated(save.getByLabel("Template name"))).fill(templateName);
+  await save.getByLabel("What is it for?").fill("The checks we run every month.");
+  await save.getByLabel("What to call the key date").fill("First day of the month");
+  await expect(save.getByText("Everyone who can make a board will see these titles and checklist items.")).toBeVisible();
+  await expect(save.getByText("Will be saved: 3 columns, 1 task")).toBeVisible(patient);
+  await expect(save.getByText("Check certificates")).toBeVisible();
+  await save.getByRole("button", { name: "Save template" }).click();
+  await expect(save.getByText(`Saved "${templateName}".`)).toBeVisible(patient);
+
+  await leadPage.goto("/projects");
+  await (await hydrated(leadPage.getByRole("button", { name: "New board" }))).click();
+  await expect(leadPage.getByLabel("Start from").getByRole("option", { name: templateName })).toHaveCount(1);
+
+  await hrPage.goto("/settings/board-templates");
+  const row = hrPage.getByRole("row").filter({ hasText: templateName });
+  await (await hydrated(row.getByRole("button", { name: "Edit" }))).click();
+  const edit = hrPage.getByRole("dialog", { name: `Edit ${templateName}` });
+  await edit.getByLabel("What is it for?").fill("Reworded.");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(row.getByText("Reworded.")).toBeVisible(patient);
+  await row.getByRole("button", { name: "Archive" }).click();
+  await hrPage.getByRole("alertdialog").getByRole("button", { name: "Archive template" }).click();
+  await expect(row).toHaveCount(0, patient);
+  await expect(hrPage.getByRole("row").filter({ hasText: "New client onboarding wave" })).toBeVisible();
+
+  await leadPage.reload();
+  await (await hydrated(leadPage.getByRole("button", { name: "New board" }))).click();
+  await expect(leadPage.getByLabel("Start from").getByRole("option", { name: "Offboarding" })).toHaveCount(1);
+  await expect(leadPage.getByLabel("Start from").getByRole("option", { name: templateName })).toHaveCount(0);
+  await leadPage.context().close();
+});

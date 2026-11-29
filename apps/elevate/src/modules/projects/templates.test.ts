@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_TEMPLATES } from "./builtin-templates";
-import { contentFromBoard, dueFromOffset, offsetFromDue, templateContentSchema, type BoardSnapshot, type TemplateContent } from "./templates";
+import { contentFromBoard, dueFromOffset, offsetFromDue, offsetLabel, templateContentSchema, type BoardSnapshot, type TemplateContent } from "./templates";
 
 describe("due offsets", () => {
   it("counts calendar days across month, year and leap-day edges", () => {
@@ -96,5 +96,11 @@ describe("a template from a board", () => {
     expect(contentFromBoard(allDone, "2026-12-01")).toEqual({ ok: false, error: "A template needs a column that does not count as done." });
     const far = { ...snapshot, cards: [{ ...snapshot.cards[2]!, dueDate: "2030-01-01" }] };
     expect(contentFromBoard(far, "2026-12-01")).toEqual({ ok: false, error: "A due date is more than two years from the key date." });
+  });
+});
+
+describe("saying when a starter task is due", () => {
+  it("counts days from the key date in words", () => {
+    expect([null, 0, 1, 4, -1, -14].map(offsetLabel)).toEqual(["no date", "same day", "1 day after", "4 days after", "1 day before", "14 days before"]);
   });
 });

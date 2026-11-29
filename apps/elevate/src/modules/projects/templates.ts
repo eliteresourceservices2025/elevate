@@ -76,3 +76,11 @@ export function contentFromBoard(snapshot: BoardSnapshot, keyDate: string): { ok
   });
   return parsed.success ? { ok: true, content: parsed.data, skippedTicketTasks: snapshot.cards.length - kept.length } : { ok: false, error: "This board cannot be saved as a template." };
 }
+
+/** When a starter task is due, in words, counted from the key date. */
+export function offsetLabel(offset: number | null): string {
+  if (offset === null) return "no date";
+  if (offset === 0) return "same day";
+  const days = Math.abs(offset);
+  return `${days} ${days === 1 ? "day" : "days"} ${offset > 0 ? "after" : "before"}`;
+}
