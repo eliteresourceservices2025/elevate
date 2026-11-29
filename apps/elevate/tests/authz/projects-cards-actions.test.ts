@@ -63,7 +63,7 @@ describe("card actions, every role", () => {
       }
       for (const call of assigneeToo) expect((await call()).error).not.toBe(NO_ACCESS);
       for (const call of [() => queries.getCard(ID), () => queries.listMyTasks()]) expect(await queryOutcome(call)).not.toBe("ForbiddenError");
-      for (const call of [() => queries.getBoard(ID), () => queries.listBoardCards({ boardId: ID }), () => queries.getCalendar({ boardId: ID, month: "2026-12" })]) {
+      for (const call of [() => queries.getBoard(ID), () => queries.listBoardCards({ boardId: ID }), () => queries.getCalendar({ boardId: ID, month: "2026-12" }), () => queries.getTimeline({ boardId: ID, from: "2026-11-29", zoom: "weeks" })]) {
         const outcome = await queryOutcome(call);
         if (staff) expect(outcome).not.toBe("ForbiddenError");
         else expect(outcome).toBe("ForbiddenError");

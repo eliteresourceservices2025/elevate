@@ -73,6 +73,9 @@ export const CARD_SORTS = ["column", "-column", "card", "-card", "assigned", "-a
 /** The month is checked against today by parseMonth, so anything may arrive here. */
 export const calendarSchema = z.object({ boardId: id, month: z.unknown() });
 
+/** The range and zoom are settled against today by timeline.ts, so anything may arrive here. */
+export const timelineSchema = z.object({ boardId: id, from: z.unknown(), zoom: z.unknown() });
+
 export const cardListSchema = z.object({
   boardId: id,
   sort: z.enum(CARD_SORTS).catch("column").default("column"),
