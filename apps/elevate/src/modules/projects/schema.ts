@@ -227,6 +227,35 @@ export const cardEvents = ops
   )
   .enableRLS();
 
+/**
+ * Saved board templates (the built-in ones are code, in builtin-templates.ts). What one holds is encrypted and written once: to change it,
+ * save a board again. Everyone who can make a board reads them. Archived, never deleted.
+ */
+export const boardTemplates = ops
+  .table(
+    "board_templates",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      name: text("name").notNull(),
+      description: text("description").notNull().default(""),
+      /** What the key date is called when a board is made, for example "Last working day". */
+      dateLabel: text("date_label").notNull(),
+      /** Encrypted JSON (templateContentSchema), context `board_template:<id>`. */
+      contentEnc: text("content_enc").notNull(),
+      createdBy: userRef("created_by").notNull(),
+      createdAt: createdAt(),
+      updatedAt: at("updated_at").notNull().defaultNow(),
+      archivedAt: at("archived_at"),
+    },
+    (t) => [
+      uniqueIndex("board_templates_live_name_idx").on(sql`lower(${t.name})`).where(sql`${t.archivedAt} is null`),
+      check("board_templates_name_chk", sql`length(${t.name}) between 3 and 80`),
+      check("board_templates_description_chk", sql`length(${t.description}) <= 300`),
+      check("board_templates_date_label_chk", sql`length(${t.dateLabel}) between 1 and 40`),
+    ],
+  )
+  .enableRLS();
+
 /** Files on a card, in the private bucket `project-files`. An upload not finished (no sha256) is cleaned up after a day. */
 export const cardFiles = ops
   .table(
