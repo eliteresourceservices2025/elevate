@@ -40,6 +40,13 @@ export const MAX_ITEMS = 50;
 export const MAX_ASSIGNEES = 10;
 export const MAX_CARD_FILES = 20;
 export const MAX_WAITING_CARD_UPLOADS = 6;
+export const TEMPLATE_NAME_MIN = 3;
+export const TEMPLATE_NAME_MAX = 80;
+export const TEMPLATE_DESCRIPTION_MAX = 300;
+export const TEMPLATE_DATE_LABEL_MAX = 40;
+export const MAX_TEMPLATE_TASKS = 50;
+export const MAX_TEMPLATE_OFFSET = 730;
+export const MAX_TEMPLATES = 50;
 
 // A rank is a base-36 fraction written without trailing zeros, so plain text order is the card order and there is room between any two.
 const BASE = 36n;
