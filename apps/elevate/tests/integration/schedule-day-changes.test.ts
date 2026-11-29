@@ -20,6 +20,7 @@ const { computeStopLimit } = await import("@/modules/attendance/auto-stop-limit"
 const { replayClock } = await import("@/modules/attendance/clock");
 const { loadEffectiveSchedules, loadSchedules } = await import("@/modules/attendance/schedule-service");
 const { shiftOn } = await import("@/modules/attendance/schedule");
+const { historicalHolidayDatesFor } = await import("@/modules/timeoff/service");
 
 type TestUser = { id: string; email: string; roles: RoleSlug[] };
 const NO_ACCESS = "You do not have access to do that.";
@@ -59,14 +60,14 @@ beforeAll(async () => {
   clientB = await newClient("Day B ");
 });
 
-/** Two clients at 4 hours each, every day, from three days ago. */
-async function dual(label: string) {
+/** Two clients at 4 hours each, every day, from three days ago unless told otherwise. */
+async function dual(label: string, from = -3) {
   const p = await person(label, [clientA, clientB]);
   as(hr);
   const every = [1, 2, 3, 4, 5, 6, 7];
   const r = await actions.assignSchedule({
     employeeIds: [p.employeeId],
-    effectiveFrom: plus(-3),
+    effectiveFrom: plus(from),
     zone: PHX,
     shifts: [
       { startTime: "09:00", endTime: "13:00", weekdays: every, breakMinutes: 0, clientId: clientA, allottedMinutesPerDay: 240 },
@@ -129,12 +130,15 @@ describe("changing one day", () => {
   });
 
   it("flags no absence on a past day that was turned off", async () => {
-    const p = await dual("absent");
+    const p = await dual("absent", -7);
+    // A holiday is never an absence, so take the latest past day that is not one (on a fixed offset this failed after Thanksgiving).
+    const holidays = await historicalHolidayDatesFor(db, p.employeeId, plus(-6), plus(-2));
+    const date = [-2, -3, -4, -5, -6].map(plus).find((d) => !holidays.has(d))!;
     as(hr);
-    await jobs.rebuildAttendanceDays(new Date(), 3, p.employeeId);
-    const flags = async () => (await rows<{ flags: string[] }>(sql`select flags from time.attendance_days where employee_id = ${p.employeeId} and date = ${plus(-2)}::date`))[0]?.flags ?? [];
+    await jobs.rebuildAttendanceDays(new Date(), 6, p.employeeId);
+    const flags = async () => (await rows<{ flags: string[] }>(sql`select flags from time.attendance_days where employee_id = ${p.employeeId} and date = ${date}::date`))[0]?.flags ?? [];
     expect(await flags()).toContain("absent");
-    expect((await actions.setDayChange({ employeeId: p.employeeId, date: plus(-2), reason: "Both clients closed", clients: [{ clientId: clientA, shifts: [] }, { clientId: clientB, shifts: [] }] })).ok).toBe(true);
+    expect((await actions.setDayChange({ employeeId: p.employeeId, date, reason: "Both clients closed", clients: [{ clientId: clientA, shifts: [] }, { clientId: clientB, shifts: [] }] })).ok).toBe(true);
     expect(await flags()).not.toContain("absent");
   });
 
