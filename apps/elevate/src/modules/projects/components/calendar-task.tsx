@@ -24,7 +24,7 @@ export function CalendarTask({ card, today, href, onChangeDate, compact = false 
     <div className={cn("rounded-md border bg-card text-xs", compact ? "px-1 py-0.5" : "p-2 text-sm", overdue && "border-destructive")}>
       <div className="flex items-center gap-1">
         {/* draggable={false}: the browser's own link dragging would get in the way of moving the task */}
-        <Link href={href} scroll={false} draggable={false} className={cn("min-w-0 flex-1 font-medium underline-offset-4 hover:underline", compact && "truncate", card.done && "text-muted-foreground line-through")} title={card.title}>
+        <Link href={href} scroll={false} draggable={false} className={cn("min-w-0 flex-1 font-medium underline-offset-4 hover:underline", compact && "line-clamp-2 break-words", card.done && "text-muted-foreground line-through")} title={card.title}>
           {card.title}
         </Link>
         {card.done ? <span className="sr-only">Done</span> : null}

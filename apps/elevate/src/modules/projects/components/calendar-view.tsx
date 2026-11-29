@@ -114,7 +114,13 @@ export function CalendarView({ boardId, view, canEdit }: { boardId: string; view
           Today
         </Link>
         <h2 className="text-lg font-semibold">{title}</h2>
-        {canEdit ? <p className="text-xs text-muted-foreground md:ml-auto">Drag a task to another day, or use its &quot;Change date&quot; button. {NO_PATIENT_DATA}</p> : null}
+        {canEdit ? (
+          <p className="text-xs text-muted-foreground md:ml-auto">
+            {/* A phone shows a list, with nothing to drag onto */}
+            <span className="hidden md:inline">Drag a task to another day, or use its &quot;Change date&quot; button. </span>
+            {NO_PATIENT_DATA}
+          </p>
+        ) : null}
       </div>
 
       <DndContext id="calendar" sensors={sensors} collisionDetection={pointerWithin} onDragStart={({ active }) => setActive(cards.find((c) => c.id === active.id) ?? null)} onDragEnd={onDragEnd} onDragCancel={() => setActive(null)}>
