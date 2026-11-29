@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { audits, boardName, columnsOf, staff, va, type Person, type TestUser } from "./projects-helpers";
-import { rows, uniq } from "./support-desk-helpers";
+import { rows, sealed, uniq } from "./support-desk-helpers";
 
 // Saving a board as a template and managing templates, on a real database: what is copied, what never is, and who may do it.
 
@@ -75,11 +75,11 @@ async function busyBoard() {
   const archived = await add("SECRET archived task");
   must(await actions.archiveCard({ cardId: archived }));
   const fromTicket = await add("SECRET from a ticket");
-  const ticket = (
-    await rows<{ id: string }>(sql`insert into ops.support_tickets (requester_user_id, category, route, subject_enc, body_enc, priority, status, first_reply_due_at)
-      values (${person.user.id}, 'other', 'desk', 'sealed', 'sealed', 'normal', 'new', now()) returning id`)
-  )[0]!.id;
-  await rows(sql`update ops.cards set ticket_id = ${ticket} where id = ${fromTicket}`);
+  // Readable text: this database is shared, and the Support desk's own tests list every ticket
+  const t = sealed();
+  await rows(sql`insert into ops.support_tickets (id, requester_user_id, employee_id, category, route, subject_enc, body_enc, first_reply_due_at)
+    values (${t.id}, ${person.user.id}, ${person.employeeId}, 'other', 'desk', ${t.subject}, ${t.body}, now() + interval '1 day')`);
+  await rows(sql`update ops.cards set ticket_id = ${t.id} where id = ${fromTicket}`);
   must(await boards.archiveLabel({ labelId: dropped.id }));
   return id;
 }
