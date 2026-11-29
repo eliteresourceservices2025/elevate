@@ -50,8 +50,9 @@ export function SaveTemplate({ boardId, version, today }: { boardId: string; ver
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
+        if (!preview) return;
         run(
-          () => saveBoardAsTemplate({ boardId, name, description, dateLabel, keyDate }),
+          () => saveBoardAsTemplate({ boardId, name, description, dateLabel, keyDate, version: preview.version }),
           () => {
             setSavedAs(name.trim());
             setName("");

@@ -25,7 +25,7 @@ const outcome = (call: () => Promise<unknown>) => call().then((r) => JSON.string
 beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
 
 const manage = [
-  () => actions.saveBoardAsTemplate({ boardId: ID, name: "Monthly", description: "", dateLabel: "Day", keyDate: "2026-12-01" }),
+  () => actions.saveBoardAsTemplate({ boardId: ID, name: "Monthly", description: "", dateLabel: "Day", keyDate: "2026-12-01", version: 1 }),
   () => actions.updateTemplate({ templateId: ID, name: "Monthly", description: "", dateLabel: "Day" }),
   () => actions.archiveTemplate({ templateId: ID }),
   () => actions.restoreTemplate({ templateId: ID }),

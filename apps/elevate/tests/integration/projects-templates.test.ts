@@ -46,7 +46,11 @@ beforeEach(async () => {
 });
 
 const templateName = () => `Template ${uniq("t")}`;
-const input = (boardId: string, name = templateName()) => ({ boardId, name, description: "Monthly checks.", dateLabel: "First day", keyDate: KEY });
+/** What the save form sends: the fields, and the board version its preview was read at (here: now). */
+const input = async (boardId: string, name = templateName()) => {
+  const [board] = await rows<{ version: number }>(sql`select version from ops.boards where id = ${boardId}`);
+  return { boardId, name, description: "Monthly checks.", dateLabel: "First day", keyDate: KEY, version: board!.version };
+};
 
 /** HR's board with one ordinary task and everything a template must leave out. */
 async function busyBoard() {
@@ -90,10 +94,11 @@ describe("saving a board as a template", () => {
       data: {
         summary: { columns: ["To do", "In progress", "Done"], tasks: [{ title: "Review the tickets", dueOffsetDays: 2, checklist: ["Overdue ones"] }] },
         skippedTicketTasks: 1,
+        version: expect.any(Number),
       },
     });
 
-    const { id } = must(await templates.saveBoardAsTemplate(input(boardId)));
+    const { id } = must(await templates.saveBoardAsTemplate(await input(boardId)));
     const [row] = await rows<{ content_enc: string }>(sql`select content_enc from ops.board_templates where id = ${id}`);
     expect(row!.content_enc).not.toContain("Review");
     const plain = fieldCrypto().decrypt(row!.content_enc, templateContext(id));
@@ -106,14 +111,31 @@ describe("saving a board as a template", () => {
     for (const text of ["Review", "Monthly", "Template "]) expect(JSON.stringify(audit)).not.toContain(text);
   });
 
+  it("refuses when the board changed after the list was shown, so nothing unseen is published", async () => {
+    const boardId = await busyBoard();
+    as(hr.user);
+    const preview = must(await templates.previewTemplateFromBoard({ boardId, keyDate: KEY }));
+    const name = templateName();
+    const wanted = { boardId, name, description: "", dateLabel: "First day", keyDate: KEY, version: preview.version };
+    as(lead.user);
+    const [todo] = await columnsOf(boardId);
+    must(await actions.createCard({ boardId, columnId: todo!.id, title: "Added after the preview" }));
+    as(hr.user);
+    expect(await templates.saveBoardAsTemplate(wanted)).toEqual({ ok: false, error: "The board changed. Check the list again, then save." });
+    expect((await rows<{ n: number }>(sql`select count(*)::int as n from ops.board_templates where name = ${name}`))[0]!.n).toBe(0);
+    const again = must(await templates.previewTemplateFromBoard({ boardId, keyDate: KEY }));
+    expect(again.summary.tasks.map((t) => t.title)).toContain("Added after the preview");
+    must(await templates.saveBoardAsTemplate({ ...wanted, version: again.version }));
+  });
+
   it("needs HR or Super Admin who is on the board", async () => {
     const boardId = await busyBoard();
     const otherHr = await staff("tphr2", "hr_admin");
     as(otherHr.user);
-    expect(await templates.saveBoardAsTemplate(input(boardId))).toEqual(refused);
+    expect(await templates.saveBoardAsTemplate(await input(boardId))).toEqual(refused);
     expect(await templates.previewTemplateFromBoard({ boardId, keyDate: KEY })).toEqual(refused);
     as(lead.user);
-    expect(await templates.saveBoardAsTemplate(input(boardId))).toEqual(refused);
+    expect(await templates.saveBoardAsTemplate(await input(boardId))).toEqual(refused);
     expect(await templates.previewTemplateFromBoard({ boardId, keyDate: KEY })).toEqual(refused);
   });
 
@@ -121,11 +143,11 @@ describe("saving a board as a template", () => {
     const boardId = await busyBoard();
     as(hr.user);
     const name = templateName();
-    must(await templates.saveBoardAsTemplate(input(boardId, name)));
+    must(await templates.saveBoardAsTemplate(await input(boardId, name)));
     const taken = { ok: false, error: "There is already a template with that name." };
-    expect(await templates.saveBoardAsTemplate(input(boardId, name.toUpperCase()))).toEqual(taken);
-    expect(await templates.saveBoardAsTemplate(input(boardId, "offboarding"))).toEqual(taken);
-    expect(await templates.saveBoardAsTemplate({ ...input(boardId), keyDate: "2029-12-01" })).toEqual({ ok: false, error: "A due date is more than two years from the key date." });
+    expect(await templates.saveBoardAsTemplate(await input(boardId, name.toUpperCase()))).toEqual(taken);
+    expect(await templates.saveBoardAsTemplate(await input(boardId, "offboarding"))).toEqual(taken);
+    expect(await templates.saveBoardAsTemplate({ ...(await input(boardId)), keyDate: "2029-12-01" })).toEqual({ ok: false, error: "A due date is more than two years from the key date." });
   });
 });
 
@@ -134,7 +156,7 @@ describe("using and managing templates", () => {
     const boardId = await busyBoard();
     as(hr.user);
     const name = templateName();
-    const { id } = must(await templates.saveBoardAsTemplate(input(boardId, name)));
+    const { id } = must(await templates.saveBoardAsTemplate(await input(boardId, name)));
     const broken = randomUUID();
     await rows(sql`insert into ops.board_templates (id, name, description, date_label, content_enc, created_by) values (${broken}, ${templateName()}, '', 'Day', 'not sealed', ${hr.user.id})`);
 
@@ -152,7 +174,7 @@ describe("using and managing templates", () => {
     const boardId = await busyBoard();
     as(hr.user);
     const name = templateName();
-    const { id } = must(await templates.saveBoardAsTemplate(input(boardId, name)));
+    const { id } = must(await templates.saveBoardAsTemplate(await input(boardId, name)));
     const renamed = templateName();
     must(await templates.updateTemplate({ templateId: id, name: renamed, description: "New words.", dateLabel: "Go-live day" }));
     expect((await queries.listManagedTemplates({ archived: false })).find((t) => t.id === id)).toMatchObject({ name: renamed, description: "New words.", dateLabel: "Go-live day" });
@@ -162,7 +184,7 @@ describe("using and managing templates", () => {
     expect((await queries.listManagedTemplates({ archived: true })).some((t) => t.id === id)).toBe(true);
     expect(await templates.updateTemplate({ templateId: id, name: templateName(), description: "", dateLabel: "Day" })).toEqual({ ok: false, error: "That template is archived." });
 
-    must(await templates.saveBoardAsTemplate(input(boardId, renamed)));
+    must(await templates.saveBoardAsTemplate(await input(boardId, renamed)));
     expect(await templates.restoreTemplate({ templateId: id })).toEqual({ ok: false, error: "There is already a template with that name." });
 
     for (const action of ["projects.template_update", "projects.template_archive"]) expect(await audits(id, action)).toHaveLength(1);
@@ -174,6 +196,6 @@ describe("using and managing templates", () => {
     const boardId = await busyBoard();
     for (let i = 0; i < 50; i++) await rows(sql`insert into ops.board_templates (name, description, date_label, content_enc, created_by) values (${templateName()}, '', 'Day', 'sealed', ${hr.user.id})`);
     as(hr.user);
-    expect(await templates.saveBoardAsTemplate(input(boardId))).toEqual({ ok: false, error: "There are 50 templates already. Archive one first." });
+    expect(await templates.saveBoardAsTemplate(await input(boardId))).toEqual({ ok: false, error: "There are 50 templates already. Archive one first." });
   });
 });

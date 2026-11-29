@@ -282,6 +282,8 @@ test("the calendar shows tasks by due date and changes the date by dragging or b
 
   await changeDate("Step 01", "2031-05-06");
   await expect(sixth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  // The full date is text in the day, not only the cell's label
+  await expect(sixth.getByText("Tuesday, May 6, 2031")).toHaveCount(1);
 
   const saved = () => expect(hrPage.getByRole("group", { name: "Calendar" })).toHaveAttribute("aria-busy", "false", slow);
 

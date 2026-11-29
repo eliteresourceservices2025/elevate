@@ -23,6 +23,7 @@ import { previewTemplateSchema, saveTemplateSchema, templateIdSchema, updateTemp
 const first = (e: { issues: { message: string }[] }) => e.issues[0]?.message ?? "Check the form and try again.";
 const NAME_TAKEN = "There is already a template with that name.";
 const BUILT_IN = "That template is built in and cannot be changed.";
+const CHANGED = "The board changed. Check the list again, then save.";
 type Actor = Awaited<ReturnType<typeof requireUser>>;
 
 function refresh() {
@@ -82,7 +83,7 @@ async function assertRoom(tx: Tx, name: string, self: string | null) {
   if (others.length >= MAX_TEMPLATES) throw new ActionFailure(`There are ${MAX_TEMPLATES} templates already. Archive one first.`);
 }
 
-export type TemplatePreview = { summary: { columns: string[]; tasks: { title: string; dueOffsetDays: number | null; checklist: string[] }[] }; skippedTicketTasks: number };
+export type TemplatePreview = { summary: { columns: string[]; tasks: { title: string; dueOffsetDays: number | null; checklist: string[] }[] }; skippedTicketTasks: number; version: number };
 
 /** What saving this board would put in a template, to show before it is saved. */
 export async function previewTemplateFromBoard(input: unknown): Promise<ActionResult<TemplatePreview>> {
@@ -92,10 +93,11 @@ export async function previewTemplateFromBoard(input: unknown): Promise<ActionRe
     const parsed = previewTemplateSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const { boardId, keyDate } = parsed.data;
-    await boardAccess(db, actor, boardId);
+    // The version is read before the content: a change in between makes the save refuse, never pass.
+    const { board } = await boardAccess(db, actor, boardId);
     const { content, skippedTicketTasks } = await fromBoard(db, boardId, keyDate);
     const tasks = content.cards.map(({ title, dueOffsetDays, checklist }) => ({ title, dueOffsetDays, checklist }));
-    return { ok: true, data: { summary: { columns: content.columns.map((c) => c.name), tasks }, skippedTicketTasks } };
+    return { ok: true, data: { summary: { columns: content.columns.map((c) => c.name), tasks }, skippedTicketTasks, version: board.version } };
   });
 }
 
@@ -105,10 +107,12 @@ export async function saveBoardAsTemplate(input: unknown): Promise<ActionResult<
     await authorize(actor, "projects.manage_templates");
     const parsed = saveTemplateSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
-    const { boardId, name, description, dateLabel, keyDate } = parsed.data;
+    const { boardId, name, description, dateLabel, keyDate, version } = parsed.data;
     const id = randomUUID();
     await db.transaction(async (tx) => {
-      await boardAccess(tx, actor, boardId, { lock: true });
+      // Only what was shown is published: everyone who can make a board reads it.
+      const { board } = await boardAccess(tx, actor, boardId, { lock: true });
+      if (board.version !== version) throw new ActionFailure(CHANGED);
       await lockTemplates(tx);
       await assertRoom(tx, name, null);
       const { content } = await fromBoard(tx, boardId, keyDate);

@@ -86,6 +86,7 @@ const templateFields = {
   dateLabel: z.string().trim().min(1, "Say what the key date is").max(TEMPLATE_DATE_LABEL_MAX, `Use ${TEMPLATE_DATE_LABEL_MAX} characters or fewer`),
 };
 export const previewTemplateSchema = z.object({ boardId: id, keyDate });
-export const saveTemplateSchema = z.object({ boardId: id, keyDate, ...templateFields });
+/** `version` is the board's version the preview was read at: a board changed since then is not saved. */
+export const saveTemplateSchema = z.object({ boardId: id, keyDate, version: z.number().int().min(1), ...templateFields });
 export const updateTemplateSchema = z.object({ templateId: templateRef, ...templateFields });
 export const templateIdSchema = z.object({ templateId: templateRef });

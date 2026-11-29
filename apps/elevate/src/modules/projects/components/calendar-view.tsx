@@ -29,9 +29,16 @@ function Day({ day, inMonth, cards, today, hrefOf, onChangeDate, pending }: Shar
   const shown = open ? cards : cards.slice(0, SHOWN);
   return (
     <td ref={setNodeRef} aria-label={fullDay(day)} className={cn("h-28 space-y-1 border p-1 align-top", !inMonth && "bg-muted/40", isOver && "ring-2 ring-primary ring-inset")}>
-      <div className={cn("text-xs", day === today ? "font-bold text-primary" : "text-muted-foreground")} aria-hidden>
-        {Number(day.slice(8))}
-        {day === today ? " Today" : ""}
+      <div className={cn("text-xs", day === today ? "font-bold text-primary" : "text-muted-foreground")}>
+        <span aria-hidden>
+          {Number(day.slice(8))}
+          {day === today ? " Today" : ""}
+        </span>
+        {/* Many screen readers skip a cell's aria-label, so the full date is also text in the cell */}
+        <span className="sr-only">
+          {fullDay(day)}
+          {day === today ? ", today" : ""}
+        </span>
       </div>
       <ul className="space-y-1">
         {shown.map((card) => (
