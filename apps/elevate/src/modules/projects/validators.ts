@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_FILE_BYTES, kindFromMime } from "@/modules/documents/files";
+import { BUILTIN_KEYS } from "./builtin-templates";
 import { BAD_CARD_FILE } from "./file-rules";
 import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, COLUMN_NAME_MAX, ITEM_MAX, COMMENT_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_ASSIGNEES, MAX_LABELS, MEMBER_ROLES, PRIORITIES } from "./rules";
 
@@ -12,8 +13,12 @@ const columnName = z.string().trim().min(1, "Give the column a name").max(COLUMN
 const labelName = z.string().trim().min(1, "Give the label a name").max(LABEL_NAME_MAX, `Use ${LABEL_NAME_MAX} characters or fewer`);
 const tone = z.enum(LABEL_TONES, "Choose a colour");
 
-export const createBoardSchema = z.object({ name: boardName, description: boardDescription });
-export const updateBoardSchema = createBoardSchema.extend({ boardId: id });
+const boardFields = z.object({ name: boardName, description: boardDescription });
+export const templateRef = z.union([z.uuid(), z.enum(BUILTIN_KEYS)], "Choose a template");
+/** The day a template's due dates are counted from. */
+export const keyDate = z.iso.date("Choose a date").refine((d) => d >= "2000-01-01" && d <= "2100-12-31", "Choose a date between 2000 and 2100");
+export const createBoardSchema = boardFields.extend({ template: z.object({ id: templateRef, keyDate }).optional() });
+export const updateBoardSchema = boardFields.extend({ boardId: id });
 export const boardRefSchema = z.object({ boardId: id });
 export const memberSchema = z.object({ boardId: id, userId: id, role: z.enum(MEMBER_ROLES, "Choose a role") });
 export const memberRefSchema = z.object({ boardId: id, userId: id });

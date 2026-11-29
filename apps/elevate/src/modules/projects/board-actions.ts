@@ -11,7 +11,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { notify } from "@/modules/notifications/service";
 import { DEFAULT_COLUMNS, MAX_COLUMNS, MAX_LABELS, evenRanks, rankBetween, type MemberRole } from "./rules";
 import { boardColumns, boardLabels, boardMembers, boards, cards } from "./schema";
-import { KEPT_OUT, activeOwnerIds, assertLive, boardAccess, cardEvent, sentTicketOnBoard, staffIds, touchBoard, type Board, type Tx } from "./service";
+import { KEPT_OUT, activeOwnerIds, assertLive, boardAccess, cardEvent, fillBoard, sentTicketOnBoard, staffIds, templateContent, touchBoard, type Board, type Tx } from "./service";
 import {
   addColumnSchema,
   addLabelSchema,
@@ -69,11 +69,17 @@ export async function createBoard(input: unknown): Promise<ActionResult<{ id: st
     const id = randomUUID();
     await db.transaction(async (tx) => {
       if (!(await staffIds(tx, [actor.id])).has(actor.id)) throw new ForbiddenError("projects.create_board");
+      const { template } = parsed.data;
+      // Read first: a template that is not available makes no board at all.
+      const content = template ? await templateContent(tx, template.id) : null;
       await tx.insert(boards).values({ id, name: parsed.data.name, description: parsed.data.description, createdBy: actor.id });
       await tx.insert(boardMembers).values({ boardId: id, userId: actor.id, role: "owner" });
-      const ranks = evenRanks(DEFAULT_COLUMNS.length);
-      await tx.insert(boardColumns).values(DEFAULT_COLUMNS.map((c, i) => ({ boardId: id, name: c.name, isDone: c.isDone, rank: ranks[i] })));
-      await audit(tx, actor, "board_create", id);
+      if (template && content) await fillBoard(tx, actor, id, content, template.keyDate);
+      else {
+        const ranks = evenRanks(DEFAULT_COLUMNS.length);
+        await tx.insert(boardColumns).values(DEFAULT_COLUMNS.map((c, i) => ({ boardId: id, name: c.name, isDone: c.isDone, rank: ranks[i] })));
+      }
+      await audit(tx, actor, "board_create", id, template && content ? { templateId: template.id, tasks: content.cards.length } : undefined);
     });
     refresh();
     return { ok: true, data: { id } };
