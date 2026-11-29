@@ -324,13 +324,56 @@ test("the calendar shows tasks by due date and changes the date by dragging or b
   for (const title of titles) await changeDate(title, "2031-05-06");
   await expect(hrPage.getByRole("group", { name: "Calendar" })).toHaveAttribute("aria-busy", "false", { timeout: 180_000 });
   await expect(sixth.getByRole("link")).toHaveCount(3, slow);
-  await sixth.getByRole("button", { name: "+12 more" }).click();
+  const more = sixth.getByRole("button", { name: "+12 more on Tuesday, May 6, 2031" });
+  await more.focus();
+  await hrPage.keyboard.press("Enter");
   await expect(sixth.getByRole("link")).toHaveCount(15);
+  // Focus moves to the first task that appeared, so Tab goes on through the rest
+  await expect(sixth.getByRole("link").nth(3)).toBeFocused();
   const last = sixth.getByRole("button", { name: "Change date of Step 15", exact: true });
   await last.focus();
   await expect(last).toBeFocused();
   await sixth.getByRole("button", { name: "Show fewer" }).click();
   await expect(sixth.getByRole("link")).toHaveCount(3);
+
+  // The connection drops while a task is being moved: it goes back
+  const dropped = async (route: import("@playwright/test").Route, word: string) =>
+    route.request().method() === "POST" && route.request().postData()?.includes(word) ? route.abort() : route.continue();
+  const lost = async () => {
+    const message = hrPage.getByRole("dialog", { name: "Something needs attention" }).or(hrPage.getByRole("alertdialog", { name: "Something needs attention" }));
+    await expect(message.getByText("No connection. Try again.")).toBeVisible(slow);
+    await message.getByRole("button", { name: "I understand" }).click();
+  };
+  await saved();
+  await hrPage.route("**/projects/**", (route) => dropped(route, "dueDate"));
+  await drag("Step 01", sixth, eighth);
+  await lost();
+  await expect(sixth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  await expect(eighth.getByRole("link", { name: "Step 01" })).toHaveCount(0);
+  await hrPage.unroute("**/projects/**");
+
+  // A phone has nowhere to drop, so nothing there can be picked up
+  await (await hydrated(hrPage.getByRole("button", { name: "Change date of Step 02", exact: true }))).click();
+  await hrPage.getByRole("dialog", { name: "Change date" }).getByRole("button", { name: "Remove date" }).click();
+  await expect(undated.getByRole("link", { name: "Step 02" })).toBeVisible(slow);
+  await expect(undated.locator("[data-draggable]")).toHaveCount(1);
+  await hrPage.setViewportSize({ width: 390, height: 844 });
+  await expect(undated.getByRole("link", { name: "Step 02" })).toBeVisible();
+  await expect(undated.locator("[data-draggable]")).toHaveCount(0);
+  await hrPage.setViewportSize({ width: 1280, height: 900 });
+
+  // The same on the board view
+  await hrPage.goto(url);
+  const inTodo = hrPage.getByRole("region", { name: /^To do/ });
+  const inDoing = hrPage.getByRole("region", { name: /^In progress/ });
+  await hydrated(inTodo.getByLabel("Move Step 01 to"));
+  await hrPage.route("**/projects/**", (route) => dropped(route, "beforeCardId"));
+  await inTodo.getByLabel("Move Step 01 to").selectOption({ label: "In progress" });
+  await lost();
+  await expect(inTodo.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  await expect(inDoing.getByRole("link", { name: "Step 01" })).toHaveCount(0);
+  await hrPage.unroute("**/projects/**");
+  await hrPage.goto(`${url}?view=calendar&month=2031-05`);
 
   // The panel opens over the same month and closes back to it
   await sixth.getByRole("link", { name: "Step 01" }).click();

@@ -139,7 +139,8 @@ export function BoardView({ view, canEdit }: { view: Board; canEdit: boolean }) 
 
   const move: Move = (cardId, columnId, beforeCardId) => {
     setColumns((now) => moved(now, cardId, columnId, beforeCardId));
-    send({ cardId, columnId, beforeCardId }, columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.ticketRef ?? null);
+    // Not saved: back to what the server last said.
+    send({ cardId, columnId, beforeCardId }, columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.ticketRef ?? null, () => setColumns(view.columns));
   };
 
   const onDragStart = ({ active }: DragStartEvent) => setActive(columns.flatMap((c) => c.cards).find((c) => c.id === active.id) ?? null);

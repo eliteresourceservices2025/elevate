@@ -10,14 +10,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateOnly } from "@/lib/time";
 import { createBoard } from "../board-actions";
 import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN } from "../rules";
-import type { TemplateSummary } from "../template-queries";
+import type { TemplateChoice } from "../template-queries";
 import { dueFromOffset } from "../templates";
 import { NO_PATIENT_DATA } from "./shared";
 import { TemplateTasks } from "./template-tasks";
 import { useRun } from "./use-run";
 
 /** A blank board, or one filled from a template whose due dates are counted from the key date. */
-export function NewBoardForm({ templates, today }: { templates: TemplateSummary[]; today: string }) {
+export function NewBoardForm({ templates, today }: { templates: TemplateChoice[]; today: string }) {
   const router = useRouter();
   const dialog = useFormDialog();
   const { run, pending } = useRun();

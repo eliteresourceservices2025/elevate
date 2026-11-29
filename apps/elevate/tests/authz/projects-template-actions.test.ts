@@ -45,6 +45,9 @@ describe("template actions, every role", () => {
       const managed = await outcome(() => queries.listManagedTemplates({ archived: false }));
       if (manages) expect(managed).not.toBe("ForbiddenError");
       else expect(managed).toBe("ForbiddenError");
+      const builtins = await outcome(() => queries.listBuiltinTemplates());
+      if (manages) expect(builtins).not.toBe("ForbiddenError");
+      else expect(builtins).toBe("ForbiddenError");
       for (const call of [() => queries.listTemplates(), () => queries.templateToday()]) {
         const listed = await outcome(call);
         if (STAFF.includes(role)) expect(listed).not.toBe("ForbiddenError");

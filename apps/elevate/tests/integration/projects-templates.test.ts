@@ -163,8 +163,12 @@ describe("using and managing templates", () => {
     as(lead.user);
     const list = await queries.listTemplates();
     expect(list.map((t) => t.name)).toEqual([...BUILTIN_TEMPLATES.map((t) => t.name), name]);
-    expect(list.at(-1)).toMatchObject({ id, builtin: false, archived: false, dateLabel: "First day", columns: ["To do", "In progress", "Done"] });
+    expect(list.at(-1)).toMatchObject({ id, builtin: false, dateLabel: "First day", columns: ["To do", "In progress", "Done"] });
     await expect(templateContent(db, broken)).rejects.toThrow("That template is not available.");
+    // New board shows how many checklist items a task has, never their words
+    expect(list.at(-1)!.tasks).toEqual([{ title: "Review the tickets", dueOffsetDays: 2, checklistItems: 1 }]);
+    expect(JSON.stringify(list)).not.toContain("Overdue ones");
+    expect(JSON.stringify(list)).not.toContain("shared tools");
     await expect(queries.listManagedTemplates({ archived: false })).rejects.toMatchObject(forbidden);
     as(person.user);
     await expect(queries.listTemplates()).rejects.toMatchObject(forbidden);

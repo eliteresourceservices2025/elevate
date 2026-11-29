@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test, type BrowserContext } from "@playwright/test";
+import { test, type BrowserContext, type Page } from "@playwright/test";
 import { signInEnrollingMfa } from "../e2e/helpers";
 import { ensureShotAccount } from "./accounts";
 import { seedDemoData, startDemoCases } from "./demo-data";
@@ -21,6 +21,24 @@ const PEOPLE: Record<RoleKey, { first: string; last: string; roles: string[] }> 
   employee: { first: "Joy", last: "Villanueva", roles: [] },
 };
 
+/**
+ * A used database holds announcements and policies that open a pop-up; it covers the page, so a step cannot click and a picture shows
+ * the pop-up. These are the tool's own fake accounts, so it acknowledges or closes them.
+ */
+async function acknowledgeAll(context: BrowserContext) {
+  const page: Page = await context.newPage();
+  await page.goto("/dashboard");
+  const button = page.locator("[data-popup-queue]").getByRole("button", { name: /^(I acknowledge|Close and continue|Close)$/ }).first();
+  for (let i = 0; i < 60; i++) {
+    const shown = await button.waitFor({ timeout: 5_000 }).then(() => true, () => false);
+    if (!shown) break;
+    // The pop-up may close or move on while we reach for it: the next turn looks again
+    await button.click({ timeout: 5_000 }).catch(() => {});
+    await page.waitForTimeout(800);
+  }
+  await page.close();
+}
+
 test("take the Help center screenshots", async ({ browser }) => {
   const only = (process.env.HELP_ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   // The payroll guides have their own capture (capture-payroll.spec.ts); a run for only those leaves this one alone, so it neither
@@ -40,6 +58,7 @@ test("take the Help center screenshots", async ({ browser }) => {
       const who = PEOPLE[role];
       await signInEnrollingMfa(page, await ensureShotAccount(who.first, who.last, who.roles));
       await page.close();
+      await acknowledgeAll(context);
       contexts.set(role, context);
     }
     return context;
@@ -50,6 +69,8 @@ test("take the Help center screenshots", async ({ browser }) => {
     const page = await (await contextFor("hr_admin")).newPage();
     await startDemoCases(page);
     await page.close();
+    // The demo announcement asks for an acknowledgment too
+    await acknowledgeAll(await contextFor("hr_admin"));
   }
 
   // Where named parts of each picture are (x, y, width, height in picture pixels): the narrated videos zoom to them

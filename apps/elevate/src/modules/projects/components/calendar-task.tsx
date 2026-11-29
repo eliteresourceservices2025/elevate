@@ -48,11 +48,12 @@ export function CalendarTask({ card, today, href, onChangeDate, compact = false 
   );
 }
 
-/** A task that can be picked up with a mouse or a finger. */
-export function DraggableTask({ disabled, ...props }: Props & { compact?: boolean; disabled: boolean }) {
-  const { listeners, setNodeRef, isDragging } = useDraggable({ id: props.card.id, disabled: disabled || !props.onChangeDate });
+/** A task that can be picked up with a mouse or a finger. `fixed` where there is nowhere to drop it. */
+export function DraggableTask({ disabled, fixed = false, ...props }: Props & { compact?: boolean; disabled: boolean; fixed?: boolean }) {
+  const movable = Boolean(props.onChangeDate) && !fixed;
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: props.card.id, disabled: disabled || !movable });
   return (
-    <li ref={setNodeRef} {...listeners} data-draggable={props.onChangeDate ? "" : undefined} className={cn(props.onChangeDate && "cursor-grab touch-manipulation active:cursor-grabbing", isDragging && "opacity-40")}>
+    <li ref={setNodeRef} {...listeners} data-draggable={movable ? "" : undefined} className={cn(movable && "cursor-grab touch-manipulation active:cursor-grabbing", isDragging && "opacity-40")}>
       <CalendarTask {...props} />
     </li>
   );

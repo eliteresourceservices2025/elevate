@@ -1,6 +1,8 @@
 // The columns and starter tasks of a template, as shown before a board is made or a template saved. No state.
 
-type Task = { title: string; dueOffsetDays: number | null; checklist: string[] };
+/** `checklist` is the words (saving, viewing); New board only gets `checklistItems`, the count. */
+type Task = { title: string; dueOffsetDays: number | null; checklist?: string[]; checklistItems?: number };
+const itemsIn = (task: Task) => task.checklistItems ?? task.checklist?.length ?? 0;
 
 /** `when` says when a task is due: a date (new board) or days from the key date (saving a template). */
 export function TemplateTasks({ heading, columns, tasks, when, showChecklist = false }: { heading: string; columns: string[]; tasks: Task[]; when: (offset: number | null) => string; showChecklist?: boolean }) {
@@ -16,11 +18,11 @@ export function TemplateTasks({ heading, columns, tasks, when, showChecklist = f
             <div className="flex justify-between gap-3">
               <span>
                 {task.title}
-                {!showChecklist && task.checklist.length > 0 ? <span className="text-muted-foreground"> ({task.checklist.length} checklist {task.checklist.length === 1 ? "item" : "items"})</span> : null}
+                {!showChecklist && itemsIn(task) > 0 ? <span className="text-muted-foreground"> ({itemsIn(task)} checklist {itemsIn(task) === 1 ? "item" : "items"})</span> : null}
               </span>
               <span className="shrink-0 text-muted-foreground">{when(task.dueOffsetDays)}</span>
             </div>
-            {showChecklist && task.checklist.length > 0 ? <p className="pl-4 text-xs text-muted-foreground">Checklist: {task.checklist.join("; ")}</p> : null}
+            {showChecklist && task.checklist && task.checklist.length > 0 ? <p className="pl-4 text-xs text-muted-foreground">Checklist: {task.checklist.join("; ")}</p> : null}
           </li>
         ))}
       </ul>

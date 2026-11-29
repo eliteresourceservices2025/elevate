@@ -41,11 +41,32 @@ async function saved(archived: boolean): Promise<TemplateSummary[]> {
 
 const builtins = (): TemplateSummary[] => BUILTIN_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, dateLabel: t.dateLabel, builtin: true, archived: false, ...holds(t.content) }));
 
+/** A template as New board offers it: how many checklist items a task has, not their words (they are not needed there). */
+export type TemplateChoice = Pick<TemplateSummary, "id" | "name" | "description" | "dateLabel" | "builtin" | "columns"> & {
+  tasks: { title: string; dueOffsetDays: number | null; checklistItems: number }[];
+};
+
 /** What a new board can start from: the built-in templates, then the saved ones that can be read. */
-export async function listTemplates(): Promise<TemplateSummary[]> {
+export async function listTemplates(): Promise<TemplateChoice[]> {
   const user = await requireUser();
   await authorize(user, "projects.create_board");
-  return [...builtins(), ...(await saved(false)).filter((t) => t.readable)];
+  const all = [...builtins(), ...(await saved(false)).filter((t) => t.readable)];
+  return all.map(({ id, name, description, dateLabel, builtin, columns, tasks }) => ({
+    id,
+    name,
+    description,
+    dateLabel,
+    builtin,
+    columns,
+    tasks: tasks.map(({ title, dueOffsetDays, checklist }) => ({ title, dueOffsetDays, checklistItems: checklist.length })),
+  }));
+}
+
+/** The built-in templates with everything in them, for Settings > Board templates. */
+export async function listBuiltinTemplates(): Promise<TemplateSummary[]> {
+  const user = await requireUser();
+  await authorize(user, "projects.manage_templates");
+  return builtins();
 }
 
 /** Today in the person's own zone: what a key date field starts with. */

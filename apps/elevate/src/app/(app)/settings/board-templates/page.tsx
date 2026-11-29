@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
 import { orNotFound } from "@/lib/or-not-found";
 import { TemplatesTable } from "@/modules/projects/components/templates-table";
-import { listManagedTemplates, listTemplates } from "@/modules/projects/template-queries";
+import { listBuiltinTemplates, listManagedTemplates } from "@/modules/projects/template-queries";
 
 export const metadata: Metadata = { title: "Board templates" };
 
@@ -14,7 +14,7 @@ export default async function BoardTemplatesPage({ searchParams }: PageProps<"/s
   const archived = (await searchParams).archived === "1";
   // listManagedTemplates authorizes projects.manage_templates, so anyone else gets "not found".
   const saved = await orNotFound(listManagedTemplates({ archived }));
-  const builtin = (await orNotFound(listTemplates())).filter((t) => t.builtin);
+  const builtin = await orNotFound(listBuiltinTemplates());
 
   return (
     <PageContainer width="wide">
