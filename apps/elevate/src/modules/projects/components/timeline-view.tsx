@@ -1,0 +1,234 @@
+"use client";
+
+import { addDays, format, parseISO } from "date-fns";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ClientPager, usePaged } from "@/components/client-pager";
+import { EmptyState } from "@/components/empty-state";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { updateCard } from "../card-actions";
+import type { TimelineCard, TimelineView as Timeline } from "../card-queries";
+import { barFor, orderedDates, shiftFrom, type Dates, type Range, type Zoom } from "../timeline";
+import { ChangeDatesDialog } from "./change-dates";
+import { NO_PATIENT_DATA } from "./shared";
+import { ChangeDatesButton, Status, TimelineRow, TitleLink, datesText } from "./timeline-row";
+import { useRun } from "./use-run";
+
+const SHOWN = 25; // tasks per group before "Show more"
+const DAY_WIDTH: Record<Zoom, number> = { weeks: 32, months: 5 };
+export type GroupBy = "column" | "assignee";
+type Group = { key: string; name: string; cards: TimelineCard[] };
+
+/** By column in board order, or by person (a task with several shows under each) with "Nobody assigned" last. */
+function grouped(cards: TimelineCard[], by: GroupBy, columns: Timeline["columns"]): Group[] {
+  if (by === "column") return columns.map((c) => ({ key: c.id, name: c.name, cards: cards.filter((card) => card.columnId === c.id) })).filter((g) => g.cards.length > 0);
+  const people = new Map(cards.flatMap((card) => card.assignees.map((a) => [a.userId, a.name] as const)));
+  const named = [...people].sort((a, b) => a[1].localeCompare(b[1])).map(([userId, name]) => ({ key: userId, name, cards: cards.filter((card) => card.assignees.some((a) => a.userId === userId)) }));
+  const nobody = cards.filter((card) => card.assignees.length === 0);
+  return nobody.length > 0 ? [...named, { key: "nobody", name: "Nobody assigned", cards: nobody }] : named;
+}
+
+/** The names above the days: each week, or each month where it starts. */
+function ticks(range: Range, zoom: Zoom): { offset: number; label: string }[] {
+  const days = Array.from({ length: range.days }, (_, i) => ({ offset: i, date: addDays(parseISO(range.first), i) }));
+  if (zoom === "weeks") return days.filter((d) => d.offset % 7 === 0).map((d) => ({ offset: d.offset, label: format(d.date, "MMM d") }));
+  return days.filter((d) => d.date.getDate() === 1).map((d) => ({ offset: d.offset, label: format(d.date, "MMM yyyy") }));
+}
+
+const titleOf = (range: Range, zoom: Zoom) =>
+  zoom === "weeks" ? `${format(parseISO(range.first), "MMM d")} to ${format(parseISO(range.last), "MMM d, yyyy")}` : `${format(parseISO(range.first), "MMM yyyy")} to ${format(parseISO(range.last), "MMM yyyy")}`;
+
+function GroupRows({ group, width, ...row }: { group: Group; width: number; range: Range; dayWidth: number; today: string; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void }) {
+  const [limit, setLimit] = useState(SHOWN);
+  const { hrefOf, ...rest } = row;
+  return (
+    <>
+      <tr className="border-t bg-muted/40">
+        <th scope="rowgroup" role="rowheader" className="sticky left-0 z-10 bg-muted px-2 py-1 text-left text-xs font-bold">
+          {group.name}
+        </th>
+        <td style={{ width }} />
+      </tr>
+      {group.cards.slice(0, limit).map((card) => (
+        <TimelineRow key={card.id} card={card} href={hrefOf(card)} {...rest} />
+      ))}
+      {group.cards.length > limit ? (
+        <tr className="border-t">
+          <td className="sticky left-0 bg-card px-2 py-1" colSpan={2}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setLimit(limit + SHOWN)}>
+              Show more ({group.cards.length - limit} left)
+            </Button>
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
+/** A group on a phone: each task with its dates in words. */
+function PhoneGroup({ group, today, hrefOf, onChangeDates }: { group: Group; today: string; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void }) {
+  const [limit, setLimit] = useState(SHOWN);
+  return (
+    <section aria-label={group.name} className="space-y-1.5">
+      <h3 className="text-sm font-semibold text-muted-foreground">{group.name}</h3>
+      <ul className="space-y-2">
+        {group.cards.slice(0, limit).map((card) => (
+          <li key={card.id} className="space-y-1 rounded-md border bg-card p-2 text-sm">
+            <TitleLink card={card} href={hrefOf(card)} className="block" />
+            <p className="flex flex-wrap gap-2 text-muted-foreground">
+              <span>{datesText(card)}</span>
+              <Status card={card} today={today} />
+            </p>
+            {onChangeDates ? <ChangeDatesButton card={card} open={onChangeDates} /> : null}
+          </li>
+        ))}
+      </ul>
+      {group.cards.length > limit ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => setLimit(limit + SHOWN)}>
+          Show more ({group.cards.length - limit} left)
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+function Undated({ cards, hrefOf, onChangeDates, resetKey }: { cards: TimelineCard[]; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void; resetKey: string }) {
+  const page = usePaged(cards, resetKey);
+  if (cards.length === 0) return null;
+  return (
+    <section aria-label={`No dates, ${cards.length} ${cards.length === 1 ? "task" : "tasks"}`} className="space-y-2 rounded-xl border bg-muted/30 p-3">
+      <h3 className="text-sm font-semibold">No dates ({cards.length})</h3>
+      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {page.rows.map((card) => (
+          <li key={card.id} className="flex items-center justify-between gap-2 rounded-md border bg-card p-2 text-sm">
+            <TitleLink card={card} href={hrefOf(card)} />
+            {onChangeDates ? <ChangeDatesButton card={card} open={onChangeDates} /> : null}
+          </li>
+        ))}
+      </ul>
+      <ClientPager info={page.info} onPage={page.setPage} onSize={page.setPageSize} label="tasks" />
+    </section>
+  );
+}
+
+/**
+ * The tasks of a board as bars from their start date to their due date. A phone shows a list by group instead. Every change goes through
+ * updateCard; what is not saved goes back.
+ */
+export function TimelineView({ boardId, view, group, canEdit }: { boardId: string; view: Timeline; group: GroupBy; canEdit: boolean }) {
+  const router = useRouter();
+  const { run, pending } = useRun();
+  const [cards, setCards] = useState(() => [...view.dated, ...view.undated]);
+  const [seen, setSeen] = useState(view);
+  // Whatever the server says wins when the page's data changes; between, a change shows at once.
+  if (view !== seen) {
+    setSeen(view);
+    setCards([...view.dated, ...view.undated]);
+  }
+  const [changing, setChanging] = useState<TimelineCard | null>(null);
+
+  const range: Range = { first: view.first, last: view.last, days: view.days };
+  const dayWidth = DAY_WIDTH[view.zoom];
+  const width = view.days * dayWidth;
+  const address = (change: Partial<{ zoom: Zoom; from: string | null; group: GroupBy }>) => {
+    const next = { zoom: view.zoom, from: view.first as string | null, group, ...change };
+    return `/projects/${boardId}?view=timeline&zoom=${next.zoom}${next.from ? `&from=${next.from}` : ""}&group=${next.group}`;
+  };
+  const hrefOf = (card: TimelineCard) => `${address({})}&card=${card.id}`;
+  const dated = cards.filter((c) => barFor(c, range) !== null);
+  const undated = cards.filter((c) => !c.startDate && !c.dueDate && !c.done);
+  const groups = grouped(dated, group, view.columns);
+  const onChangeDates = canEdit ? setChanging : undefined;
+  const todayOffset = view.today >= view.first && view.today <= view.last ? barFor({ startDate: null, dueDate: view.today }, range)!.offset : null;
+
+  const save = (card: TimelineCard, change: Partial<Dates>) => {
+    const dates = orderedDates(card, change);
+    if (!dates.ok) return;
+    const set = (next: Dates) => setCards((now) => now.map((c) => (c.id === card.id ? { ...c, startDate: next.startDate, dueDate: next.dueDate } : c)));
+    set(dates);
+    run(
+      () => updateCard({ cardId: card.id, ...change }),
+      undefined,
+      () => set(card),
+    );
+  };
+
+  // Busy while a change is being saved: bars cannot be dragged again until it is.
+  return (
+    <div className="space-y-3" role="group" aria-label="Timeline" aria-busy={pending}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={address({ from: shiftFrom(view.first, view.zoom, -1) })} aria-label="Earlier" className={buttonVariants({ variant: "outline", size: "icon" })}>
+          <ChevronLeft aria-hidden />
+        </Link>
+        <Link href={address({ from: shiftFrom(view.first, view.zoom, 1) })} aria-label="Later" className={buttonVariants({ variant: "outline", size: "icon" })}>
+          <ChevronRight aria-hidden />
+        </Link>
+        <Link href={address({ from: null })} className={buttonVariants({ variant: "outline" })}>
+          Today
+        </Link>
+        <h2 className="text-lg font-semibold">{titleOf(range, view.zoom)}</h2>
+        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+          {(["weeks", "months"] as const).map((zoom) => (
+            <Link key={zoom} href={address({ zoom })} aria-current={zoom === view.zoom ? "true" : undefined} className={buttonVariants({ variant: zoom === view.zoom ? "default" : "outline" })}>
+              {zoom === "weeks" ? "Weeks" : "Months"}
+            </Link>
+          ))}
+          <Label htmlFor="timeline-group">Group by</Label>
+          <NativeSelect id="timeline-group" value={group} onChange={(e) => router.push(address({ group: e.target.value === "assignee" ? "assignee" : "column" }))}>
+            <option value="column">Column</option>
+            <option value="assignee">Assignee</option>
+          </NativeSelect>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {canEdit ? <span className="hidden md:inline">Drag a bar to move a task, or an end to change one date. &quot;Change dates&quot; does the same from the keyboard. </span> : null}
+        {canEdit ? NO_PATIENT_DATA : null}
+      </p>
+
+      {groups.length === 0 ? <EmptyState title="No tasks in these dates" description="Use the arrows or Today, or give a task its dates." /> : null}
+      {groups.length > 0 ? (
+        <div className="hidden overflow-x-auto rounded-xl border bg-card md:block">
+          <table className="border-collapse text-sm">
+            <caption className="sr-only">Timeline, {titleOf(range, view.zoom)}</caption>
+            <thead>
+              <tr className="bg-muted/50 text-xs">
+                <th scope="col" className="sticky left-0 z-10 w-80 min-w-80 bg-muted px-2 py-1 text-left font-semibold">
+                  Task
+                </th>
+                <th scope="col" className="relative h-7 p-0 font-semibold" style={{ width, minWidth: width }}>
+                  <span className="sr-only">Dates</span>
+                  {ticks(range, view.zoom).map((tick) => (
+                    <span key={tick.offset} aria-hidden className="absolute top-1 border-l pl-1 whitespace-nowrap" style={{ left: tick.offset * dayWidth }}>
+                      {tick.label}
+                    </span>
+                  ))}
+                  {todayOffset !== null ? <span aria-hidden className="absolute bottom-0 h-1 w-1 rounded-full bg-destructive" style={{ left: todayOffset * dayWidth }} /> : null}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <GroupRows key={`${group}:${g.key}`} group={g} width={width} range={range} dayWidth={dayWidth} today={view.today} hrefOf={hrefOf} onChangeDates={onChangeDates} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {groups.length > 0 ? (
+        <div className="space-y-3 md:hidden">
+          {groups.map((g) => (
+            <PhoneGroup key={`${group}:${g.key}`} group={g} today={view.today} hrefOf={hrefOf} onChangeDates={onChangeDates} />
+          ))}
+        </div>
+      ) : null}
+
+      <Undated cards={undated} resetKey={view.first} hrefOf={hrefOf} onChangeDates={onChangeDates} />
+      <ChangeDatesDialog card={changing} save={save} close={() => setChanging(null)} />
+    </div>
+  );
+}
