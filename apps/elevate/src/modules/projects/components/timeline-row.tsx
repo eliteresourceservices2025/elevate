@@ -37,7 +37,7 @@ export function ChangeDatesButton({ card, open }: { card: TimelineCard; open: (c
   );
 }
 
-const HANDLES_FROM = 24; // a shorter bar has room to be moved, not resized (use "Change dates" or the weeks zoom)
+const HANDLES_FROM = 20; // pixels at the narrowest: a shorter bar can be moved, not resized (use "Change dates" or the weeks zoom)
 
 /** A part of a bar that can be picked up: the middle moves the task, an end changes one date. */
 function Grip({ id, cardId, grab, disabled, className }: { id: string; cardId: string; grab: Grab; disabled: boolean; className: string }) {
@@ -50,6 +50,7 @@ export type Dragging = { cardId: string; grab: Grab; days: number };
 export type RowProps = {
   card: TimelineCard;
   range: Range;
+  /** The narrowest a day is drawn, in pixels. Days stretch to the width there is, so bars are placed in percent. */
   dayWidth: number;
   today: string;
   href: string;
@@ -78,7 +79,7 @@ export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates,
           {onChangeDates ? <ChangeDatesButton card={card} open={onChangeDates} /> : null}
         </span>
       </th>
-      <td className="relative h-9 p-0" style={{ width: range.days * dayWidth, minWidth: range.days * dayWidth }}>
+      <td className="relative h-9 w-full p-0" style={{ minWidth: range.days * dayWidth }}>
         {bar ? (
           <div
             data-bar
@@ -86,7 +87,7 @@ export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates,
             data-offset={bar.offset}
             data-length={bar.length}
             className={cn("absolute top-2 flex h-5 items-stretch overflow-hidden", card.done ? "bg-muted-foreground" : overdue ? "bg-destructive" : "bg-primary", !bar.cutStart && "rounded-l-md", !bar.cutEnd && "rounded-r-md")}
-            style={{ left: bar.offset * dayWidth, width: Math.max(bar.length * dayWidth, 8) }}
+            style={{ left: `${(bar.offset / range.days) * 100}%`, width: `${(bar.length / range.days) * 100}%`, minWidth: 8 }}
           >
             {resizable && !saved!.cutStart ? grip("start", "w-2 shrink-0 cursor-ew-resize touch-none bg-white/50") : null}
             {movable ? grip("move", "flex-1 cursor-grab touch-manipulation active:cursor-grabbing") : null}

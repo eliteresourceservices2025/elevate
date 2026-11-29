@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status: the build steps and the screens were approved by the owner on 2026-11-29.**
+> **Status: the build steps and the screens were approved by the owner on 2026-11-29. Built on 2026-11-29; not pushed.**
 
 **Goal:** A Timeline view on every board: a bar per task from its start date to its due date, which can be moved and resized.
 

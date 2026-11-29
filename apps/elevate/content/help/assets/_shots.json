@@ -678,5 +678,10 @@
     "article": "use-project-boards",
     "file": "05-calendar.png",
     "alt": "The calendar tab, with tasks on their due dates."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "06-timeline.png",
+    "alt": "The timeline tab, with a bar for each task from start to due date."
   }
 ]

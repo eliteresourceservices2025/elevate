@@ -11,7 +11,6 @@ const slow = { timeout: 90_000 };
 const stamp = Date.now();
 const boardName = `Timeline ${stamp}`;
 const FROM = "2031-05-04"; // a Sunday
-const DAY = 32; // pixels per day in the weeks zoom
 
 let hr: TestAccount;
 let viewer: Awaited<ReturnType<typeof createEmployeeAccount>>;
@@ -175,6 +174,11 @@ test("bars are dragged and resized, and go back when the change is not saved", a
     await expect.poll(() => datesOf(title), slow).toEqual({ s, d });
   };
 
+  // Days stretch to the width there is: measure one
+  const DAY = (await timeline().locator("thead th").nth(1).boundingBox())!.width / 28;
+  // All four weeks fit a laptop screen
+  expect(await timeline().locator("table").evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
+
   await drag("Plan B", "move", 2 * DAY);
   await becomes("Plan B", "2031-05-08", "2031-05-10");
   await page.reload();
@@ -195,7 +199,7 @@ test("bars are dragged and resized, and go back when the change is not saved", a
     if (request.method() === "POST" && /Date/.test(request.postData() ?? "")) writes += 1;
   };
   page.on("request", count);
-  await drag("Plan B", "move", 10);
+  await drag("Plan B", "move", DAY * 0.3);
   await page.waitForTimeout(1_000);
   page.off("request", count);
   expect(writes).toBe(0);

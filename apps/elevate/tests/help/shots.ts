@@ -179,6 +179,17 @@ export const SHOTS: Shot[] = [
     ready: (p) => p.getByRole("group", { name: "Calendar" }),
   },
   {
+    article: "use-project-boards",
+    file: "06-timeline",
+    alt: "The timeline tab, with a bar for each task from start to due date.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return `${(await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!}?view=timeline`;
+    },
+    ready: (p) => p.getByRole("group", { name: "Timeline", exact: true }),
+  },
+  {
     article: "your-tasks",
     file: "01-my-tasks",
     alt: "My tasks, grouped by when they are due.",

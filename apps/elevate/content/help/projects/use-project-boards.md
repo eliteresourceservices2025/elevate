@@ -1,10 +1,10 @@
 ---
 title: Use project boards
-summary: Make a board, add tasks, move them along, see them on a calendar and start from a template.
+summary: Make a board, add tasks, move them along, see them on a calendar or timeline and start from a template.
 category: projects
 audience: super_admin, hr_admin, team_lead, recruiter, executive
 order: 1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 **Projects** in the left menu holds boards for internal staff. Only a board's members can read it.
@@ -57,6 +57,18 @@ The **List** tab shows every task as a table. Click a heading to sort by it.
 The **Calendar** tab shows tasks on the day they are due. Drag a task to another day, or click its calendar button (**Change date**), pick a **Due date** and click **Save date**. **Remove date** puts it under **No due date** below the calendar. A busy day shows three tasks: click **+ more** to see the rest. Overdue tasks are marked and finished ones are struck through. On a phone the calendar is a list of days.
 
 ![The calendar tab, with tasks on their due dates.](help:use-project-boards/05-calendar.png)
+
+# The timeline
+
+The **Timeline** tab draws a bar for each task from its **Start date** to its **Due date**. A task with only one of them shows on that day; tasks with neither are under **No dates**.
+
+- Drag a bar to move the task, or drag one of its ends to change one date. **Change dates** does the same: set **Start date** and **Due date**, then click **Save dates**.
+- **Weeks** shows 4 weeks, **Months** about 6 months. Use the arrows or **Today** to move.
+- **Group by** column or assignee. A task with several people shows under each.
+- A start date is never after the due date: if you move one past the other, the other moves to the same day. This also happens on the calendar and in the task panel.
+- On a phone the timeline is a list with each task's dates.
+
+![The timeline tab, with a bar for each task from start to due date.](help:use-project-boards/06-timeline.png)
 
 # Board settings
 

@@ -5,7 +5,7 @@ import { addDays, format, parseISO } from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ClientPager, usePaged } from "@/components/client-pager";
 import { EmptyState } from "@/components/empty-state";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { ChangeDatesButton, Status, TimelineRow, TitleLink, datesText, type Drag
 import { useRun } from "./use-run";
 
 const SHOWN = 25; // tasks per group before "Show more"
-const DAY_WIDTH: Record<Zoom, number> = { weeks: 32, months: 5 };
+const DAY_WIDTH: Record<Zoom, number> = { weeks: 20, months: 3 }; // the narrowest, in pixels
 export type GroupBy = "column" | "assignee";
 type Group = { key: string; name: string; cards: TimelineCard[] };
 
@@ -43,7 +43,7 @@ function ticks(range: Range, zoom: Zoom): { offset: number; label: string }[] {
 const titleOf = (range: Range, zoom: Zoom) =>
   zoom === "weeks" ? `${format(parseISO(range.first), "MMM d")} to ${format(parseISO(range.last), "MMM d, yyyy")}` : `${format(parseISO(range.first), "MMM yyyy")} to ${format(parseISO(range.last), "MMM yyyy")}`;
 
-function GroupRows({ group, width, ...row }: { group: Group; width: number; range: Range; dayWidth: number; today: string; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void; drag: Dragging | null; busy: boolean }) {
+function GroupRows({ group, ...row }: { group: Group; range: Range; dayWidth: number; today: string; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void; drag: Dragging | null; busy: boolean }) {
   const [limit, setLimit] = useState(SHOWN);
   const { hrefOf, ...rest } = row;
   return (
@@ -52,7 +52,7 @@ function GroupRows({ group, width, ...row }: { group: Group; width: number; rang
         <th scope="rowgroup" role="rowheader" className="sticky left-0 z-10 bg-muted px-2 py-1 text-left text-xs font-bold">
           {group.name}
         </th>
-        <td style={{ width }} />
+        <td />
       </tr>
       {group.cards.slice(0, limit).map((card) => (
         <TimelineRow key={card.id} rowKey={group.key} card={card} href={hrefOf(card)} {...rest} />
@@ -138,6 +138,8 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
   const range: Range = { first: view.first, last: view.last, days: view.days };
   const dayWidth = DAY_WIDTH[view.zoom];
   const width = view.days * dayWidth;
+  const track = useRef<HTMLTableCellElement>(null);
+  const percent = (days: number) => `${(days / view.days) * 100}%`;
   const address = (change: Partial<{ zoom: Zoom; from: string | null; group: GroupBy }>) => {
     const next = { zoom: view.zoom, from: view.first as string | null, group, ...change };
     return `/projects/${boardId}?view=timeline&zoom=${next.zoom}${next.from ? `&from=${next.from}` : ""}&group=${next.group}`;
@@ -164,7 +166,9 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
   /** The drag in whole days. */
   const dragOf = ({ active, delta }: DragMoveEvent | DragEndEvent): Dragging => {
     const { cardId, grab } = active.data.current as { cardId: string; grab: Grab };
-    return { cardId, grab, days: Math.round(delta.x / dayWidth) };
+    // A day is as wide as the days are drawn right now.
+    const drawn = (track.current?.getBoundingClientRect().width ?? width) / view.days;
+    return { cardId, grab, days: Math.round(delta.x / drawn) };
   };
   const onDragEnd = (event: DragEndEvent) => {
     setDrag(null);
@@ -199,10 +203,12 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
             </Link>
           ))}
           <Label htmlFor="timeline-group">Group by</Label>
-          <NativeSelect id="timeline-group" value={group} onChange={(e) => router.push(address({ group: e.target.value === "assignee" ? "assignee" : "column" }))}>
-            <option value="column">Column</option>
-            <option value="assignee">Assignee</option>
-          </NativeSelect>
+          <div className="w-36">
+            <NativeSelect id="timeline-group" value={group} onChange={(e) => router.push(address({ group: e.target.value === "assignee" ? "assignee" : "column" }))}>
+              <option value="column">Column</option>
+              <option value="assignee">Assignee</option>
+            </NativeSelect>
+          </div>
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -214,27 +220,27 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
       {groups.length > 0 ? (
         <DndContext id="timeline" sensors={sensors} autoScroll={false} onDragMove={(event) => setDrag(dragOf(event))} onDragEnd={onDragEnd} onDragCancel={() => setDrag(null)}>
         <div className="hidden overflow-x-auto rounded-xl border bg-card md:block">
-          <table className="border-collapse text-sm">
+          <table className="w-full border-collapse text-sm">
             <caption className="sr-only">Timeline, {titleOf(range, view.zoom)}</caption>
             <thead>
               <tr className="bg-muted/50 text-xs">
                 <th scope="col" className="sticky left-0 z-10 w-80 min-w-80 bg-muted px-2 py-1 text-left font-semibold">
                   Task
                 </th>
-                <th scope="col" className="relative h-7 p-0 font-semibold" style={{ width, minWidth: width }}>
+                <th ref={track} scope="col" className="relative h-7 w-full p-0 font-semibold" style={{ minWidth: width }}>
                   <span className="sr-only">Dates</span>
                   {ticks(range, view.zoom).map((tick) => (
-                    <span key={tick.offset} aria-hidden className="absolute top-1 border-l pl-1 whitespace-nowrap" style={{ left: tick.offset * dayWidth }}>
+                    <span key={tick.offset} aria-hidden className="absolute top-1 border-l pl-1 whitespace-nowrap" style={{ left: percent(tick.offset) }}>
                       {tick.label}
                     </span>
                   ))}
-                  {todayOffset !== null ? <span aria-hidden className="absolute bottom-0 h-1 w-1 rounded-full bg-destructive" style={{ left: todayOffset * dayWidth }} /> : null}
+                  {todayOffset !== null ? <span aria-hidden className="absolute bottom-0 h-1 w-1 rounded-full bg-destructive" style={{ left: percent(todayOffset) }} /> : null}
                 </th>
               </tr>
             </thead>
             <tbody>
               {groups.map((g) => (
-                <GroupRows key={`${group}:${g.key}`} group={g} width={width} range={range} dayWidth={dayWidth} today={view.today} hrefOf={hrefOf} onChangeDates={onChangeDates} drag={drag} busy={pending} />
+                <GroupRows key={`${group}:${g.key}`} group={g} range={range} dayWidth={dayWidth} today={view.today} hrefOf={hrefOf} onChangeDates={onChangeDates} drag={drag} busy={pending} />
               ))}
             </tbody>
           </table>

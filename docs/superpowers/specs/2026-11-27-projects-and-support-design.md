@@ -212,3 +212,9 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - Two zooms: "Weeks" shows 4 weeks by day, "Months" shows 26 weeks by week.
 - A start date can never be after the due date: changing one past the other moves the other; sending both the wrong way round is refused. This applies to the calendar and the task panel too.
 - Build steps: `docs/superpowers/plans/2026-11-29-projects-timeline.md`.
+
+## Changes found while building P3 (2026-11-29)
+
+- The days stretch to the screen width, so all four weeks fit a laptop; on narrow screens the timeline scrolls sideways.
+- A bar too short for two ends (a few days in "Months") can be moved but not resized there.
+- On a phone each group also shows 25 tasks, then "Show more".
