@@ -194,7 +194,7 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - After the review (owner decision 2026-11-28): removing a card file destroys the stored file; any member can leave a board; a card view is audited once per 10 minutes per person.
 - Build steps: `docs/superpowers/plans/2026-11-28-projects-core.md`. Module notes: `docs/modules/projects.md`.
 
-## Changes proposed while planning P2 (2026-11-28, waiting for approval)
+## Changes found while planning P2 (approved 2026-11-28)
 
 - Built-in templates are code and cannot be edited; custom ones are made with "Save as template" from a board and managed on Settings > Board templates. There is no separate template editor.
 - A template keeps columns, labels, tasks, priorities, checklists and due offsets from one key date. It never keeps descriptions, comments, files, assignees or tasks made from tickets. Its contents are encrypted.

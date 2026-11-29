@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status: waiting for the owner. Do not build until the owner approves both these steps and the screens.**
+> **Status: the build steps, the screens and the built-in templates were approved by the owner on 2026-11-28. Not built yet.**
 
 **Goal:** A Calendar view on every board, and board templates that start a new board with columns, labels and dated tasks.
 
@@ -30,7 +30,7 @@
 - Template limits: name 3-80, description 300, date label 1-40, 12 columns, 20 labels, 50 starter tasks, 50 checklist items per task, offsets from -730 to 730, 50 custom templates not archived.
 - Commit locally after tests and a read of the diff. Never push without the owner's OK.
 
-## Decisions made while planning (the owner approves these with the steps)
+## Decisions made while planning (approved with the build steps)
 
 1. **Built-in templates are fixed.** They are code, so they cannot be edited or archived in ELEVATE. To change one, make a board from it, change the board, and save it as a new template.
 2. **HR and Super Admin make a template from a board** ("Save as template" in Board settings), not in a separate editor. They must be on that board. On the templates page they can rename, describe, archive and restore. To change what a template holds, save it again and archive the old one.
@@ -44,14 +44,16 @@
 10. On a phone the calendar is a list of days that have tasks, not a grid.
 11. Tasks without a due date sit under the calendar and can be dragged onto a day. Removing a date is done with "Change date".
 
-## Screens (owner approval needed)
+## Approved screens (no further design gate)
+
+Mock-ups: https://claude.ai/artifact/1xUne3ckLfVCQWX1NwwcZ5. Where a task says "after the design gate", that is satisfied.
 
 - **Calendar tab** on a board: `Board | List | Calendar`. Month name, previous, next and "Today". A Sunday-first grid. Each day shows up to 3 tasks and "+N more". Finished tasks are struck through, overdue ones are marked. A task opens the same side panel. Each task has a "Change date" button (date field, "Remove date") for keyboard and screen-reader use. "No due date" list below.
 - **New board:** "Start from" (Blank board or a template). Choosing a template shows its columns and tasks, and a key date field.
 - **Board settings:** "Save as template" section (HR and Super Admin only).
 - **Settings > Board templates:** built-in templates (read only) and your templates (edit, archive, restore).
 
-## Built-in templates (owner approval needed)
+## Built-in templates (approved)
 
 Numbers are days from the key date.
 
