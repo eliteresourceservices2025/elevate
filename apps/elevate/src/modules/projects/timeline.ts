@@ -1,7 +1,7 @@
 import { addDays, differenceInCalendarDays, format, isValid, parseISO, startOfWeek } from "date-fns";
 
 // The timeline's pure rules: the shown days, where a task's bar sits, what a drag does to its dates, and that a start date is never after
-// the due date. Plain days ("yyyy-MM-dd"), never instants. No server imports.
+// the due date (also applied by the server in updateCard). Plain days ("yyyy-MM-dd"), never instants. No server imports.
 
 export const ZOOMS = ["weeks", "months"] as const;
 export type Zoom = (typeof ZOOMS)[number];

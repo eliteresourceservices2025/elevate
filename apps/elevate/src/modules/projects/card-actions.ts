@@ -30,6 +30,7 @@ import {
   type Tx,
 } from "./service";
 import { resolvableTicket, ticketOwner } from "./ticket-link";
+import { orderedDates } from "./timeline";
 import { addItemSchema, assigneesSchema, cardRefSchema, createCardSchema, itemRefSchema, moveCardSchema, tickItemSchema, updateCardSchema } from "./validators";
 
 // Cards. Staff changes need an owner or editor of the board; ticking a checklist item is also open to the card's assignee. Descriptions
@@ -92,13 +93,16 @@ export async function updateCard(input: unknown): Promise<ActionResult> {
         set.priority = priority;
         changed.push({ kind: "priority", from: card.priority, to: priority });
       }
-      if (startDate !== undefined && startDate !== card.startDate) {
-        set.startDate = startDate;
-        changed.push({ kind: "start_date", from: card.startDate, to: startDate });
+      // A start date is never after the due date: moving one past the other moves both.
+      const dates = orderedDates(card, { startDate, dueDate });
+      if (!dates.ok) throw new ActionFailure(dates.error);
+      if (dates.startDate !== card.startDate) {
+        set.startDate = dates.startDate;
+        changed.push({ kind: "start_date", from: card.startDate, to: dates.startDate });
       }
-      if (dueDate !== undefined && dueDate !== card.dueDate) {
-        set.dueDate = dueDate;
-        changed.push({ kind: "due_date", from: card.dueDate, to: dueDate });
+      if (dates.dueDate !== card.dueDate) {
+        set.dueDate = dates.dueDate;
+        changed.push({ kind: "due_date", from: card.dueDate, to: dates.dueDate });
       }
       if (labelIds !== undefined) {
         const wanted = [...new Set(labelIds)].sort();
