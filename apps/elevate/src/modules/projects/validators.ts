@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_FILE_BYTES, kindFromMime } from "@/modules/documents/files";
 import { BUILTIN_KEYS } from "./builtin-templates";
 import { BAD_CARD_FILE } from "./file-rules";
+import { TEMPLATE_DATE_LABEL_MAX, TEMPLATE_DESCRIPTION_MAX, TEMPLATE_NAME_MAX, TEMPLATE_NAME_MIN } from "./rules";
 import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, BOARD_NAME_MIN, CARD_DESCRIPTION_MAX, CARD_TITLE_MAX, CARD_TITLE_MIN, COLUMN_NAME_MAX, ITEM_MAX, COMMENT_MAX, LABEL_NAME_MAX, LABEL_TONES, MAX_ASSIGNEES, MAX_LABELS, MEMBER_ROLES, PRIORITIES } from "./rules";
 
 // One schema per projects action, used by the forms and the server.
@@ -78,3 +79,13 @@ export const cardListSchema = z.object({
   page: z.number().int().min(1).max(10_000).default(1),
   pageSize: z.number().int().min(1).max(100).default(25),
 });
+
+const templateFields = {
+  name: z.string().trim().min(TEMPLATE_NAME_MIN, `Give the template a name of ${TEMPLATE_NAME_MIN} characters or more`).max(TEMPLATE_NAME_MAX, `Use ${TEMPLATE_NAME_MAX} characters or fewer`),
+  description: z.string().trim().max(TEMPLATE_DESCRIPTION_MAX, `Use ${TEMPLATE_DESCRIPTION_MAX} characters or fewer`).default(""),
+  dateLabel: z.string().trim().min(1, "Say what the key date is").max(TEMPLATE_DATE_LABEL_MAX, `Use ${TEMPLATE_DATE_LABEL_MAX} characters or fewer`),
+};
+export const previewTemplateSchema = z.object({ boardId: id, keyDate });
+export const saveTemplateSchema = z.object({ boardId: id, keyDate, ...templateFields });
+export const updateTemplateSchema = z.object({ templateId: templateRef, ...templateFields });
+export const templateIdSchema = z.object({ templateId: templateRef });
