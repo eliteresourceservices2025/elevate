@@ -64,6 +64,9 @@ export const fileRefSchema = z.object({ fileId: id });
 export const cardFromTicketSchema = z.object({ ticketId: id, boardId: id, columnId: id, title: cardTitle });
 
 export const CARD_SORTS = ["column", "-column", "card", "-card", "assigned", "-assigned", "due", "-due", "priority", "-priority"] as const;
+/** The month is checked against today by parseMonth, so anything may arrive here. */
+export const calendarSchema = z.object({ boardId: id, month: z.unknown() });
+
 export const cardListSchema = z.object({
   boardId: id,
   sort: z.enum(CARD_SORTS).catch("column").default("column"),

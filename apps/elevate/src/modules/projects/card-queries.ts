@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { fieldCrypto } from "@/lib/crypto";
@@ -12,12 +12,13 @@ import { splitMentions } from "@/modules/messages/mentions";
 import { supportTickets } from "@/modules/support/schema";
 import { ticketRef } from "@/modules/support/rules";
 import { namesOf } from "@/modules/support/ticket-service";
+import { monthGrid, parseMonth } from "./calendar";
 import { DUE_GROUPS, PRIORITIES, dueGroup, type DueGroup, type LabelTone, type MemberRole, type Priority } from "./rules";
 import { boardColumns, boardLabels, boards, cardAssignees, cardChecklistItems, cardCommentRevisions, cardComments, cardEvents, cardFiles, cardLabels, cardWatchers, cards } from "./schema";
 import { boardAccess, boardMemberList, cardAccess, commentContext, descriptionContext, itemContext, revisionContext, staffIds, todayFor } from "./service";
 import type { Label, Member, Person } from "./board-queries";
 import { ticketOwner } from "./ticket-link";
-import { cardListSchema } from "./validators";
+import { calendarSchema, cardListSchema } from "./validators";
 
 // Reading cards. Every query starts with requireUser(); pages wrap them in orNotFound(). A card or board that does not exist reads the
 // same as one you may not see.
@@ -180,6 +181,52 @@ export async function listBoardCards(input: unknown): Promise<CardPage> {
   });
   const info = pageInfo(rows.length, page, pageSize);
   return { rows: paginate(rows, info.page, info.pageSize).rows, info };
+}
+
+export type CalendarCard = { id: string; title: string; priority: Priority; dueDate: string | null; done: boolean; assignees: Person[]; ticketRef: string | null };
+export type CalendarView = { month: string; today: string; dated: CalendarCard[]; undated: CalendarCard[] };
+
+/** One month of a board: the cards due in the weeks shown, and the open cards with no due date. */
+export async function getCalendar(input: unknown): Promise<CalendarView> {
+  const user = await requireUser();
+  await authorize(user, "projects.use");
+  const parsed = calendarSchema.parse(input);
+  const { boardId } = parsed;
+  await boardAccess(db, user, boardId);
+  const today = await todayFor(db, user.id);
+  const month = parseMonth(parsed.month, today);
+  const days = monthGrid(month).flat();
+  const live = and(eq(cards.boardId, boardId), isNull(cards.archivedAt));
+  const [columns, dated, undated] = await Promise.all([
+    liveColumns(boardId),
+    db.select().from(cards).where(and(live, gte(cards.dueDate, days[0]!), lte(cards.dueDate, days.at(-1)!))).orderBy(asc(cards.rank), asc(cards.id)),
+    db.select().from(cards).where(and(live, isNull(cards.dueDate), isNull(cards.completedAt))).orderBy(asc(cards.rank), asc(cards.id)),
+  ]);
+  const all = [...dated, ...undated];
+  if (all.length === 0) return { month, today, dated: [], undated: [] };
+  const [assigned, refs] = await Promise.all([
+    db.select().from(cardAssignees).where(inArray(cardAssignees.cardId, all.map((c) => c.id))).orderBy(asc(cardAssignees.createdAt)),
+    ticketRefs(all.map((c) => c.ticketId)),
+  ]);
+  const names = await namesOf(db, assigned.map((a) => a.userId));
+  const order = new Map(columns.map((c, i) => [c.id, i]));
+  // Board order (column, then place in it). Both sorts are stable, so a day keeps it.
+  const inBoardOrder = (list: Card[]) => [...list].sort((a, b) => (order.get(a.columnId) ?? 0) - (order.get(b.columnId) ?? 0));
+  const shown = (c: Card): CalendarCard => ({
+    id: c.id,
+    title: c.title,
+    priority: c.priority as Priority,
+    dueDate: c.dueDate,
+    done: Boolean(c.completedAt),
+    assignees: assigned.filter((a) => a.cardId === c.id).map((a) => ({ userId: a.userId, name: names.get(a.userId) ?? "Unknown" })),
+    ticketRef: c.ticketId ? (refs.get(c.ticketId) ?? null) : null,
+  });
+  return {
+    month,
+    today,
+    dated: inBoardOrder(dated).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!)).map(shown),
+    undated: inBoardOrder(undated).map(shown),
+  };
 }
 
 async function itemsOf(cardId: string): Promise<CardItem[]> {
