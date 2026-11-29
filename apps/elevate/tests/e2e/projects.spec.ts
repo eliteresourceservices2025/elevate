@@ -230,3 +230,143 @@ test("an open settings page follows another owner's rename, and a member can lea
   await expect(other.getByText(renamed)).toHaveCount(0);
   await other.context().close();
 });
+
+test("the calendar shows tasks by due date and changes the date by dragging or by keyboard", async ({ browser }) => {
+  test.setTimeout(600_000);
+  const name = `Calendar ${stamp}`;
+  const second = await createEmployeeAccount("Vera", `Viewer${stamp}`, { roles: ["team_lead", "employee"] });
+  await hrPage.goto("/projects");
+  await (await hydrated(hrPage.getByRole("button", { name: "New board" }))).click();
+  await hrPage.getByLabel("Board name").fill(name);
+  await hrPage.getByRole("button", { name: "Create board" }).click();
+  await hrPage.waitForURL(/\/projects\/[0-9a-f-]{36}$/, slow);
+  const url = hrPage.url();
+
+  await hrPage.goto(`${url}/settings`);
+  const members = hrPage.getByRole("region", { name: "Members" });
+  await (await hydrated(members.getByLabel("Person"))).selectOption({ label: `Vera Viewer${stamp}` });
+  await members.getByLabel("Role", { exact: true }).selectOption("viewer");
+  await members.getByRole("button", { name: "Add member" }).click();
+  await expect(members.getByLabel(`Role of Vera Viewer${stamp}`)).toHaveValue("viewer", slow);
+
+  await hrPage.goto(url);
+  const todo = hrPage.getByRole("region", { name: /^To do/ });
+  const titles = Array.from({ length: 15 }, (_, i) => `Step ${String(i + 1).padStart(2, "0")}`);
+  for (const title of titles) {
+    await (await hydrated(todo.getByLabel("New task in To do"))).fill(title);
+    await todo.getByRole("button", { name: "Add task" }).click();
+    await expect(todo.getByRole("link", { name: title })).toBeVisible(slow);
+  }
+
+  hrPage.setDefaultTimeout(60_000);
+  const tab = hrPage.getByRole("link", { name: "Calendar", exact: true });
+  await expect(tab).toBeVisible(slow);
+  await tab.click();
+  await hrPage.waitForURL(/view=calendar/, slow);
+  await hrPage.goto(`${url}?view=calendar&month=2031-05`);
+  await expect(hrPage.getByRole("heading", { level: 2, name: "May 2031" })).toBeVisible(slow);
+  const sixth = hrPage.getByRole("cell", { name: "Tuesday, May 6, 2031" });
+  const eighth = hrPage.getByRole("cell", { name: "Thursday, May 8, 2031" });
+  const undated = hrPage.getByRole("region", { name: /^No due date/ });
+
+  // Keyboard only: "Change date", type the day, Enter
+  async function changeDate(title: string, day: string) {
+    const button = await hydrated(hrPage.getByRole("button", { name: `Change date of ${title}`, exact: true }));
+    await button.focus();
+    await hrPage.keyboard.press("Enter");
+    const dialog = hrPage.getByRole("dialog", { name: "Change date" });
+    await dialog.getByLabel("Due date").fill(day);
+    await dialog.getByLabel("Due date").press("Enter");
+    await expect(dialog).toHaveCount(0, slow);
+  }
+
+  await changeDate("Step 01", "2031-05-06");
+  await expect(sixth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+
+  const saved = () => expect(hrPage.getByRole("group", { name: "Calendar" })).toHaveAttribute("aria-busy", "false", slow);
+
+  // Drag with the mouse to another day, and it stays after a reload
+  async function drag(title: string, from: typeof sixth, to: typeof sixth) {
+    const link = await hydrated(from.getByRole("link", { name: title }));
+    await saved();
+    const a = (await link.boundingBox())!;
+    const b = (await to.boundingBox())!;
+    await hrPage.mouse.move(a.x + 5, a.y + a.height / 2);
+    await hrPage.mouse.down();
+    await hrPage.mouse.move(b.x + b.width / 2, b.y + b.height - 12, { steps: 12 });
+    await hrPage.mouse.up();
+  }
+  await drag("Step 01", sixth, eighth);
+  await expect(eighth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  await saved();
+  await hrPage.reload();
+  await expect(eighth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+
+  // Dropped on its own day: nothing is sent
+  let writes = 0;
+  const count = (request: { method(): string; postData(): string | null }) => {
+    if (request.method() === "POST" && request.postData()?.includes("dueDate")) writes += 1;
+  };
+  hrPage.on("request", count);
+  await drag("Step 01", eighth, eighth);
+  await hrPage.waitForTimeout(1_000);
+  hrPage.off("request", count);
+  expect(writes).toBe(0);
+
+  // Remove date puts it back under "No due date"
+  await (await hydrated(hrPage.getByRole("button", { name: "Change date of Step 01", exact: true }))).click();
+  await hrPage.getByRole("dialog", { name: "Change date" }).getByRole("button", { name: "Remove date" }).click();
+  await expect(undated.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+
+  // A busy day: 3 show, the rest behind "+12 more", every one reachable by keyboard
+  for (const title of titles) await changeDate(title, "2031-05-06");
+  await expect(hrPage.getByRole("group", { name: "Calendar" })).toHaveAttribute("aria-busy", "false", { timeout: 180_000 });
+  await expect(sixth.getByRole("link")).toHaveCount(3, slow);
+  await sixth.getByRole("button", { name: "+12 more" }).click();
+  await expect(sixth.getByRole("link")).toHaveCount(15);
+  const last = sixth.getByRole("button", { name: "Change date of Step 15", exact: true });
+  await last.focus();
+  await expect(last).toBeFocused();
+  await sixth.getByRole("button", { name: "Show fewer" }).click();
+  await expect(sixth.getByRole("link")).toHaveCount(3);
+
+  // The panel opens over the same month and closes back to it
+  await sixth.getByRole("link", { name: "Step 01" }).click();
+  await hrPage.waitForURL(/view=calendar&month=2031-05&card=/, { timeout: 90_000 });
+  await (await hydrated(hrPage.getByRole("dialog", { name: "Step 01" }).getByRole("button", { name: "Close" }))).click();
+  await hrPage.waitForURL(/view=calendar&month=2031-05$/, slow);
+
+  await (await hydrated(hrPage.getByRole("link", { name: "Next month" }))).click();
+  await hrPage.waitForURL(/month=2031-06/, slow);
+  await expect(hrPage.getByRole("heading", { level: 2, name: "June 2031" })).toBeVisible(slow);
+
+  // A viewer reads it and cannot move anything
+  const viewerPage = await signedIn(browser, second);
+  await viewerPage.goto(`${url}?view=calendar&month=2031-05`);
+  await expect(viewerPage.getByRole("cell", { name: "Tuesday, May 6, 2031" }).getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  await expect(viewerPage.getByRole("button", { name: /^Change date of/ })).toHaveCount(0);
+  await expect(viewerPage.locator("[data-draggable]")).toHaveCount(0);
+
+  // On a phone: a list of days, no grid
+  await viewerPage.setViewportSize({ width: 390, height: 844 });
+  await expect(viewerPage.getByRole("table")).toHaveCount(0);
+  const day = viewerPage.getByRole("region", { name: "Tuesday, May 6, 2031" });
+  await expect(day.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  await viewerPage.context().close();
+
+  // Archived while the calendar is open: the drag is refused and the task goes back
+  await hrPage.goto(`${url}?view=calendar&month=2031-05`);
+  await hydrated(sixth.getByRole("link", { name: "Step 01" }));
+  const other = await hrPage.context().newPage();
+  await other.goto(`${url}/settings`);
+  await (await hydrated(other.getByRole("button", { name: "Archive board" }))).click();
+  await other.getByRole("alertdialog").getByRole("button", { name: "Archive board" }).click();
+  await other.waitForURL(/\/projects$/, slow);
+  await other.close();
+  await drag("Step 01", sixth, eighth);
+  const problem = hrPage.getByRole("dialog", { name: "Something needs attention" }).or(hrPage.getByRole("alertdialog", { name: "Something needs attention" }));
+  await expect(problem.getByText("This board is archived.", { exact: true })).toBeVisible(slow);
+  await problem.getByRole("button", { name: "I understand" }).click();
+  await expect(sixth.getByRole("link", { name: "Step 01" })).toBeVisible(slow);
+  await expect(eighth.getByRole("link", { name: "Step 01" })).toHaveCount(0);
+});
