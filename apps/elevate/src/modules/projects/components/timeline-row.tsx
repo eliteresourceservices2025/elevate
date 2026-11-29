@@ -1,6 +1,7 @@
 "use client";
 
 import { useDraggable } from "@dnd-kit/core";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatDateOnly } from "@/lib/time";
@@ -59,39 +60,52 @@ export type RowProps = {
   rowKey: string;
   drag: Dragging | null;
   busy: boolean;
+  /** Today's place in the shown days, or null when it is not shown. */
+  todayOffset: number | null;
 };
 
 /** One task: its name, and its bar on the shown days. */
-export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates, rowKey, drag, busy }: RowProps) {
+export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates, rowKey, drag, busy, todayOffset }: RowProps) {
   // While it is being dragged the bar shows where it would land, in whole days. Dragged out of sight, it stays where it was.
   const saved = barFor(card, range);
-  const bar = (drag?.cardId === card.id ? barFor(dragged(card, drag.grab, drag.days), range) : null) ?? saved;
+  const preview = drag?.cardId === card.id ? dragged(card, drag.grab, drag.days) : null;
+  const bar = (preview ? barFor(preview, range) : null) ?? saved;
   const movable = Boolean(onChangeDates);
   const grip = (grab: Grab, className: string) => <Grip id={`${rowKey}:${card.id}:${grab}`} cardId={card.id} grab={grab} disabled={busy} className={className} />;
-  const resizable = movable && bar !== null && bar.length * dayWidth >= HANDLES_FROM;
+  // Which ends can be pulled is decided by the saved bar: a handle that vanished while being dragged would lose the drag. A one-day
+  // mark is moved by grabbing it, and only its right end stretches it.
+  const resizable = movable && saved !== null && saved.length * dayWidth >= HANDLES_FROM;
+  const startGrip = resizable && !saved!.cutStart && saved!.length > 1;
+  const endGrip = resizable && !saved!.cutEnd;
+  const percent = (days: number) => `${(days / range.days) * 100}%`;
   const overdue = !card.done && card.dueDate !== null && card.dueDate < today;
   return (
     <tr className="border-t">
       <th scope="row" className="sticky left-0 z-10 w-80 min-w-80 max-w-80 bg-card px-2 py-1 text-left font-normal">
         <span className="flex items-center gap-2">
           <TitleLink card={card} href={href} className="flex-1" />
-          <Status card={card} today={today} />
+          {preview ? <span className="shrink-0 text-xs font-medium">{datesText(preview)}</span> : <Status card={card} today={today} />}
           {onChangeDates ? <ChangeDatesButton card={card} open={onChangeDates} /> : null}
         </span>
       </th>
-      <td className="relative h-9 w-full p-0" style={{ minWidth: range.days * dayWidth }}>
+      {/* A line at the start of every week, and one on today */}
+      <td data-grid className="relative h-9 w-full p-0" style={{ minWidth: range.days * dayWidth, backgroundImage: "linear-gradient(to right, var(--border) 1px, transparent 1px)", backgroundSize: `${percent(7)} 100%` }}>
+        {todayOffset !== null ? <span data-today-line aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-destructive" style={{ left: percent(todayOffset) }} /> : null}
         {bar ? (
           <div
             data-bar
             data-title={card.title}
             data-offset={bar.offset}
             data-length={bar.length}
+            title={`${card.title}, ${datesText(card)}`}
             className={cn("absolute top-2 flex h-5 items-stretch overflow-hidden", card.done ? "bg-muted-foreground" : overdue ? "bg-destructive" : "bg-primary", !bar.cutStart && "rounded-l-md", !bar.cutEnd && "rounded-r-md")}
-            style={{ left: `${(bar.offset / range.days) * 100}%`, width: `${(bar.length / range.days) * 100}%`, minWidth: 8 }}
+            style={{ left: percent(bar.offset), width: percent(bar.length), minWidth: 8 }}
           >
-            {resizable && !saved!.cutStart ? grip("start", "w-2 shrink-0 cursor-ew-resize touch-none bg-white/50") : null}
-            {movable ? grip("move", "flex-1 cursor-grab touch-manipulation active:cursor-grabbing") : null}
-            {resizable && !saved!.cutEnd ? grip("end", "w-2 shrink-0 cursor-ew-resize touch-none bg-white/50") : null}
+            {bar.cutStart ? <ChevronLeft data-continues="before" aria-hidden className="my-auto size-3 shrink-0 text-background" /> : null}
+            {startGrip ? grip("start", "w-2 shrink-0 cursor-ew-resize touch-none bg-background/50") : null}
+            {movable ? grip("move", "flex-1 cursor-grab touch-manipulation active:cursor-grabbing") : <span className="flex-1" />}
+            {endGrip ? grip("end", "w-1.5 shrink-0 cursor-ew-resize touch-none bg-background/50") : null}
+            {bar.cutEnd ? <ChevronRight data-continues="after" aria-hidden className="my-auto size-3 shrink-0 text-background" /> : null}
             <span className="sr-only">
               {card.title}, {datesText(card)}
             </span>

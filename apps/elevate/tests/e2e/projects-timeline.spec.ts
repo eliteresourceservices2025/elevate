@@ -97,6 +97,9 @@ test("the timeline shows bars by date, changes them from the keyboard, and group
   await expect(bar("Plan A")).toHaveAttribute("data-offset", "2", slow);
   await expect(bar("Plan A")).toHaveAttribute("data-length", "3");
   await expect(bar("Plan A")).toContainText("Plan A, May 6, 2031 to May 8, 2031");
+  // Sighted people read the dates off the bar, against lines for the weeks
+  await expect(bar("Plan A")).toHaveAttribute("title", "Plan A, May 6, 2031 to May 8, 2031");
+  await expect(page.locator("[data-grid]").first()).toHaveCSS("background-image", /gradient/);
   await expect(undated().getByRole("link", { name: "Plan A" })).toHaveCount(0);
 
   // A due date before the start moves the start with it
@@ -115,6 +118,12 @@ test("the timeline shows bars by date, changes them from the keyboard, and group
   await expect(timeline().getByRole("rowheader", { name: "Nobody assigned" })).toBeVisible(slow);
   await (await hydrated(page.getByRole("link", { name: "Today" }))).click();
   await expect(page).not.toHaveURL(/from=/, slow);
+
+  // A line marks today through the rows
+  await database((sql) => sql`update ops.cards set due_date = current_date where board_id = ${boardId} and title = 'Plan B'`);
+  await page.reload();
+  await expect(page.locator("[data-today-line]").first()).toBeVisible(slow);
+  await setDates("Plan B", null, null);
 
   // A long group shows 25, then the rest
   await database((sql) => sql`update ops.cards set due_date = '2031-05-07' where board_id = ${boardId} and title like 'Fill %'`);
@@ -179,7 +188,14 @@ test("bars are dragged and resized, and go back when the change is not saved", a
   // All four weeks fit a laptop screen
   expect(await timeline().locator("table").evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
 
-  await drag("Plan B", "move", 2 * DAY);
+  // While dragging, the dates it would get are written beside the title
+  const grip = bar("Plan B").locator('[data-grab="move"]');
+  const at = (await grip.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 2 * DAY, at.y + at.height / 2, { steps: 10 });
+  await expect(timeline().getByText("May 8, 2031 to May 10, 2031", { exact: true })).toBeVisible();
+  await page.mouse.up();
   await becomes("Plan B", "2031-05-08", "2031-05-10");
   await page.reload();
   await expect(bar("Plan B")).toHaveAttribute("data-offset", "4", slow);
@@ -192,6 +208,9 @@ test("bars are dragged and resized, and go back when the change is not saved", a
   await drag("Plan B", "end", -10 * DAY);
   await becomes("Plan B", "2031-05-07", "2031-05-07");
   await expect(bar("Plan B")).toHaveAttribute("data-length", "1");
+  // One day: grabbing it moves it; only its right end stretches it
+  await expect(bar("Plan B").locator('[data-grab="start"]')).toHaveCount(0);
+  await expect(bar("Plan B").locator('[data-grab="end"]')).toHaveCount(1);
 
   // Less than half a day: nothing is sent
   let writes = 0;
@@ -210,8 +229,22 @@ test("bars are dragged and resized, and go back when the change is not saved", a
   await expect(bar("Plan A")).toHaveAttribute("data-offset", "0", slow);
   await hydrated(timeline().getByRole("link", { name: "Plan A" }));
   await expect(bar("Plan A").locator('[data-grab="start"]')).toHaveCount(0);
+  await expect(bar("Plan A").locator('[data-continues="before"]')).toBeVisible();
   await drag("Plan A", "move", 2 * DAY);
   await becomes("Plan A", "2031-04-30", "2031-05-08");
+
+  // In "Months" a bar can be shortened past the width where its ends disappear, in one drag
+  await setDates("Plan B", "2031-05-06", "2031-05-15");
+  await page.goto(`${url}?view=timeline&from=${FROM}&zoom=months`);
+  await expect(bar("Plan B")).toHaveAttribute("data-length", "10", slow);
+  await hydrated(timeline().getByRole("link", { name: "Plan B" }));
+  const monthDay = (await timeline().locator("thead th").nth(1).boundingBox())!.width / 182;
+  await drag("Plan B", "end", -6 * monthDay);
+  await becomes("Plan B", "2031-05-06", "2031-05-09");
+  await setDates("Plan B", "2031-05-07", "2031-05-07");
+  await page.goto(`${url}?view=timeline&from=${FROM}`);
+  await expect(bar("Plan B")).toHaveAttribute("data-length", "1", slow);
+  await hydrated(timeline().getByRole("link", { name: "Plan B" }));
 
   const lost = async (text: string) => {
     const message = page.getByRole("dialog", { name: "Something needs attention" }).or(page.getByRole("alertdialog", { name: "Something needs attention" }));

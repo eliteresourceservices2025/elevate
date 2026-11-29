@@ -43,7 +43,7 @@ function ticks(range: Range, zoom: Zoom): { offset: number; label: string }[] {
 const titleOf = (range: Range, zoom: Zoom) =>
   zoom === "weeks" ? `${format(parseISO(range.first), "MMM d")} to ${format(parseISO(range.last), "MMM d, yyyy")}` : `${format(parseISO(range.first), "MMM yyyy")} to ${format(parseISO(range.last), "MMM yyyy")}`;
 
-function GroupRows({ group, ...row }: { group: Group; range: Range; dayWidth: number; today: string; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void; drag: Dragging | null; busy: boolean }) {
+function GroupRows({ group, ...row }: { group: Group; range: Range; dayWidth: number; today: string; hrefOf: (card: TimelineCard) => string; onChangeDates?: (card: TimelineCard) => void; drag: Dragging | null; busy: boolean; todayOffset: number | null }) {
   const [limit, setLimit] = useState(SHOWN);
   const { hrefOf, ...rest } = row;
   return (
@@ -234,13 +234,13 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
                       {tick.label}
                     </span>
                   ))}
-                  {todayOffset !== null ? <span aria-hidden className="absolute bottom-0 h-1 w-1 rounded-full bg-destructive" style={{ left: percent(todayOffset) }} /> : null}
+                  {todayOffset !== null ? <span aria-hidden className="absolute inset-y-0 w-px bg-destructive" style={{ left: percent(todayOffset) }} /> : null}
                 </th>
               </tr>
             </thead>
             <tbody>
               {groups.map((g) => (
-                <GroupRows key={`${group}:${g.key}`} group={g} range={range} dayWidth={dayWidth} today={view.today} hrefOf={hrefOf} onChangeDates={onChangeDates} drag={drag} busy={pending} />
+                <GroupRows key={`${group}:${g.key}`} group={g} range={range} dayWidth={dayWidth} today={view.today} hrefOf={hrefOf} onChangeDates={onChangeDates} drag={drag} busy={pending} todayOffset={todayOffset} />
               ))}
             </tbody>
           </table>
