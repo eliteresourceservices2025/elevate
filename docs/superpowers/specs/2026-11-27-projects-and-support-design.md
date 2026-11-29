@@ -206,3 +206,9 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - Built as planned. The preview before saving a template is a server action (the form needs it in the browser).
 - Settings > Board templates marks a saved template that cannot be read, so it can be archived.
 - The calendar waits for a change to save before the next drag. On a phone the drag hint is not shown.
+
+## Changes proposed while planning P3 (2026-11-29, waiting for approval)
+
+- Two zooms: "Weeks" shows 4 weeks by day, "Months" shows 26 weeks by week.
+- A start date can never be after the due date: changing one past the other moves the other; sending both the wrong way round is refused. This applies to the calendar and the task panel too.
+- Build steps: `docs/superpowers/plans/2026-11-29-projects-timeline.md`.
