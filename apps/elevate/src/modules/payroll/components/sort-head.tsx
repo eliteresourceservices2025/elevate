@@ -19,7 +19,7 @@ export function SortHead({ header, links, children }: { header: SortHeader; link
   if (!link) return <>{children}</>;
   const Icon = link.state === "up" ? ArrowUp : link.state === "down" ? ArrowDown : ArrowUpDown;
   return (
-    <Link href={link.href} scroll={false} className="group/sort inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+    <Link href={link.href} scroll={false} className="group/sort inline-flex items-center gap-1 rounded-sm pointer-coarse:min-h-11 hover:underline focus-visible:ring-2 focus-visible:ring-ring">
       {children}
       <Icon className={link.state ? "size-3.5 shrink-0 text-foreground" : "size-3.5 shrink-0 text-muted-foreground opacity-60 group-hover/sort:opacity-100"} aria-hidden />
       <span className="sr-only">{link.state === "up" ? ", sorted up. Click to sort the other way" : link.state === "down" ? ", sorted down. Click to sort the other way" : ". Click to sort by this"}</span>

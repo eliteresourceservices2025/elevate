@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createHrAccount, openMenu, signInEnrollingMfa, waitForHydration } from "./helpers";
 import { makePdf } from "../helpers/resume-files";
 
 // Needs the local Supabase with migrations applied and the recruiting-docs bucket (pnpm storage:setup).
@@ -98,8 +98,8 @@ test("HR finds applicants across jobs, reads the keyword match, tags one, and cl
   await hr.getByLabel("Do this").selectOption("close");
   await hr.getByLabel("How it closes").selectOption("not_qualified");
   await hr.getByLabel("Reason (internal only)").fill("E2E bulk close");
-  hr.once("dialog", (d) => d.accept());
   await hr.getByRole("button", { name: /^Apply to 2/ }).click();
+  await acceptConfirm(hr);
   await expect(hr.getByText("2 of 2 done.")).toBeVisible(slow);
   await expect(hr.getByRole("row", { name: new RegExp(strong) }).getByText("Not qualified")).toBeVisible(slow);
   await expect(hr.getByRole("row", { name: new RegExp(weak) }).getByText("Not qualified")).toBeVisible();
@@ -159,8 +159,8 @@ test("HR puts a consenting applicant in the talent pool, then merges two records
   await expect(group.getByText("Possible duplicate: same phone number")).toBeVisible(slow);
   await waitForHydration(hr, "input[type=radio]");
   await group.getByRole("radio").first().check();
-  hr.once("dialog", (d) => d.accept());
-  await group.getByRole("button", { name: /merge the rest/ }).click();
+  await group.getByRole("button", { name: "Merge into selected record" }).click();
+  await acceptConfirm(hr);
   await expect(hr.getByText(/Merged\. 1 application moved\./)).toBeVisible(slow);
   await expect(hr.locator("fieldset", { hasText: person })).toHaveCount(0, slow);
 });
@@ -173,7 +173,7 @@ test("HR rewords an applicant email, then reads the recruiting report for a job"
   await signInEnrollingMfa(hr, await createHrAccount());
 
   // The wording: edit, see the preview, save, go back to the built-in text
-  await hr.getByRole("link", { name: "Recruiting", exact: true }).click();
+  await (await openMenu(hr, "Recruiting")).click();
   await hr.waitForURL("**/recruiting", slow);
   // The secondary actions are in one "More" menu; the retention settings open in a dialog from it
   await hr.getByRole("button", { name: "More" }).click();
@@ -193,8 +193,8 @@ test("HR rewords an applicant email, then reads the recruiting report for a job"
   await hr.reload();
   await expect(hr.locator("section[aria-label='We received your application']").getByText("Your wording")).toBeVisible(slow);
   await waitForHydration(hr, "#tpl-subject-received");
-  hr.once("dialog", (d) => d.accept());
   await hr.locator("section[aria-label='We received your application']").getByRole("button", { name: "Use the built-in wording" }).click();
+  await acceptConfirm(hr);
   await expect(hr.getByText("Back to the built-in wording.")).toBeVisible(slow);
 
   // A job with one applicant, and the report for it

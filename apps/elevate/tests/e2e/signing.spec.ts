@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { expect, test, type Page } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createEmployeeAccount, createHrAccount, menuEntry, openMenu, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied and the signed-docs bucket (pnpm storage:setup).
 // Two signers (one types, one draws), HR sends, the document is sealed, and the signed copy verifies on the public page.
@@ -55,9 +55,9 @@ test("HR sends a document, two people sign it (typed and drawn), it is sealed, a
   // HR sends it
   const hrPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(hrPage, await createHrAccount());
-  await hrPage.getByRole("link", { name: "Signing", exact: true }).click();
+  await (await openMenu(hrPage, "Signing")).click();
   await hrPage.waitForURL("**/signing", slow);
-  await expect(hrPage.getByRole("link", { name: "Signing", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(menuEntry(hrPage, "Signing")).toHaveAttribute("aria-current", "page");
   await hrPage.getByRole("link", { name: "Send a document" }).click();
   await hrPage.waitForURL("**/signing/new", slow);
   await waitForHydration(hrPage, "#env-title");
@@ -79,7 +79,7 @@ test("HR sends a document, two people sign it (typed and drawn), it is sealed, a
   // First signer: must open the document before signing; types a signature
   const siaPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(siaPage, sia);
-  await siaPage.getByRole("link", { name: "Signing", exact: true }).click();
+  await (await openMenu(siaPage, "Signing")).click();
   await siaPage.waitForURL("**/signing", slow);
   await expect(siaPage.getByText("You have 1 document waiting for your signature.")).toBeVisible(slow);
   await siaPage.getByRole("link", { name: title }).click();
@@ -171,7 +171,7 @@ test("signing is for signed-in people; the Verify page is public", async ({ brow
 
   // An employee has the menu item and sees nothing to sign, but no HR tabs or "Send a document"
   await signInEnrollingMfa(page, await createEmployeeAccount("Ula", `Nosign${Date.now()}`));
-  await page.getByRole("link", { name: "Signing", exact: true }).click();
+  await (await openMenu(page, "Signing")).click();
   await page.waitForURL("**/signing", slow);
   await expect(page.getByText("Nothing has been sent to you to sign.")).toBeVisible(slow);
   await expect(page.getByRole("link", { name: "Send a document" })).toHaveCount(0);

@@ -63,16 +63,22 @@ test("payroll: drag the run sheet sideways, mark a run as a test, archive it, re
     const sheet = p.getByRole("region", { name: /Pay run sheet/ });
     await expect(sheet).toBeVisible();
     const scrollLeft = () => sheet.evaluate((el) => el.scrollLeft);
+    await expect(sheet).toHaveAttribute("data-scrollable", ""); // set by the drag handler itself, so it is listening
     expect(await sheet.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // the sheet is wider than the window
     expect(await scrollLeft()).toBe(0);
     const cell = line.getByRole("cell").nth(1); // the Client cell: plain text, not a link or a button
-    const box = (await cell.boundingBox())!;
-    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await p.mouse.down();
-    await p.mouse.move(box.x + box.width / 2 - 150, box.y + box.height / 2, { steps: 8 });
-    await p.mouse.move(box.x + box.width / 2 - 400, box.y + box.height / 2, { steps: 8 });
-    await p.mouse.up();
-    expect(await scrollLeft()).toBeGreaterThan(200); // dragging left moved the sheet to the right
+    // Tried again if the page is still settling: the row can move between measuring it and pressing the mouse.
+    await expect(async () => {
+      await sheet.evaluate((el) => (el.scrollLeft = 0));
+      await cell.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" })); // the mouse can only press what is on the screen
+      const box = (await cell.boundingBox())!;
+      await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width / 2 - 150, box.y + box.height / 2, { steps: 8 });
+      await p.mouse.move(box.x + box.width / 2 - 400, box.y + box.height / 2, { steps: 8 });
+      await p.mouse.up();
+      expect(await scrollLeft()).toBeGreaterThan(200); // dragging left moved the sheet to the right
+    }).toPass({ timeout: 30_000 });
     // A drag that ends over the Actions menu does not open it; a plain click still does.
     await expect(p.getByRole("menuitem")).toHaveCount(0);
     await line.getByRole("button", { name: /^Actions for/ }).click();

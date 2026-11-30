@@ -40,7 +40,7 @@ test("the menu and header stay fixed, and the menu can be narrowed to icons", as
   const stuck = await page.evaluate(() => {
     const shell = document.querySelector("[data-app-shell]") as HTMLElement;
     const column = document.querySelector("header")!.parentElement as HTMLElement;
-    const menu = document.querySelector("#main-nav")!.parentElement as HTMLElement;
+    const menu = document.querySelector("#main-nav")!.closest("[data-slot=scroll-area]")!.parentElement as HTMLElement;
     const field = document.createElement("input");
     field.className = "sr-only";
     field.setAttribute("aria-label", "hidden field far down the page");

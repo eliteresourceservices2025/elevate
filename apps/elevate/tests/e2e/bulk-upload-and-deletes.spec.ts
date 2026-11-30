@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied (0090 adds the Unsorted types) and the buckets created (pnpm storage:setup).
 
@@ -18,7 +18,7 @@ test("HR uploads several files at once, they land as Unsorted, and each is categ
   await page.getByRole("button", { name: "Add person" }).click();
   await page.waitForURL(/\/people\/[0-9a-f-]{36}$/);
   await page.getByRole("navigation", { name: "Profile sections" }).getByRole("link", { name: "Documents" }).click();
-  await waitForHydration(page, "#up-file");
+  await (await hydrated(page.getByRole("group", { name: "Upload documents" }).getByRole("button", { name: "Upload many files" }))).click();
 
   // Files chosen together; one is not allowed and says why without stopping the others
   await page.getByLabel("Choose files to upload").setInputFiles([
@@ -30,6 +30,9 @@ test("HR uploads several files at once, they land as Unsorted, and each is categ
   await page.getByLabel("These files contain no client or patient information.").check();
   await page.getByRole("button", { name: "Upload 2 files" }).click();
   await expect(page.getByText("2 saved.")).toBeVisible(slow);
+  await page.keyboard.press("Escape"); // the upload window stays open for the next batch
+  await acceptConfirm(page, "Discard what you wrote?"); // the refused file is still in its list
+  await expect(page.getByRole("dialog")).toHaveCount(0, slow);
 
   // Both are in the list as Unsorted, with the file name as the starting title
   const row = page.getByRole("row", { name: /nbi scan/ });
@@ -37,14 +40,16 @@ test("HR uploads several files at once, they land as Unsorted, and each is categ
   await expect(page.getByRole("row", { name: /id front/ }).getByText("Unsorted")).toBeVisible();
 
   // Categorize one: a type that needs an expiry date asks for it
-  await row.getByRole("button", { name: "Set type" }).click();
+  await row.getByRole("button", { name: /^More actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Set type" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Document type").selectOption({ label: "NBI clearance" });
   await dialog.getByLabel("Title").fill("NBI clearance 2026");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Enter the expiry date for this type of document.")).toBeVisible(slow);
+  await page.getByRole("button", { name: "I understand" }).click(); // a refused save explains itself in a window
   const future = new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10);
-  await dialog.getByLabel("Expiry date").fill(future);
+  await dialog.locator("[id^='ct-expiry-']").fill(future);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Type saved.")).toBeVisible(slow);
   await expect(page.getByRole("row", { name: /NBI clearance 2026/ }).getByText("NBI clearance").first()).toBeVisible(slow);
@@ -63,8 +68,8 @@ test("HR deletes a job ad that nobody applied to", async ({ page }) => {
   await page.getByRole("button", { name: "Create job (draft)" }).click();
   await page.waitForURL(/\/recruiting\/[0-9a-f-]{36}$/, slow);
 
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Delete job" }).click();
+  await acceptConfirm(page);
   await expect(page.getByText("Job deleted.")).toBeVisible(slow);
   await page.waitForURL("**/recruiting", slow);
   await expect(page.getByText(title)).toHaveCount(0);

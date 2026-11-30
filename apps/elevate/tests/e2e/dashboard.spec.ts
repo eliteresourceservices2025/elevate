@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration, attachClientApproval } from "./helpers";
 
 // Needs the local Supabase with migrations applied. The dashboard adapts to a person's roles; the search follows their access.
 
@@ -64,7 +64,9 @@ test("search finds pages and people with Ctrl+K, and an employee never gets appl
   await emp.getByRole("combobox", { name: "Search" }).fill("a");
   await expect(emp.getByText("Type at least two letters.")).toBeVisible();
   await emp.getByRole("combobox", { name: "Search" }).fill(findable);
-  await expect(emp.getByRole("group", { name: "People" }).getByRole("option").first()).toBeVisible({ timeout: 15_000 });
+  // A contractor has no name search (owner decision 2026-11-24), so the person HR just found is not found here
+  await expect(emp.getByText("Nothing found.")).toBeVisible({ timeout: 15_000 });
+  await expect(emp.getByRole("group", { name: "People" })).toHaveCount(0);
   await expect(emp.getByRole("group", { name: "Applicants" })).toHaveCount(0);
   await expect(emp.getByRole("group", { name: "Equipment" })).toHaveCount(0);
 });
@@ -105,6 +107,7 @@ test("a lead decides a request from the dashboard queue; declining needs a reaso
     await empPage.getByLabel("First day").fill(day);
     await expect(empPage.getByText("This uses 1 day")).toBeVisible();
     await empPage.getByLabel("Note (optional)").fill("Dashboard test");
+    await attachClientApproval(empPage);
     await empPage.getByRole("button", { name: "Send request" }).click();
     await expect(empPage.getByText("Request sent.")).toBeVisible();
   }

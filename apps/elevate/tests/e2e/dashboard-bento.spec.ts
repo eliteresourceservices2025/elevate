@@ -14,6 +14,8 @@ test("a VA sees work and people tiles, and a colleague who hides their birthday 
   // Pia's birthday is today (company zone), in an old year: only the month and day may ever reach the dashboard.
   const sql = postgres(process.env.DATABASE_URL_DIRECT!, { prepare: false, onnotice: () => {} });
   try {
+    // The tile names only a few of today's birthdays, so birthdays left behind by earlier runs of this suite are cleared first.
+    await sql`update core.employees set birth_date = null where work_email like 'e2e.emp.%@example.com' and birth_date is not null`;
     await sql`update core.employees set birth_date = to_char(now() at time zone 'America/Phoenix', '"1995"-MM-DD')::date where id = ${peer.employeeId}`;
   } finally {
     await sql.end();

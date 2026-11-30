@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { attachClientApproval, createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied. An employee asks for a prize day; their lead approves, then HR;
 // the employee sees it approved, on the team calendar, and downloads the calendar file.
@@ -46,6 +46,7 @@ test("an employee asks for a day off, the lead and HR approve it, and it shows o
   await expect(empPage.getByText("This uses 1 day")).toBeVisible();
   await expect(empPage.getByText("You have 2 days available")).toBeVisible();
   await empPage.getByLabel("Note (optional)").fill("Family event");
+  await attachClientApproval(empPage);
   await empPage.getByRole("button", { name: "Send request" }).click();
   await expect(empPage.getByText("Request sent.")).toBeVisible();
   const mine = empPage.getByRole("region", { name: "My requests" });

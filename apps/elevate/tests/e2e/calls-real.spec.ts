@@ -1,11 +1,11 @@
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createEmployeeAccount, hydrated, signInEnrollingMfa } from "./helpers";
 
-// REAL media through Cloudflare (no fake layer). Runs only when the Cloudflare settings are in the environment of BOTH the dev server and
+// REAL media through Cloudflare (no fake layer). Runs only with CALLS_REAL=1, when the Cloudflare settings are in the environment of BOTH the dev server and
 // this test run, and the dev server was started without CALLS_FAKE. Chrome's fake camera and microphone supply the media, so the test
 // proves pictures and sound actually travel through Cloudflare's SFU and arrive, not just that our screens work.
 
-test.skip(!process.env.CLOUDFLARE_REALTIME_APP_ID, "Needs the real Cloudflare settings (see docs/modules/messages.md, Calls).");
+test.skip(process.env.CALLS_REAL !== "1" || !process.env.CLOUDFLARE_REALTIME_APP_ID, "Run with CALLS_REAL=1 and the real Cloudflare settings (see docs/modules/messages.md, Calls).");
 
 /** A trace of what each browser's media connections do (for diagnosing a failure; nothing sensitive: names and states only). */
 async function instrument(context: BrowserContext) {

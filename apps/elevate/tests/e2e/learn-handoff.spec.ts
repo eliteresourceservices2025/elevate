@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createEmployeeAccount, signInEnrollingMfa, waitForHydration, learnIsRunning } from "./helpers";
 
 // The sign-in handoff in a real browser: a person opens HIPAA training from ELEVATE and lands on ELEVATE Learn signed in as
 // themselves; the link works only through the form post (the token is never in an address); signing out of Learn goes back to
@@ -7,6 +7,10 @@ import { createEmployeeAccount, signInEnrollingMfa, waitForHydration } from "./h
 // Needs ELEVATE (E2E_BASE_URL) and ELEVATE Learn (LEARN_URL, default http://localhost:3200) both running against the same database.
 
 const LEARN = process.env.LEARN_URL ?? "http://localhost:3200";
+
+test.beforeEach(async () => {
+  test.skip(!(await learnIsRunning(LEARN)), "Needs ELEVATE Learn running at LEARN_URL (pnpm --filter learn dev).");
+});
 
 test("a person opens HIPAA training from ELEVATE and lands signed in on Learn", async ({ page }) => {
   test.setTimeout(180_000);

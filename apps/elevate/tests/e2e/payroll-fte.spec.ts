@@ -55,7 +55,9 @@ test("FTE on the rates and the run", async ({ browser }) => {
       // Paying per FTE suggests the alias "Internal team" and shows the Alias box in the main form; going back to monthly takes it back.
       await expect(page.locator("#add-alias")).toHaveValue("Internal team");
       await page.locator("#add-basis").selectOption("monthly");
-      await expect(page.locator("#add-alias")).toHaveCount(0);
+      // With a monthly rate the alias is optional and folded away under More options, empty again
+      await expect(page.locator("#add-alias")).toBeHidden();
+      await expect(page.locator("#add-alias")).toHaveValue("");
       await page.locator("#add-basis").selectOption("per_fte");
       await expect(page.locator("#add-alias")).toHaveValue("Internal team");
       await page.locator("#add-per-fte").fill("1,500.00");

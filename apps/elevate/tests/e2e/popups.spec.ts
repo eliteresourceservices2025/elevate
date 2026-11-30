@@ -9,7 +9,7 @@ async function postAndQueue(page: Page, title: string, requireAck: boolean) {
   await page.goto("/announcements/new");
   await waitForHydration(page, "#an-title");
   await page.getByLabel("Title").fill(title);
-  await page.getByLabel("Message").fill("Please read this before you start.");
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("Please read this before you start.");
   if (requireAck) await page.getByLabel("Require acknowledgment").check();
   await page.getByRole("button", { name: "Post announcement" }).click();
   await page.waitForURL(/\/announcements\/[0-9a-f-]{36}$/);

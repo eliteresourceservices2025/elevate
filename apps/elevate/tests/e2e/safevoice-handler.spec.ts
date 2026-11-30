@@ -3,10 +3,26 @@ import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { createEmployeeAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
 
-// Needs the local Supabase, migrations applied, SAFEVOICE_HANDLER_DATABASE_URL in .env.local, and the Safe Voice app on :3100.
+// Needs the local Supabase, migrations applied, SAFEVOICE_HANDLER_DATABASE_URL in .env.local, and the Safe Voice app running.
+// Safe Voice's own dev port (3100) is the port this suite's test server uses, so run it elsewhere and set SAFE_VOICE_URL, for example:
+// pnpm --filter safe-voice exec next dev -p 3101, then SAFE_VOICE_URL=http://localhost:3101. Without it the test is skipped.
 // A designated handler reads a test report sent through the real reporter app, replies, and the reporter sees the reply.
 
 const SAFE_VOICE = process.env.SAFE_VOICE_URL ?? "http://localhost:3100";
+
+/** True only when the anonymous app itself answers there (not ELEVATE, which also listens on :3100 during this suite). */
+async function safeVoiceIsRunning() {
+  try {
+    const response = await fetch(SAFE_VOICE, { signal: AbortSignal.timeout(30_000) });
+    return response.ok && (await response.text()).includes("What is this about?");
+  } catch {
+    return false;
+  }
+}
+
+test.beforeEach(async () => {
+  test.skip(!(await safeVoiceIsRunning()), "Needs the Safe Voice app at SAFE_VOICE_URL.");
+});
 
 test("a designated handler reads and answers a report sent through the anonymous app", async ({ browser }) => {
   test.setTimeout(240_000);

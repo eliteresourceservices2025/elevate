@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied. HR records a certificate, the person sees it, and the menu follows the roles.
 
@@ -33,8 +33,8 @@ test("HR adds a certificate, the person sees it, and a plain employee cannot man
   await expect(empPage.getByRole("heading", { name: "Load from TalentHR" })).toHaveCount(0);
 
   // Remove it again so the shared local database stays tidy
-  hrPage.once("dialog", (d) => void d.accept());
   await row.getByRole("button", { name: /Remove/ }).click();
+  await acceptConfirm(hrPage);
   await expect(hrPage.getByText("Certificate removed.")).toBeVisible();
   await expect(hrPage.getByRole("row").filter({ hasText: name })).toHaveCount(0);
 });

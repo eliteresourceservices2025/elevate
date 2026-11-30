@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // HR deletes an announcement nobody acknowledged (the button is gone once someone has), and archives a published policy.
 
@@ -16,7 +16,7 @@ test("HR deletes an unacknowledged announcement and archives a published policy"
   await hr.goto("/announcements/new");
   await waitForHydration(hr, "#an-title");
   await hr.getByLabel("Title").fill(title);
-  await hr.getByLabel("Message").fill("Oops.");
+  await hr.getByRole("textbox", { name: "Message", exact: true }).fill("Oops.");
   await hr.getByLabel("Require acknowledgment").check();
   await hr.getByRole("button", { name: "Post announcement" }).click();
   await hr.waitForURL(/\/announcements\/[0-9a-f-]{36}$/);
@@ -38,13 +38,14 @@ test("HR deletes an unacknowledged announcement and archives a published policy"
   await hr.goto("/announcements/new");
   await waitForHydration(hr, "#an-title");
   await hr.getByLabel("Title").fill(second);
-  await hr.getByLabel("Message").fill("Oops again.");
+  await hr.getByRole("textbox", { name: "Message", exact: true }).fill("Oops again.");
   await hr.getByRole("button", { name: "Post announcement" }).click();
   await hr.waitForURL(/\/announcements\/[0-9a-f-]{36}$/);
-  hr.once("dialog", (d) => void d.accept());
   await (await hydrated(hr.getByRole("button", { name: "Delete", exact: true }))).click();
+  await acceptConfirm(hr);
+  // The result window closes itself after a few seconds, so look for it before waiting for the list
+  await expect(hr.getByText("Announcement deleted.")).toBeVisible(slow);
   await hr.waitForURL(/\/announcements$/, slow);
-  await expect(hr.getByText("Announcement deleted.")).toBeVisible();
   await expect(hr.getByRole("link", { name: new RegExp(second) })).toHaveCount(0);
 
   // A published policy can be archived
@@ -55,11 +56,11 @@ test("HR deletes an unacknowledged announcement and archives a published policy"
   await hr.getByLabel("Text", { exact: true }).fill("Old rules.");
   await hr.getByRole("button", { name: "Create draft" }).click();
   await hr.waitForURL(/\/announcements\/policies\/[0-9a-f-]{36}$/);
-  hr.once("dialog", (d) => void d.accept());
   await (await hydrated(hr.getByRole("button", { name: "Publish version 1" }))).click();
+  await acceptConfirm(hr);
   await expect(hr.getByRole("button", { name: "Archive policy" })).toBeVisible(slow);
-  hr.once("dialog", (d) => void d.accept());
   await (await hydrated(hr.getByRole("button", { name: "Archive policy" }))).click();
+  await acceptConfirm(hr);
   await hr.waitForURL(/tab=policies/, slow);
   await expect(hr.getByText("Policy archived.")).toBeVisible();
   await expect(hr.getByRole("link", { name: new RegExp(policy) })).toHaveCount(0);

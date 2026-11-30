@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createHrAccount, signInEnrollingMfa, waitForHydration, hydrated } from "./helpers";
 
 // Needs the local Supabase (`supabase start`) with migrations applied (`pnpm db:migrate`).
 // Creates a throwaway HR account and one fake person; both stay in the local database.
@@ -50,12 +50,19 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await page.getByRole("button", { name: "Manage" }).click();
   await page.getByRole("menuitem", { name: "Clients" }).click();
   await page.waitForURL("**/people/clients", slow);
-  await waitForHydration(page, "#nc-name");
+  // Adding a client opens in its own window, from the header button
+  const addDialog = page.getByRole("dialog", { name: "Add a client" });
+  const openAddClient = async () => {
+    await (await hydrated(page.getByRole("button", { name: "Add client" }))).click();
+    await expect(addDialog).toBeVisible(slow);
+  };
+  await waitForHydration(page, 'input[aria-label="Search clients"]');
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect.poll(() => page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme)).toBe("dark");
-  await page.getByRole("combobox", { name: "Holidays" }).selectOption("PH");
   await page.getByRole("button", { name: "Light", exact: true }).click();
   await expect.poll(() => page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme)).toBe("light");
+  await openAddClient();
+  await page.getByRole("combobox", { name: "Holidays" }).selectOption("PH");
   await page.getByRole("combobox", { name: "Holidays" }).selectOption("US");
   await page.getByLabel("Client name").fill(`E2E Client ${stamp}`);
   await page.getByRole("button", { name: "Time zone" }).click();
@@ -63,8 +70,11 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await page.getByRole("combobox", { name: "Search time zones" }).fill("Europe/London");
   await page.getByRole("option", { name: "Europe/London" }).click();
   await expect(page.getByRole("button", { name: "Time zone" })).toContainText("Europe/London");
-  await page.getByRole("button", { name: /Add client/ }).click();
+  await addDialog.getByRole("button", { name: "Add client" }).click();
+  await expect(addDialog).toHaveCount(0, slow);
+  // A client is one folded row; opening it shows the details with the full time zone
   const clientRow = page.getByRole("listitem").filter({ hasText: `E2E Client ${stamp}` });
+  await clientRow.getByRole("button", { name: new RegExp(`E2E Client ${stamp}`) }).click();
   await expect(clientRow).toContainText("Europe/London", slow);
   await clientRow.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("button", { name: "Time zone" }).last().click();
@@ -73,8 +83,10 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await page.getByRole("combobox", { name: "Search time zones" }).press("Enter");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(clientRow).toContainText("Asia/Tokyo", slow);
-  await page.getByLabel("Client name").fill(`E2E Other Client ${stamp}`);
-  await page.getByRole("button", { name: /Add client/ }).click();
+  await openAddClient();
+  await addDialog.getByLabel("Client name").fill(`E2E Other Client ${stamp}`);
+  await addDialog.getByRole("button", { name: "Add client" }).click();
+  await expect(addDialog).toHaveCount(0, slow);
   await expect(page.getByRole("listitem").filter({ hasText: `E2E Other Client ${stamp}` })).toBeVisible(slow);
 
   // A person, then assign the new client from their profile (which also links back to Clients)
@@ -86,7 +98,7 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await page.waitForURL(/\/people\/[0-9a-f-]{36}$/, slow);
   await page.getByRole("link", { name: "Client assignments" }).click();
   await expect(page.getByRole("link", { name: "Add a client" })).toBeVisible(slow);
-  await page.getByLabel("Client", { exact: true }).selectOption({ label: `E2E Client ${stamp}` });
+  await page.getByRole("combobox", { name: "Client", exact: true }).selectOption({ label: `E2E Client ${stamp}` });
   await page.getByRole("button", { name: "Assign", exact: true }).click();
   await expect(page.getByText(`E2E Client ${stamp}`).first()).toBeVisible(slow);
   const assignmentRow = page.getByRole("row").filter({ hasText: `E2E Client ${stamp}` });
@@ -102,8 +114,8 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await editor.getByRole("combobox", { name: "Assigned client" }).selectOption({ label: `E2E Other Client ${stamp}` });
   await editor.getByLabel("Start date").fill("2026-09-01");
   await editor.getByLabel("End date (optional)").fill("2026-10-01");
-  page.once("dialog", async (dialog) => { expect(dialog.message()).toContain("Earlier exports, approvals"); await dialog.accept(); });
   await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await acceptConfirm(page, "Earlier exports, approvals");
   await expect(page.getByRole("row", { name: /E2E Other Client.*Sep.*Oct.*20\.5/ })).toBeVisible(slow);
   await page.reload();
   await page.getByRole("link", { name: "Client assignments" }).click();
@@ -111,8 +123,8 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await endedRow.getByRole("button", { name: "Edit assignment" }).click();
   const endedEditor = page.getByRole("dialog", { name: "Edit assignment" });
   await endedEditor.getByLabel("End date (optional)").fill("2026-10-02");
-  page.once("dialog", (dialog) => dialog.accept());
   await endedEditor.getByRole("button", { name: "Save", exact: true }).click();
+  await acceptConfirm(page);
   await expect(page.getByRole("row", { name: /E2E Other Client.*Oct 2.*20\.5/ })).toBeVisible(slow);
   await page.reload();
   await page.getByRole("link", { name: "Client assignments" }).click();
@@ -123,5 +135,8 @@ test("HR finds where to add a client, adds one, and assigns it to a person", asy
   await expect(page.locator("body").evaluate((body) => body.scrollWidth <= window.innerWidth)).resolves.toBe(true);
   await page.getByRole("dialog", { name: "Edit assignment" }).getByRole("link", { name: "rename a client for everyone" }).click();
   await page.waitForURL("**/people/clients", slow);
-  await expect(page.getByRole("listitem").filter({ hasText: `E2E Client ${stamp}` }).getByRole("button", { name: "Edit" })).toBeVisible(slow);
+  // The client is a folded row on this page; opening it offers Edit
+  const renameRow = page.getByRole("listitem").filter({ hasText: `E2E Client ${stamp}` });
+  await (await hydrated(renameRow.getByRole("button", { name: new RegExp(`E2E Client ${stamp}`) }))).click();
+  await expect(renameRow.getByRole("button", { name: "Edit" })).toBeVisible(slow);
 });

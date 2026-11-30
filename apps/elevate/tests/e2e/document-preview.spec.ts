@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createHrAccount, signInEnrollingMfa, waitForHydration, hydrated } from "./helpers";
 import { makeDocxFromBodyXml } from "../helpers/resume-files";
 
 // Needs the local Supabase with migrations applied and the buckets created (pnpm storage:setup). Uses the REAL storage service.
@@ -24,6 +24,8 @@ test("HR reads a Word document on a person's Documents tab and a Word resume on 
   await page.getByRole("button", { name: "Add person" }).click();
   await page.waitForURL(/\/people\/[0-9a-f-]{36}$/);
   await page.getByRole("navigation", { name: "Profile sections" }).getByRole("link", { name: "Documents" }).click();
+  // The upload form lives in a window opened from the Documents tab
+  await (await hydrated(page.getByRole("group", { name: "Upload documents" }).getByRole("button", { name: "Upload a document" }))).click();
   await waitForHydration(page, "#up-file");
   await page.getByLabel("Document type").selectOption({ label: "Contract" });
   await page.getByLabel("Title").fill("Service agreement");
@@ -31,6 +33,8 @@ test("HR reads a Word document on a person's Documents tab and a Word resume on 
   await page.getByLabel("This file contains no client or patient information.").check();
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.getByText("Document saved.")).toBeVisible(slow);
+  // The result window closes itself after a few seconds; wait until nothing covers the list
+  await expect(page.getByRole("dialog")).toHaveCount(0, slow);
 
   const row = page.getByRole("row", { name: /Service agreement/ });
   await row.getByRole("button", { name: "View Service agreement" }).click();

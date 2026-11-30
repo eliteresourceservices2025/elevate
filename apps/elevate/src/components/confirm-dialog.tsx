@@ -81,8 +81,10 @@ export function useConfirm(): Ask {
 
 /** Splits a plain question ("Archive this template? Offers already sent are not affected.") into a title and the rest. */
 export function splitQuestion(message: string): { title: string; description: string } {
-  const m = /^(.+?[?!.])(?:s+([sS]*))?$/.exec(message.trim());
-  return m ? { title: m[1], description: m[2] ?? "" } : { title: message.trim(), description: "" };
+  const text = message.trim();
+  // A quoted name is taken whole, and the period of an initial or a short form ("Juan D. Cruz", "Acme Inc.") does not end the sentence.
+  const m = /^((?:"[^"]*"|[^"])+?(?:[?!]|(?<!\b(?:[A-Z]|Jr|Sr|Dr|Mr|Mrs|Ms|St|Inc|Ltd|Co))\.))(?:\s+([\s\S]*))?$/.exec(text);
+  return m ? { title: m[1], description: m[2] ?? "" } : { title: text, description: "" };
 }
 
 /**

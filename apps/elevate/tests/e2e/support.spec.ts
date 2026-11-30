@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration, hydrated } from "./helpers";
 
 // Contact support: from the account menu, with the page the person was on offered; HR sees it in the inbox and marks it handled.
 
@@ -33,6 +33,8 @@ test("a person asks for help from the account menu and HR handles it", async ({ 
   await hrPage.goto("/support");
   const item = hrPage.getByRole("listitem").filter({ hasText: `Clock problem ${stamp}` });
   await expect(item).toBeVisible(slow);
-  await item.getByRole("button", { name: "Mark as handled" }).click();
+  // The inbox is a list; picking a request opens it beside the list, where its buttons are
+  await (await hydrated(item.getByRole("button"))).click();
+  await hrPage.getByRole("button", { name: "Mark as handled" }).click();
   await expect(hrPage.getByText("Marked as handled.")).toBeVisible(slow);
 });

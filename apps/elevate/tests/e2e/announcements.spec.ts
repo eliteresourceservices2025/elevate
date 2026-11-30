@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, hydrated, waitForHydration } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied. HR posts an announcement and publishes a policy;
 // an employee sees the banner, acknowledges both, and HR sees who acknowledged.
@@ -19,7 +19,7 @@ test("HR posts, an employee acknowledges, and HR sees the status", async ({ brow
   await hrPage.goto("/announcements/new");
   await waitForHydration(hrPage, "#an-title");
   await hrPage.getByLabel("Title").fill(title);
-  await hrPage.getByLabel("Message").fill("We are closed on **Friday**.\n\n<script>alert('x')</script>\n\n[Bad link](javascript:alert(1))");
+  await hrPage.getByRole("textbox", { name: "Message", exact: true }).fill("We are closed on **Friday**.\n\n<script>alert('x')</script>\n\n[Bad link](javascript:alert(1))");
   // The preview shows it as readers will see it (same renderer: markup stays text, bad links are not links), and Write brings the text back.
   await hrPage.getByRole("button", { name: "Preview" }).click();
   const previewBox = hrPage.getByRole("article", { name: "Preview of message" });
@@ -28,7 +28,7 @@ test("HR posts, an employee acknowledges, and HR sees the status", async ({ brow
   await expect(previewBox.locator("a[href^='javascript']")).toHaveCount(0);
   await expect(hrPage.getByText("This is how it will look when published.")).toBeVisible();
   await hrPage.getByRole("button", { name: "Write" }).click();
-  await expect(hrPage.getByLabel("Message")).toHaveValue(/We are closed on/);
+  await expect(hrPage.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(/We are closed on/);
   await hrPage.getByLabel("Require acknowledgment").check();
   await hrPage.getByRole("button", { name: "Post announcement" }).click();
   await hrPage.waitForURL(/\/announcements\/[0-9a-f-]{36}$/);
@@ -76,8 +76,8 @@ test("HR posts, an employee acknowledges, and HR sees the status", async ({ brow
   await hrPage.getByRole("button", { name: "Create draft" }).click();
   await hrPage.waitForURL(/\/announcements\/policies\/[0-9a-f-]{36}$/);
   const policyUrl = hrPage.url();
-  hrPage.once("dialog", (d) => void d.accept());
   await (await hydrated(hrPage.getByRole("button", { name: "Publish version 1" }))).click();
+  await acceptConfirm(hrPage);
   await expect(hrPage.getByText("Version 1 published.")).toBeVisible();
 
   await empPage.goto(policyUrl);
@@ -133,14 +133,14 @@ test("HR adds a picture and a PDF to an announcement and an employee sees them",
   await waitForHydration(hrPage, "#an-title");
   const title = `Team photo day ${stamp}`;
   await hrPage.getByLabel("Title").fill(title);
-  await hrPage.getByLabel("Message").fill("Here is the schedule for the photo day.");
+  await hrPage.getByRole("textbox", { name: "Message", exact: true }).fill("Here is the schedule for the photo day.");
 
   // A picture: add, describe, insert into the text
   await hrPage.getByLabel("Choose a picture").setInputFiles({ name: "team.png", mimeType: "image/png", buffer: png });
   await expect(hrPage.getByText("team.jpg", { exact: true })).toBeVisible(slow);
   await hrPage.getByLabel("Describe team.jpg").fill("The whole team outside the office");
   await hrPage.getByRole("button", { name: "Insert in text" }).click();
-  await expect(hrPage.getByLabel("Message")).toHaveValue(/!\[The whole team outside the office\]\(file:[0-9a-f-]{36}\)/);
+  await expect(hrPage.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(/!\[The whole team outside the office\]\(file:[0-9a-f-]{36}\)/);
 
   // A PDF to download
   await hrPage.getByLabel("Choose a PDF or Word file").setInputFiles({ name: "Schedule.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% e2e schedule\n1 0 obj\n<<>>\nendobj\n") });

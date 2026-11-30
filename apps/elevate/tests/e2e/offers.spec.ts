@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied and the signed-docs and recruiting-docs buckets (pnpm storage:setup).
 // There is no email service locally, so the applicant's link and session are put in place directly in the database; the emailed-code
@@ -9,7 +9,7 @@ import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydr
 
 const PDF = Buffer.from("%PDF-1.4\n% e2e resume\n1 0 obj\n<<>>\nendobj\n");
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
-const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3100";
 
 test("HR makes a template and an offer, the applicant signs it without an account, and HR hires them", async ({ browser }) => {
   test.setTimeout(300_000);
@@ -42,7 +42,7 @@ test("HR makes a template and an offer, the applicant signs it without an accoun
   await anon.goto(boardUrl.replace(/.*\/recruiting\//, "/careers/"));
   await waitForHydration(anon, "#ap-name");
   await anon.getByLabel("Full name").fill(applicantName);
-  await anon.getByLabel("Email", { exact: true }).fill(`ola.${stamp}@example.com`);
+  await anon.locator("#ap-email").fill(`ola.${stamp}@example.com`);
   await anon.locator("#ap-resume").setInputFiles({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
   await anon.getByLabel(/I have read the privacy notice/).check();
   await anon.getByRole("button", { name: "Send application" }).click();
@@ -59,8 +59,8 @@ test("HR makes a template and an offer, the applicant signs it without an accoun
   // Make the offer
   await hrPage.getByText("Make an offer").click();
   await waitForHydration(hrPage, "#of-role");
-  await hrPage.getByLabel("Role", { exact: true }).fill("Virtual Assistant");
-  await hrPage.getByLabel("Start date").first().fill("2027-01-04");
+  await hrPage.locator("#of-role").fill("Virtual Assistant");
+  await hrPage.locator("#of-start").fill("2027-01-04");
   await hrPage.getByLabel(/^Pay note/).fill("Hourly rate agreed per client.");
   await hrPage.getByRole("button", { name: "Preview the letter" }).click();
   await expect(hrPage.getByText(`Dear ${applicantName},`)).toBeVisible(slow);
@@ -89,7 +89,10 @@ test("HR makes a template and an offer, the applicant signs it without an accoun
   await expect(applicant.getByRole("heading", { name: "Offer: Virtual Assistant" })).toBeVisible(slow);
   await waitForHydration(applicant, "#ext-consent");
   await expect(applicant.getByRole("button", { name: "Sign document" })).toBeDisabled();
+  // The server records the view when it hands out the file. The page enables Sign on a timer that can come first, so wait for the file itself.
+  const served = applicant.waitForResponse((r) => r.url().includes(`/api/sign/${token}/document`) && r.ok(), slow);
   await applicant.getByRole("button", { name: "Read the document" }).click();
+  await served;
   await expect(applicant.locator("iframe[title='The document to sign']")).toBeVisible();
   await expect(applicant.getByText("You opened it. You can sign now.")).toBeVisible(slow);
   await applicant.getByLabel(/I agree to sign this document electronically/).check();
@@ -106,9 +109,9 @@ test("HR makes a template and an offer, the applicant signs it without an accoun
   await expect(hrPage.getByText("Signed", { exact: true }).first()).toBeVisible(slow);
   await hrPage.locator("summary", { hasText: /^Hire$/ }).click();
   await waitForHydration(hrPage, "#hr-first");
-  await hrPage.getByLabel("Start date").last().fill("2027-01-04");
-  hrPage.on("dialog", (d) => void d.accept());
+  await hrPage.locator("#hr-start").fill("2027-01-04");
   await hrPage.getByRole("button", { name: "Hire", exact: true }).click();
+  await acceptConfirm(hrPage);
   await hrPage.waitForURL(/\/people\/[0-9a-f-]{36}$/, slow);
   await expect(hrPage.getByRole("heading", { name: /Ola/ })).toBeVisible(slow);
 });

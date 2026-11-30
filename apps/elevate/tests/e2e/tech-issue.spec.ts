@@ -14,11 +14,11 @@ test("a contractor reports a technical issue with a screenshot and HR handles it
   const page = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(page, worker);
 
-  // On the Attendance page, next to the time correction
+  // On the Attendance page, next to the time correction button
   await page.goto("/attendance");
   const section = page.getByRole("region", { name: "My technical issue reports" });
   await expect(section).toBeVisible(slow);
-  await (await hydrated(section.getByRole("button", { name: "Report a technical issue" }))).click();
+  await (await hydrated(page.getByRole("button", { name: "Report a technical issue" }))).click(); // the button is in the page header
   await page.getByLabel("What went wrong?").selectOption("jibble");
   await page.getByLabel("What happened?").fill(`Jibble kept running after I clocked out ${stamp}`);
   // No screenshot, no report
@@ -27,10 +27,11 @@ test("a contractor reports a technical issue with a screenshot and HR handles it
   await page.getByRole("button", { name: "Send report" }).click();
   await expect(page.getByText("Report sent to your lead and HR.")).toBeVisible(slow);
   await expect(section.getByText(`Jibble kept running after I clocked out ${stamp}`)).toBeVisible(slow);
-  // The reports are a list with the chosen one open beside it: open it to see its screenshots
-  await section.getByText(`Jibble kept running after I clocked out ${stamp}`).first().click();
-  await expect(section.getByRole("button", { name: "View screenshot 1" })).toBeVisible();
-  await expect(section.getByText("Waiting").first()).toBeVisible();
+  // The Attendance page shows a short summary; the issues tab lists the reports, with the chosen one (and its screenshots) open beside it
+  await page.goto("/attendance?tab=issues");
+  await (await hydrated(section.getByRole("listitem").filter({ hasText: `Jibble kept running after I clocked out ${stamp}` }).getByRole("button").first())).click();
+  await expect(page.getByRole("button", { name: "View screenshot 1" })).toBeVisible(slow);
+  await expect(page.getByText("Waiting", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
   // HR sees it with the screenshot and marks it handled
   const hr = await (await browser.newContext()).newPage();
@@ -48,5 +49,6 @@ test("a contractor reports a technical issue with a screenshot and HR handles it
   await page.goto("/attendance?tab=issues");
   const mine = page.getByRole("listitem").filter({ hasText: `Jibble kept running after I clocked out ${stamp}` });
   await expect(mine.getByText("Handled")).toBeVisible(slow);
-  await expect(mine.getByText("Thanks, we are checking the Jibble link.")).toBeVisible();
+  await (await hydrated(mine.getByRole("button").first())).click(); // the note is in the opened report
+  await expect(page.getByText("Thanks, we are checking the Jibble link.").filter({ visible: true }).first()).toBeVisible(slow);
 });
