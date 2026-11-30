@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa } from "./helpers";
 
 // HR ticks several people and starts onboarding, then offboarding, for all of them in one go.
 
@@ -25,7 +25,7 @@ test("HR starts onboarding and offboarding for several people at once", async ({
   await (await hydrated(hr.getByRole("button", { name: "Start an offboarding" }))).click();
   await hr.getByLabel("Search people").fill(`Bulk${stamp}`);
   await hr.getByRole("button", { name: "Select all shown" }).click();
-  hr.once("dialog", (d) => d.accept());
   await hr.getByRole("button", { name: "Start offboarding for 2 people" }).click();
+  await acceptConfirm(hr);
   await expect(hr.getByText("2 of 2 started.")).toBeVisible(slow);
 });

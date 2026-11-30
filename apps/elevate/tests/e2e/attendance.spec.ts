@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createEmployeeAccount, createHrAccount, hydrated, menuEntry, openMenu, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied.
 
@@ -23,7 +23,7 @@ test("an employee clocks in, takes a break and clocks out from the header", asyn
 
   // A break has a length to choose from, and counts down
   await page.getByRole("button", { name: "Break" }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["15 minutes", "30 minutes", "1 hour", "No time limit"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["15 minutes", "30 minutes", "1 hour"]);
   await page.getByRole("menuitem", { name: "15 minutes" }).click();
   await expect(page.getByText("Break left", { exact: true })).toBeVisible(slow);
   await expect(page.getByText(/^0:1[45]:\d{2}$/)).toBeVisible(slow); // about 15 minutes left
@@ -91,9 +91,10 @@ test("an employee asks to fix a forgotten clock-out and their lead approves it",
 
   // His lead sees it and approves
   await leadPage.goto("/attendance?tab=corrections");
-  const card = leadPage.getByRole("listitem").filter({ hasText: `Forgot${stamp}` });
-  await expect(card).toContainText("Closed my laptop and forgot");
-  await (await hydrated(card.getByRole("button", { name: "Approve" }))).click();
+  // The requests are a list with the chosen one open beside it
+  await (await hydrated(leadPage.getByRole("button").filter({ hasText: `Forgot${stamp}` }))).click();
+  await expect(leadPage.getByText("Closed my laptop and forgot")).toBeVisible();
+  await (await hydrated(leadPage.getByRole("button", { name: "Approve" }))).click();
   await expect(leadPage.getByText("Correction approved.")).toBeVisible();
 
   // Wes is no longer clocked in
@@ -235,6 +236,7 @@ test("welcome back after a long gap: the person can ask their lead to clock them
   const leadPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(leadPage, lead);
   await leadPage.goto("/attendance?tab=corrections");
+  await (await hydrated(leadPage.getByRole("button").filter({ hasText: "Waiting" }).first())).click(); // open it from the list
   await expect(leadPage.getByText("My device restarted or failed.", { exact: true })).toBeVisible(slow);
 
   // Changing their mind: cancel the request and keep working
@@ -289,15 +291,15 @@ test("HR sees the Jibble tab and the per-team switch, and nobody else gets the t
   await signInEnrollingMfa(hrPage, hr);
   await hrPage.goto("/jibble");
   await expect(hrPage.getByRole("heading", { name: "Jibble", exact: true })).toBeVisible(slow);
-  await expect(hrPage.getByText("ELEVATE is the time clock and the only source of hours.")).toBeVisible();
+  await expect(hrPage.getByText("ELEVATE is the time clock and the only source of hours.").first()).toBeVisible();
   await expect(hrPage.getByRole("button", { name: "Test connection" })).toBeVisible();
-  await expect(hrPage.getByRole("heading", { name: /^People/ })).toBeVisible();
+  await expect(hrPage.getByRole("tab", { name: /^People matching/ })).toBeVisible();
 
   const employee = await createEmployeeAccount("Jo", `NoJibble${Date.now()}`);
   const page = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(page, employee);
   await page.goto("/jibble");
-  await expect(page.getByRole("link", { name: "Jibble" })).toHaveCount(0);
+  await expect(menuEntry(page, "Jibble")).toHaveCount(0);
   await expect(page.getByText("Test connection")).toHaveCount(0);
 });
 
@@ -522,19 +524,16 @@ test("the Schedules menu item opens its own page and stays highlighted; the empl
   const slow = { timeout: 30_000 };
   const hrPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(hrPage, await createHrAccount());
-  // The menu is grouped: open the group that holds Schedules first.
-  await hrPage.getByRole("navigation", { name: "Main" }).getByText("Time and attendance").click();
-  await hrPage.getByRole("link", { name: "Schedules", exact: true }).click();
+  await (await openMenu(hrPage, "Schedules")).click();
   await hrPage.waitForURL("**/schedules", slow);
   await expect(hrPage.getByRole("heading", { name: "Schedule workspace" })).toBeVisible(slow);
-  await expect(hrPage.getByRole("link", { name: "Schedules", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(hrPage.getByRole("link", { name: /^Attendance/ })).not.toHaveAttribute("aria-current", "page"); // its name can carry a count
+  await expect(menuEntry(hrPage, "Schedules")).toHaveAttribute("aria-current", "page");
+  await expect(menuEntry(hrPage, "Attendance")).not.toHaveAttribute("aria-current", "page"); // its name can carry a count
 
   const worker = await createEmployeeAccount("Sia", `Sched${Date.now()}`);
   const page = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(page, worker);
-  await page.getByRole("navigation", { name: "Main" }).getByText("Time and attendance").click();
-  await page.getByRole("link", { name: "Schedules", exact: true }).click();
+  await (await openMenu(page, "Schedules")).click();
   await page.waitForURL("**/schedules", slow);
   await expect(page.getByRole("region", { name: "My schedule" })).toContainText("no schedule yet", slow);
   await expect(page.getByRole("button", { name: /Set a schedule/ })).toHaveCount(0); // only HR sets them
@@ -546,18 +545,17 @@ test("My profile stays My profile: its own address and menu highlight, not the P
   const worker = await createEmployeeAccount("Pia", `Prof${Date.now()}`);
   await signInEnrollingMfa(page, worker);
   // The dashboard also has a "My profile" quick action, so the menu is looked at on its own.
-  const menu = page.getByRole("navigation", { name: "Main" });
-  await menu.getByRole("link", { name: "My profile", exact: true }).click();
+  await (await openMenu(page, "My profile")).click();
   await page.waitForURL("**/people/me", slow);
-  await expect(menu.getByRole("link", { name: "My profile", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(menu.getByRole("link", { name: "People", exact: true })).not.toHaveAttribute("aria-current", "page");
+  await expect(menuEntry(page, "My profile")).toHaveAttribute("aria-current", "page");
+  await expect(menuEntry(page, "People")).toHaveCount(0); // a contractor has no People list (owner decision 2026-11-24)
   await expect(page.getByRole("heading", { name: /Pia Prof/ })).toBeVisible(slow);
   await expect(page.getByRole("link", { name: "← People" })).toHaveCount(0);
 
   // Its tabs keep the address too
   await page.getByRole("link", { name: "Emergency" }).click();
   await page.waitForURL("**/people/me?tab=emergency", slow);
-  await expect(menu.getByRole("link", { name: "My profile", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(menuEntry(page, "My profile")).toHaveAttribute("aria-current", "page");
 });
 
 test("Team attendance, Hours review, Extra hours and Jibble are their own menu items; the menu only offers what the role can open", async ({ browser }) => {
@@ -571,11 +569,11 @@ test("Team attendance, Hours review, Extra hours and Jibble are their own menu i
     ["Extra hours", "/extra-hours", "Extra hours"],
     ["Jibble", "/jibble", "Jibble"],
   ] as const) {
-    await hrPage.getByRole("link", { name, exact: true }).click();
+    await (await openMenu(hrPage, name)).click();
     await hrPage.waitForURL(`**${path}`, slow);
     await expect(hrPage.getByRole("heading", { name: heading, exact: true })).toBeVisible(slow);
-    await expect(hrPage.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(hrPage.getByRole("link", { name: "Attendance", exact: true })).not.toHaveAttribute("aria-current", "page");
+    await expect(menuEntry(hrPage, name)).toHaveAttribute("aria-current", "page");
+    await expect(menuEntry(hrPage, "Attendance")).not.toHaveAttribute("aria-current", "page");
   }
   // Old addresses still land on the right page
   await hrPage.goto("/attendance?tab=team");
@@ -583,8 +581,8 @@ test("Team attendance, Hours review, Extra hours and Jibble are their own menu i
 
   const page = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(page, await createEmployeeAccount("Ria", `Menu${Date.now()}`));
-  await expect(page.getByRole("link", { name: "Extra hours", exact: true })).toBeVisible(slow);
-  for (const name of ["Team attendance", "Hours review", "Jibble"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+  await openMenu(page, "Extra hours");
+  for (const name of ["Team attendance", "Hours review", "Jibble"]) await expect(menuEntry(page, name)).toHaveCount(0);
 });
 
 test("long lists show one page at a time: Schedules pages through everyone and keeps the selection", async ({ browser }) => {
@@ -638,19 +636,20 @@ test("a lead marks a day as test only, it leaves the review list, and the mark c
   await signInEnrollingMfa(page, lead);
   await page.goto(`/hours-review?rweek=${monday}`);
   await expect(page.getByText(`Tom Tst${stamp}`)).toBeVisible(slow);
-  await page.getByText("Days (2)").click();
+  await (await hydrated(page.getByText("Review daily detail (2 days)"))).click();
   await expect(page.getByText("Marked test only (")).toHaveCount(0);
 
   // Mark the Monday as a test: it leaves the list and appears under "Marked test only" with the reason.
-  await (await hydrated(page.getByRole("button", { name: new RegExp(`Mark Tom Tst${stamp} on ${monday} as test only`) }))).click();
+  await (await hydrated(page.getByRole("button", { name: /^Actions for / }).first())).click(); // the first day is the Monday
+  await page.getByRole("menuitem", { name: "Mark as test" }).click();
   await page.getByLabel("Why is this a test?").fill("Testing the time clock");
-  await page.getByRole("button", { name: "Mark", exact: true }).click();
+  await page.getByRole("button", { name: "Mark as test", exact: true }).click();
   await expect(page.getByText("Marked test only (1)")).toBeVisible(slow);
   await expect(page.getByText("Testing the time clock")).toBeVisible();
-  await expect(page.getByText("Days (1)")).toBeVisible(slow);
+  await expect(page.getByText("Review daily detail (1 days)")).toBeVisible(slow);
 
   // Take the mark off: the day is back.
   await page.getByRole("button", { name: "Not a test" }).click();
   await expect(page.getByText("Marked test only (")).toHaveCount(0, slow);
-  await expect(page.getByText("Days (2)")).toBeVisible(slow);
+  await expect(page.getByText("Review daily detail (2 days)")).toBeVisible(slow);
 });

@@ -94,6 +94,9 @@ export async function createEmployeeAccount(
   }
 }
 
+// A first visit compiles the page in the dev server, which can take far longer than the default 10 seconds.
+const SLOW = { timeout: 45_000 };
+
 /** Password sign-in, then authenticator enrollment (first time) using a generated code. */
 export async function signInEnrollingMfa(page: Page, account: TestAccount) {
   await page.goto("/login");
@@ -101,14 +104,14 @@ export async function signInEnrollingMfa(page: Page, account: TestAccount) {
   await page.getByLabel("Password", { exact: true }).fill(account.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  await page.waitForURL(/\/mfa(\?|$)/);
+  await page.waitForURL(/\/mfa(\?|$)/, SLOW);
   const secretEl = page.locator("span.font-mono");
-  await expect(secretEl).toBeVisible();
+  await expect(secretEl).toBeVisible(SLOW);
   const secret = (await secretEl.textContent())!.trim();
 
   await page.getByLabel("6-digit code").fill(totp(secret));
   await page.getByRole("button", { name: "Verify" }).click();
-  await page.waitForURL("**/dashboard");
+  await page.waitForURL("**/dashboard", SLOW);
 }
 
 /**
@@ -122,10 +125,51 @@ export async function waitForHydration(page: Page, selector: string) {
   }, selector);
 }
 
+/** Every time off request needs a screenshot of the client's approval (owner decision 2026-11-24). */
+export async function attachClientApproval(page: Page) {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await page.getByLabel(/Screenshot of your client's approval/).setInputFiles({ name: "approval.png", mimeType: "image/png", buffer: png });
+}
+
 /** Same as waitForHydration, for a button or field you are about to use: waits until React owns it, then returns it. */
 export async function hydrated(locator: Locator): Promise<Locator> {
-  await expect.poll(() => locator.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps")))).toBe(true);
+  await locator.waitFor({ state: "attached", timeout: 45_000 }); // a missing element says so, instead of looking like slow hydration
+  // The dev server compiles a page the first time it is asked for, so the client code can arrive late.
+  await expect.poll(() => locator.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps"))), { timeout: 45_000 }).toBe(true);
   return locator;
+}
+
+// ---- The side menu and the app's own confirmation ----
+/** A side-menu entry, found even while its section is folded. Use it to say an entry is not offered at all. */
+export function menuEntry(page: Page, name: string): Locator {
+  return page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: menuName(name), includeHidden: true });
+}
+
+function menuName(name: string) {
+  const exact = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // An entry can carry a count ("Approvals 3 items need attention").
+  return new RegExp(`^${exact}( \\d+ items? need attention)?$`);
+}
+
+/** The same entry, with the folding section that holds it opened, ready to click or to check. */
+export async function openMenu(page: Page, name: string): Promise<Locator> {
+  const link = menuEntry(page, name);
+  await link.waitFor({ state: "attached", timeout: 45_000 });
+  const section = page.getByRole("navigation", { name: "Main" }).locator("details").filter({ has: page.getByRole("link", { name: menuName(name), includeHidden: true }) });
+  // Retried: a navigation that finishes in between draws the menu again with its sections folded.
+  await expect(async () => {
+    if ((await section.count()) > 0 && (await section.getAttribute("open")) === null) await section.locator("summary").click();
+    await expect(link).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
+  return link;
+}
+
+/** Say yes to the app's own confirmation dialog (it replaced the browser's confirm box). The action is the last button. */
+export async function acceptConfirm(page: Page, containing?: string) {
+  const dialog = page.getByRole("alertdialog");
+  if (containing) await expect(dialog).toContainText(containing);
+  await dialog.getByRole("button").last().click();
+  await expect(dialog).toHaveCount(0);
 }
 
 // ---- Payroll ----
@@ -144,6 +188,16 @@ export async function pickFreePayrollPeriod(): Promise<{ start: string; end: str
   assertLocal();
   const sql = postgres(process.env.DATABASE_URL_DIRECT!, { prepare: false, onnotice: () => {} });
   try {
+    // A payroll test that is cut off (a timeout, a stopped run) never ends its pay lines, and one open line blocks every later period.
+    // End the ones earlier tests left, only for this suite's own throwaway people, and only after any running test would be over.
+    const stale = await sql<{ employee_id: string }[]>`
+      select distinct l.employee_id
+      from (select distinct on (line_key) employee_id, effective_from, ends_on, created_at from payroll.pay_lines order by line_key, effective_from desc, created_at desc) l
+      join core.employees e on e.id = l.employee_id
+      where l.ends_on is null and l.effective_from < '2020-01-01' and l.created_at < now() - interval '20 minutes'
+        and e.work_email like 'e2e.emp.%@example.com'`;
+    for (const s of stale) await endPayLinesOf(s.employee_id);
+
     for (let attempt = 0; attempt < 50; attempt++) {
       const year = 2001 + (randomBytes(1)[0] % 19);
       const month = 1 + (randomBytes(1)[0] % 12);
@@ -250,11 +304,21 @@ export async function signInGuestEnrollingMfa(page: Page, account: TestAccount) 
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(/\/mfa(\?|$)/);
+  await page.waitForURL(/\/mfa(\?|$)/, SLOW);
   const secretEl = page.locator("span.font-mono");
-  await expect(secretEl).toBeVisible();
+  await expect(secretEl).toBeVisible(SLOW);
   const secret = (await secretEl.textContent())!.trim();
   await page.getByLabel("6-digit code").fill(totp(secret));
   await page.getByRole("button", { name: "Verify" }).click();
   await page.waitForURL(/\/(dashboard|messages)/, { timeout: 45_000 });
+}
+
+/** ELEVATE Learn is a second app (pnpm --filter learn dev, port 3200); the specs that walk into it are skipped when it is not up. */
+export async function learnIsRunning(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    return true;
+  } catch {
+    return false;
+  }
 }

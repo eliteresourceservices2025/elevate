@@ -15,6 +15,6 @@ test("an employee finds the anonymous Safe Voice link in the menu", async ({ bro
   expect(await link.getAttribute("target")).toBe("_blank");
   expect(await link.getAttribute("rel")).toContain("noreferrer");
   // The staff-only cases page is not in the menu for an ordinary employee
-  await expect(page.getByRole("link", { name: "Safe Voice cases" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Safe Voice cases", includeHidden: true })).toHaveCount(0);
   if (process.env.SV_SHOT_DIR) await page.screenshot({ path: `${process.env.SV_SHOT_DIR}/employee-menu.png` });
 });

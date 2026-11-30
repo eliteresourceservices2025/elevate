@@ -28,9 +28,9 @@ test("a downgraded Super Admin keeps no approvals, no recruiting menu and no rec
 
   const menu = page.getByRole("navigation", { name: "Main" });
   await expect(menu.getByRole("link", { name: "Dashboard" })).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Approvals" })).toHaveCount(0);
-  await expect(menu.getByRole("link", { name: "Recruiting" })).toHaveCount(0);
-  await expect(menu.getByRole("link", { name: "Team attendance" })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Approvals", includeHidden: true })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Recruiting", includeHidden: true })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Team attendance", includeHidden: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Dashboard view" })).toHaveCount(0);
   await expect(page.getByText("Needs your decision")).toHaveCount(0);
 

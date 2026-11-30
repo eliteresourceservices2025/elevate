@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { assignCourse, loadCourse } from "../../src/modules/learn/publish";
-import { createEmployeeAccount, signInEnrollingMfa } from "./helpers";
+import { createEmployeeAccount, signInEnrollingMfa, learnIsRunning } from "./helpers";
 
 // The course player and the exam in a real browser: open the course from ELEVATE, read a module screen by screen, see that the
 // module cannot be finished until the reading time is reached, finish it once it is, then start the exam and answer a question.
@@ -9,6 +9,10 @@ import { createEmployeeAccount, signInEnrollingMfa } from "./helpers";
 // (The full exam, the certificate and the check are covered through the real request handlers in tests/integration/learn-course.test.ts.)
 
 const LEARN = process.env.LEARN_URL ?? "http://localhost:3200";
+
+test.beforeEach(async () => {
+  test.skip(!(await learnIsRunning(LEARN)), "Needs ELEVATE Learn running at LEARN_URL (pnpm --filter learn dev).");
+});
 
 test("a person reads a module, finishes it when the time is reached, and starts the exam", async ({ page }) => {
   test.setTimeout(240_000);

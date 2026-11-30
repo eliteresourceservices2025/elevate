@@ -27,7 +27,7 @@ test("HR removes a wrong clock-out and adds the right one", async ({ browser }) 
 
   await hr.getByLabel("Find a person").fill(`Hours${stamp}`);
   const first = await hr.locator("#eh-person option", { hasText: `Hours${stamp}` }).getAttribute("value");
-  await hr.getByLabel("Person", { exact: true }).selectOption(first!);
+  await hr.locator("#eh-person").selectOption(first!);
   await hr.getByRole("button", { name: "Show this day" }).click();
   await expect(hr.getByText("Recorded events (America/Phoenix)")).toBeVisible(slow);
   await expect(hr.getByText(/Clock out ·/)).toBeVisible();
@@ -48,7 +48,7 @@ test("HR removes a wrong clock-out and adds the right one", async ({ browser }) 
   await hr.getByRole("button", { name: "Change someone's time" }).click();
   await hr.getByLabel("Find a person").fill(`Hours${stamp}`);
   const value = await hr.locator("#eh-person option", { hasText: `Hours${stamp}` }).getAttribute("value");
-  await hr.getByLabel("Person", { exact: true }).selectOption(value!);
+  await hr.locator("#eh-person").selectOption(value!);
   await hr.getByRole("button", { name: "Show this day" }).click();
   const recorded = hr.getByRole("region", { name: "Recorded events" });
   await expect(recorded.getByText("Removed", { exact: true })).toBeVisible(slow);

@@ -207,7 +207,7 @@ test("payroll and invoices work on a phone and a tablet", async ({ browser }) =>
               // A compact card per person: name, net, status; it opens to every figure; Actions stays beside it.
               const card = page.locator(`li[data-line="Wanda Worker${stamp}"]`);
               await expect(card).toBeVisible();
-              await expect(card.getByText("Net", { exact: true })).toBeVisible();
+              await expect(card.getByText("Pay this", { exact: true })).toBeVisible();
               await expect(card.getByRole("button", { name: /^Actions for/ })).toBeVisible();
               await expect(card.getByText("Gross", { exact: true })).toBeHidden();
               await card.locator("summary").click();
@@ -247,6 +247,7 @@ test("payroll and invoices work on a phone and a tablet", async ({ browser }) =>
             await page.keyboard.press("Escape");
             await page.goto("/payroll/rates");
             await page.getByRole("button", { name: "Add contractor" }).click();
+            await page.getByRole("dialog").getByText(/^More options/).click(); // the optional fields are folded away
             await expect(page.getByRole("dialog").getByLabel("Regular day (%)")).toBeVisible();
             await onScreen(page, page.getByRole("dialog"), "the Add pay line window");
             await page.screenshot({ path: `${SHOTS}/${device.name}-add-pay-line.png` });

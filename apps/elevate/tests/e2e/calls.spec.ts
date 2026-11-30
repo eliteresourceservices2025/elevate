@@ -6,6 +6,8 @@ import { createEmployeeAccount, createHrAccount, hydrated, signInEnrollingMfa } 
 // mute, screen share, the mini window, and how a call ends. The real server rules run; only the pictures are placeholders.
 // Needs the local Supabase with migrations applied (including 0159 and 0160).
 
+test.skip(process.env.CALLS_REAL === "1", "The server is on the real Cloudflare service: calls-real.spec.ts covers that run.");
+
 async function startDirect(page: Page, otherLastName: string, otherFullName: string) {
   await page.goto("/messages");
   await (await hydrated(page.getByRole("button", { name: "New message" }))).click();

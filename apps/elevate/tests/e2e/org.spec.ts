@@ -19,7 +19,7 @@ test("HR builds a team and a reporting line, and the org chart shows it", async 
 
   await (await hydrated(page.getByRole("button", { name: "Add a team" }))).click();
   await page.getByLabel("New team").fill(teamName);
-  await page.getByLabel("Department", { exact: true }).first().selectOption({ label: deptName });
+  await page.getByRole("dialog", { name: "Add a team" }).getByRole("combobox", { name: /^Department/ }).selectOption({ label: deptName });
   await page.getByRole("button", { name: "Add team", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: teamName }).first()).toBeVisible();
 

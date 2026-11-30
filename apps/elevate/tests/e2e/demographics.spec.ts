@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, openMenu, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied and the recruiting-docs bucket (pnpm storage:setup).
 // Voluntary gender, pronouns and religion: the profile card, who sees what, and the optional part of the application form.
@@ -42,7 +42,8 @@ test("a person answers pronouns, gender, sexual orientation and religion; collea
   // A self-description needs its words
   await me.getByLabel("Gender").selectOption("self_described");
   await me.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(me.getByText(/Write how you describe your gender/)).toBeVisible(slow);
+  await expect(me.getByText(/Write how you describe your gender/).first()).toBeVisible(slow);
+  await me.getByRole("button", { name: "I understand" }).click(); // a refused save explains itself in a window
   await me.getByLabel("How you describe your gender").fill("Agender");
   await me.getByRole("button", { name: "Save", exact: true }).click();
   await expect(me.getByText("Saved.")).toBeVisible(slow);
@@ -71,8 +72,8 @@ test("a person answers pronouns, gender, sexual orientation and religion; collea
   // The person removes everything
   await me.getByRole("button", { name: "Edit about me" }).click();
   await waitForHydration(me, "#me-gender");
-  me.once("dialog", (d) => d.accept());
   await me.getByRole("button", { name: "Remove all my answers" }).click();
+  await acceptConfirm(me);
   await expect(me.getByText("Removed.")).toBeVisible(slow);
   await expect(me.getByRole("heading", { level: 1 })).not.toContainText("(she/her)", slow);
   await me.reload();
@@ -90,7 +91,7 @@ test("an applicant can answer the optional questions, or skip them, and the hiri
 
   const hrPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(hrPage, await createHrAccount());
-  await hrPage.getByRole("link", { name: "Recruiting", exact: true }).click();
+  await (await openMenu(hrPage, "Recruiting")).click();
   await hrPage.waitForURL("**/recruiting", slow);
   await hrPage.getByRole("link", { name: "New job" }).click();
   await hrPage.waitForURL("**/recruiting/new", slow);
@@ -115,7 +116,7 @@ test("an applicant can answer the optional questions, or skip them, and the hiri
 
   const email = `pia.${stamp}@example.com`;
   await anon.getByLabel("Full name").fill(`Pia Applicant${stamp}`);
-  await anon.getByLabel("Email", { exact: true }).fill(email);
+  await anon.locator("#ap-email").fill(email);
   await anon.locator("#ap-resume").setInputFiles({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
   await anon.getByLabel("Gender").selectOption("self_described");
   await anon.getByRole("button", { name: "Send application" }).click();

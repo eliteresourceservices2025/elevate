@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa } from "./helpers";
+import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, hydrated } from "./helpers";
 
 // Needs the local Supabase with migrations applied. Each manager view is a bento grid with its own tiles.
 
@@ -89,7 +89,7 @@ test("a lead hides a tile and reorders another, it persists across a reload, and
   await signInEnrollingMfa(page, lead);
   await regions(page, ["Team flags", "Reviews and goals due", "Needs your decision"]);
 
-  await page.getByRole("button", { name: "Edit layout" }).click();
+  await (await hydrated(page.getByRole("button", { name: "Edit layout" }))).click(); // a click before the page is live does nothing
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("checkbox", { name: "Team flags" }).click();
   for (let i = 0; i < 6; i++) await dialog.getByRole("button", { name: "Move Reviews and goals due up" }).click();
@@ -103,7 +103,7 @@ test("a lead hides a tile and reorders another, it persists across a reload, and
   const decisions = await page.getByRole("region", { name: "Needs your decision", exact: true }).boundingBox();
   expect(first && decisions && first.x < decisions.x).toBe(true);
 
-  await page.getByRole("button", { name: "Edit layout" }).click();
+  await (await hydrated(page.getByRole("button", { name: "Edit layout" }))).click(); // a click before the page is live does nothing
   await page.getByRole("dialog").getByRole("button", { name: "Reset to default" }).click();
   await expect(page.getByText("Layout reset.").first()).toBeVisible();
   await page.reload();

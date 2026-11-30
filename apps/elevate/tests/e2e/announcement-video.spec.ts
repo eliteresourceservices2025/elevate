@@ -20,7 +20,7 @@ test("HR adds a video to an announcement and an employee plays and seeks it", as
   await hrPage.goto("/announcements/new");
   await waitForHydration(hrPage, "#an-title");
   await hrPage.getByLabel("Title").fill(title);
-  await hrPage.getByLabel("Message").fill("Please watch this short video.");
+  await hrPage.getByRole("textbox", { name: "Message", exact: true }).fill("Please watch this short video.");
 
   // A file that is not a video is refused before anything is stored
   await hrPage.getByLabel("Choose a video").setInputFiles({ name: "notes.mp4", mimeType: "video/mp4", buffer: Buffer.from("%PDF-1.4 not a video at all") });

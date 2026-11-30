@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
-import { createEmployeeAccount, createHrAccount, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { acceptConfirm, createEmployeeAccount, createHrAccount, menuEntry, openMenu, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied and the recruiting-docs bucket (pnpm storage:setup).
 // Creates a throwaway job and applicant in the local database.
@@ -15,7 +15,7 @@ test("HR publishes a job, an applicant applies on the public page, HR moves them
 
   const hrPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(hrPage, await createHrAccount());
-  await hrPage.getByRole("link", { name: "Recruiting", exact: true }).click();
+  await (await openMenu(hrPage, "Recruiting")).click();
   await hrPage.waitForURL("**/recruiting", slow);
   await expect(hrPage.getByRole("link", { name: "Recruiting", exact: true })).toHaveAttribute("aria-current", "page");
 
@@ -59,7 +59,7 @@ test("HR publishes a job, an applicant applies on the public page, HR moves them
   await expect(anon.getByLabel("How did you hear about this job? (optional)")).toHaveValue("facebook");
   await anon.getByLabel("How did you hear about this job? (optional)").selectOption("linkedin");
   await anon.getByLabel("Full name").fill(`Pia Applicant${stamp}`);
-  await anon.getByLabel("Email", { exact: true }).fill(`pia.${stamp}@example.com`);
+  await anon.locator("#ap-email").fill(`pia.${stamp}@example.com`);
   await anon.locator("#ap-resume").setInputFiles({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
   // Consent is required
   await anon.getByRole("button", { name: "Send application" }).click();
@@ -95,10 +95,10 @@ test("HR publishes a job, an applicant applies on the public page, HR moves them
   await hrPage.getByRole("button", { name: "Add note" }).click();
   await expect(hrPage.getByText("Good phone manner.")).toBeVisible(slow);
 
-  hrPage.on("dialog", (d) => void d.accept());
   await hrPage.getByText("Close this application").click();
   await hrPage.getByLabel("Reason (internal only)").fill("Position filled");
   await hrPage.getByRole("button", { name: "Close application" }).click();
+  await acceptConfirm(hrPage);
   await expect(hrPage.getByText("Rejected", { exact: true }).first()).toBeVisible(slow);
   await expect(hrPage.getByRole("listitem").filter({ hasText: "Position filled" }).or(hrPage.getByText(/Reason: Position filled/))).toBeVisible(slow);
 });
@@ -106,7 +106,7 @@ test("HR publishes a job, an applicant applies on the public page, HR moves them
 test("an employee has no Recruiting menu item and cannot open it; the public pages stay open", async ({ browser, page }) => {
   const slow = { timeout: 30_000 };
   await signInEnrollingMfa(page, await createEmployeeAccount("Ria", `Rec${Date.now()}`));
-  await expect(page.getByRole("link", { name: "Recruiting", exact: true })).toHaveCount(0);
+  await expect(menuEntry(page, "Recruiting")).toHaveCount(0);
   await page.goto("/recruiting");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible(slow);
 
@@ -135,7 +135,7 @@ test("a card can be dragged to another stage with the keyboard", async ({ browse
   await anon.goto(boardUrl.replace(/.*\/recruiting\//, "/careers/"));
   await waitForHydration(anon, "#ap-name");
   await anon.getByLabel("Full name").fill(`Dan Dragger${stamp}`);
-  await anon.getByLabel("Email", { exact: true }).fill(`dan.${stamp}@example.com`);
+  await anon.locator("#ap-email").fill(`dan.${stamp}@example.com`);
   await anon.locator("#ap-resume").setInputFiles({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
   await anon.getByLabel(/I have read the privacy notice/).check();
   await anon.getByRole("button", { name: "Send application" }).click();

@@ -61,6 +61,8 @@ test("two people chat live, edit, delete, and a stranger gets a 404", async ({ b
   await pageB.goto("/messages");
   await pageB.getByRole("button", { name: new RegExp(`Ana Dm${stamp}a`) }).click();
   await expect(pageB.getByRole("log").getByText("Hello Bea", { exact: true })).toBeVisible();
+  // The list reloads once the server has the chat marked read; leaving the page sooner drops that request.
+  await expect(pageB.getByRole("button", { name: new RegExp(`Ana Dm${stamp}a`) }).getByLabel("1 unread")).toHaveCount(0, { timeout: 20_000 });
   await expect.poll(async () => {
     await pageB.goto("/dashboard");
     return pageB.getByRole("link", { name: "Messages, 1 unread" }).count();
@@ -323,7 +325,7 @@ test("a picture, a file and a voice note travel with messages; only members can 
   // Bea sees the picture (it really loads) and the file card.
   await pageB.getByRole("button", { name: new RegExp(`Ana File${stamp}a`) }).click();
   const image = pageB.getByRole("log").getByRole("img", { name: "front desk.png" });
-  await expect(image).toBeVisible({ timeout: 12_000 });
+  await expect(image).toBeVisible({ timeout: 45_000 }); // no size until it loads, and the dev server compiles its route on first use
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   await expect(pageB.getByRole("log").getByRole("link", { name: /schedule\.pdf/ })).toBeVisible();
   const href = await pageB.getByRole("log").getByRole("link", { name: /schedule\.pdf/ }).getAttribute("href");

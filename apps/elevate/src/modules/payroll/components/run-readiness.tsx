@@ -71,7 +71,7 @@ function IssueRow({ group, runId, focus, canFix, mine, keepQuery }: { group: Iss
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {canFix && group.code === "no_client_hours" ? (
-          <Link href={`/payroll/${runId}/import`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <Link href={`/payroll/${runId}/import`} className={buttonVariants({ variant: "outline", size: "sm", className: "pointer-coarse:min-h-11" })}>
             Import Jibble timesheet
           </Link>
         ) : null}
@@ -79,7 +79,7 @@ function IssueRow({ group, runId, focus, canFix, mine, keepQuery }: { group: Iss
         {showWho ? (
           <Link
             href={focused ? `/payroll/${runId}${keepQuery ? `?${keepQuery}` : ""}#pay-sheet` : `/payroll/${runId}?focus=${group.code}${keepQuery ? `&${keepQuery}` : ""}#pay-sheet`}
-            className={buttonVariants({ variant: focused ? "default" : "ghost", size: "sm" })}
+            className={buttonVariants({ variant: focused ? "default" : "ghost", size: "sm", className: "pointer-coarse:min-h-11" })}
             aria-pressed={focused}
           >
             {focused ? "Show everyone" : "Show who"}
