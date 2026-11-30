@@ -240,3 +240,14 @@ After the Support desk release, in this order:
 3. Deploy the app.
 
 Check first that no other branch has taken the migration numbers 0182 and 0183; if one has, regenerate these on top of it.
+
+## Releasing Projects calendar and templates (once)
+
+After the Projects release:
+
+1. `pnpm db:migrate` (the board templates table and its guard)
+2. Deploy the app.
+
+No new bucket, job or setting. Check first that no other branch has taken the migration numbers 0184 and 0185; if one has, regenerate these on top of it.
+
+The Projects timeline needs nothing more: no migration, bucket or job. Deploy the app.

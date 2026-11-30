@@ -11,11 +11,13 @@ import { toast } from "@/components/feedback-dialog";
 export function useRun() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  function run<T>(work: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, after?: (data: T) => void) {
+  /** `failed` undoes what the screen showed early, when the change was refused or never arrived. */
+  function run<T>(work: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, after?: (data: T) => void, failed?: () => void) {
     startTransition(async () => {
       try {
         const result = await work();
         if (!result.ok) {
+          failed?.();
           toast.error(result.error);
           router.refresh();
           return;
@@ -23,6 +25,7 @@ export function useRun() {
         after?.(result.data);
         router.refresh();
       } catch {
+        failed?.();
         toast.error("No connection. Try again.");
       }
     });

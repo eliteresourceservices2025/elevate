@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { ForbiddenError, can, type AuthzUser } from "@/lib/authz";
+import { fieldCrypto } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { ActionFailure } from "@/lib/run-action";
 import { DEFAULT_TIMEZONE, formatInZone } from "@/lib/time";
@@ -11,8 +12,10 @@ import { userRoles, users } from "@/modules/core/schema";
 import { employees } from "@/modules/people/schema";
 import { supportTickets } from "@/modules/support/schema";
 import { namesOf } from "@/modules/support/ticket-service";
+import { BUILTIN_TEMPLATES } from "./builtin-templates";
 import { STAFF_ROLES, evenRanks, rankBetween, allows, type Access, type Doing, type MemberRole } from "./rules";
-import { boardColumns, boardMembers, boards, cardAssignees, cardEvents, cardWatchers, cards } from "./schema";
+import { boardColumns, boardLabels, boardMembers, boardTemplates, boards, cardAssignees, cardChecklistItems, cardEvents, cardLabels, cardWatchers, cards } from "./schema";
+import { dueFromOffset, templateContentSchema, type TemplateContent } from "./templates";
 
 // The gates and shared steps of boards. Server-only (not actions): callers run requireUser() and authorize() first.
 
@@ -109,6 +112,63 @@ export const descriptionContext = (cardId: string) => `card:${cardId}:descriptio
 export const itemContext = (itemId: string) => `card_item:${itemId}`;
 export const commentContext = (commentId: string) => `card_comment:${commentId}`;
 export const revisionContext = (commentId: string, revisionId: string) => `card_comment_rev:${commentId}:${revisionId}`;
+
+export const templateContext = (templateId: string) => `board_template:${templateId}`;
+export const TEMPLATE_UNAVAILABLE = "That template is not available.";
+
+/** What a saved template holds, or null when it cannot be read (a lost key, or a shape this version does not know). */
+export function readTemplateContent(templateId: string, contentEnc: string): TemplateContent | null {
+  try {
+    const parsed = templateContentSchema.safeParse(JSON.parse(fieldCrypto().decrypt(contentEnc, templateContext(templateId))));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The content of a built-in template, or of a saved one that is not archived. */
+export async function templateContent(executor: Executor, templateId: string): Promise<TemplateContent> {
+  const builtin = BUILTIN_TEMPLATES.find((t) => t.id === templateId);
+  if (builtin) return builtin.content;
+  if (templateId.startsWith("builtin:")) throw new ActionFailure(TEMPLATE_UNAVAILABLE);
+  const [row] = await executor.select().from(boardTemplates).where(and(eq(boardTemplates.id, templateId), isNull(boardTemplates.archivedAt))).limit(1);
+  const content = row ? readTemplateContent(row.id, row.contentEnc) : null;
+  if (!content) throw new ActionFailure(TEMPLATE_UNAVAILABLE);
+  return content;
+}
+
+/**
+ * Fills a board that was just made: columns, labels, then the starter cards with their due dates counted from the key date. In bulk, in
+ * the board's own transaction. Nobody is assigned and nobody is notified.
+ */
+export async function fillBoard(tx: Tx, actor: { id: string }, boardId: string, content: TemplateContent, keyDate: string): Promise<void> {
+  const columnRanks = evenRanks(content.columns.length);
+  const columns = content.columns.map((c, i) => ({ id: randomUUID(), boardId, name: c.name, isDone: c.isDone, rank: columnRanks[i]! }));
+  await tx.insert(boardColumns).values(columns);
+  const labels = content.labels.map((l) => ({ id: randomUUID(), boardId, name: l.name, tone: l.tone }));
+  if (labels.length > 0) await tx.insert(boardLabels).values(labels);
+  if (content.cards.length === 0) return;
+
+  const ranks = columns.map((_, i) => evenRanks(content.cards.filter((c) => c.column === i).length));
+  const next = columns.map(() => 0);
+  const now = new Date();
+  const made = content.cards.map((card) => ({ id: randomUUID(), card, column: columns.at(card.column)!, rank: ranks.at(card.column)![next[card.column]!++]! }));
+  await tx.insert(cards).values(
+    made.map(({ id, card, column, rank }) => ({ id, boardId, columnId: column.id, rank, title: card.title, priority: card.priority, dueDate: dueFromOffset(keyDate, card.dueOffsetDays), createdBy: actor.id, createdAt: now, updatedAt: now })),
+  );
+  await tx.insert(cardEvents).values(made.map(({ id, column }) => ({ cardId: id, actorUserId: actor.id, kind: "created", toValue: column.id })));
+  await tx.insert(cardWatchers).values(made.map(({ id }) => ({ cardId: id, userId: actor.id })));
+  const labelled = made.flatMap(({ id, card }) => card.labels.map((l) => ({ cardId: id, labelId: labels.at(l)!.id })));
+  if (labelled.length > 0) await tx.insert(cardLabels).values(labelled);
+  const items = made.flatMap(({ id, card }) => {
+    const itemRanks = evenRanks(card.checklist.length);
+    return card.checklist.map((text, i) => {
+      const itemId = randomUUID();
+      return { id: itemId, cardId: id, rank: itemRanks[i]!, textEnc: fieldCrypto().encrypt(text, itemContext(itemId)) };
+    });
+  });
+  if (items.length > 0) await tx.insert(cardChecklistItems).values(items);
+}
 
 /**
  * The card, its board and what this person is on it. A board member acts by their role (and nothing else, even when also assigned); a

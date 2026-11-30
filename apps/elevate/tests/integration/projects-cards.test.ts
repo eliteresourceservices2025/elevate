@@ -135,6 +135,40 @@ describe("creating and editing cards", () => {
   });
 });
 
+describe("a start date is never after the due date", () => {
+  const dates = async (id: string) => (await rows<{ start_date: string | null; due_date: string | null }>(sql`select start_date::text, due_date::text from ops.cards where id = ${id}`))[0];
+
+  it("moves the other date when one passes it, and records both", async () => {
+    const b = await board();
+    const id = await card(b.id, b.todo);
+    must(await actions.updateCard({ cardId: id, startDate: "2026-12-10", dueDate: "2026-12-12" }));
+    must(await actions.updateCard({ cardId: id, dueDate: "2026-12-05" }));
+    expect(await dates(id)).toEqual({ start_date: "2026-12-05", due_date: "2026-12-05" });
+    expect((await events(id)).slice(-2).map((e) => [e.kind, e.to_value]).sort()).toEqual([["due_date", "2026-12-05"], ["start_date", "2026-12-05"]]);
+    must(await actions.updateCard({ cardId: id, startDate: "2026-12-20" }));
+    expect(await dates(id)).toEqual({ start_date: "2026-12-20", due_date: "2026-12-20" });
+    must(await actions.updateCard({ cardId: id, dueDate: null }));
+    expect(await dates(id)).toEqual({ start_date: "2026-12-20", due_date: null });
+  });
+
+  it("refuses both the wrong way round and changes nothing", async () => {
+    const b = await board();
+    const id = await card(b.id, b.todo);
+    const before = await version(b.id);
+    expect(await actions.updateCard({ cardId: id, priority: "urgent", startDate: "2026-12-09", dueDate: "2026-12-01" })).toEqual({ ok: false, error: "The start date is after the due date." });
+    expect(await dates(id)).toEqual({ start_date: null, due_date: null });
+    expect(await version(b.id)).toBe(before);
+  });
+
+  it("leaves a pair saved the wrong way round alone when something else changes", async () => {
+    const b = await board();
+    const id = await card(b.id, b.todo);
+    await rows(sql`update ops.cards set start_date = '2026-12-09', due_date = '2026-12-01' where id = ${id}`);
+    must(await actions.updateCard({ cardId: id, title: "Renamed card" }));
+    expect(await dates(id)).toEqual({ start_date: "2026-12-09", due_date: "2026-12-01" });
+  });
+});
+
 describe("moving", () => {
   it("orders cards and marks them done by column", async () => {
     const b = await board();

@@ -200,6 +200,7 @@ const EXPECTED: Record<string, string> = {
   "projects.use": "A A A A A -", // plus board membership, checked in the service
   "projects.manage_all": "A A - - - -",
   "projects.my_tasks": "O O O O O O", // a VA sees the cards they are assigned to
+  "projects.manage_templates": "A A - - - -", // save, rename and archive board templates; using one needs only create_board
   "help.view": "A A A A A A",
   "incidents.report": "O O O O O O",
   "incidents.handle": "A A - - - -", // plus the Privacy Officer flag

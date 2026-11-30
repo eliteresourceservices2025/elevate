@@ -153,6 +153,43 @@ export const SHOTS: Shot[] = [
     ready: (p) => p.getByRole("dialog", { name: "Collect signed forms" }),
   },
   {
+    article: "use-project-boards",
+    file: "04-template",
+    alt: "New board, starting from the Offboarding template with its tasks and due dates.",
+    role: "hr_admin",
+    path: "/projects",
+    viewport: { width: 1280, height: 900 },
+    ready: (p) => p.getByRole("button", { name: "New board" }),
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "New board" }).click();
+      await p.getByLabel("Start from").selectOption({ label: "Offboarding" });
+      await p.getByLabel("Board name").fill("Offboarding in December");
+      await p.getByText("Collect equipment").waitFor();
+    },
+  },
+  {
+    article: "use-project-boards",
+    file: "05-calendar",
+    alt: "The calendar tab, with tasks on their due dates.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return `${(await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!}?view=calendar`;
+    },
+    ready: (p) => p.getByRole("group", { name: "Calendar" }),
+  },
+  {
+    article: "use-project-boards",
+    file: "06-timeline",
+    alt: "The timeline tab, with a bar for each task from start to due date.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return `${(await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!}?view=timeline`;
+    },
+    ready: (p) => p.getByRole("group", { name: "Timeline", exact: true }),
+  },
+  {
     article: "your-tasks",
     file: "01-my-tasks",
     alt: "My tasks, grouped by when they are due.",
