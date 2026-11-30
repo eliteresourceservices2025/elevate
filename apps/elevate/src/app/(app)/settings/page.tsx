@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bell, Camera, Compass, FileText, FileUp, Headset, History, LifeBuoy, ListChecks, Mail, PenLine, Phone, ShieldCheck, Wallet } from "lucide-react";
+import { Bell, Camera, Compass, FileText, FileUp, Headset, History, LifeBuoy, ListChecks, Mail, PenLine, Phone, ShieldCheck, SquareKanban, Wallet } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { can } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -30,6 +30,13 @@ const SECTIONS = [
     icon: Headset,
     title: "Support desk",
     description: "First reply targets, and who works the desk.",
+  },
+  {
+    href: "/settings/board-templates",
+    action: "projects.manage_templates",
+    icon: SquareKanban,
+    title: "Board templates",
+    description: "Ready-made boards for work that repeats.",
   },
   {
     href: "/settings/notifications",

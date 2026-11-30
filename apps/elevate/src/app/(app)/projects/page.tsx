@@ -11,6 +11,7 @@ import { AllBoards } from "@/modules/projects/components/all-boards";
 import { BoardGrid } from "@/modules/projects/components/board-grid";
 import { NewBoardForm } from "@/modules/projects/components/new-board-form";
 import { listAllBoards, listMyBoards, listStaff } from "@/modules/projects/board-queries";
+import { listTemplates, templateToday } from "@/modules/projects/template-queries";
 
 export const metadata: Metadata = { title: "Projects" };
 
@@ -26,6 +27,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
   };
   const everyBoard = all ? await orNotFound(Promise.all([listAllBoards({ archived }), listStaff()])) : null;
   const mine = all ? [] : await orNotFound(listMyBoards({ archived }));
+  const [templates, today] = await orNotFound(Promise.all([listTemplates(), templateToday()]));
 
   return (
     <PageContainer width="full">
@@ -34,7 +36,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
         description="Boards for internal staff. Only a board's members can read it."
         actions={
           <FormDialog label="New board" title="New board">
-            <NewBoardForm />
+            <NewBoardForm templates={templates} today={today} />
           </FormDialog>
         }
       />

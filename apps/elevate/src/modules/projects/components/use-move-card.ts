@@ -15,7 +15,7 @@ export function useMoveCard() {
   const router = useRouter();
   const confirm = useConfirm();
   const { run, pending } = useRun();
-  const move = (input: { cardId: string; columnId: string; beforeCardId: string | null }, ticketRef: string | null) =>
+  const move = (input: { cardId: string; columnId: string; beforeCardId: string | null }, ticketRef: string | null, failed?: () => void) =>
     run(
       () => moveCard(input),
       async ({ resolveTicketId }) => {
@@ -26,6 +26,7 @@ export function useMoveCard() {
         if (!result.ok) return void toast.error(result.error);
         router.refresh();
       },
+      failed,
     );
   return { move, pending };
 }

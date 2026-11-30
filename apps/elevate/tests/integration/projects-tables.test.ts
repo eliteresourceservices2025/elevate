@@ -37,7 +37,7 @@ describe("boards", () => {
       select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'ops' and c.relkind = 'r' and (c.relname like 'board%' or c.relname like 'card%')`);
     expect(tables.map((t) => t.relname).sort()).toEqual(
-      ["board_columns", "board_labels", "board_members", "boards", "card_assignees", "card_checklist_items", "card_comment_revisions", "card_comments", "card_events", "card_files", "card_labels", "card_watchers", "cards"],
+      ["board_columns", "board_labels", "board_members", "board_templates", "boards", "card_assignees", "card_checklist_items", "card_comment_revisions", "card_comments", "card_events", "card_files", "card_labels", "card_watchers", "cards"],
     );
     expect(tables.filter((t) => !t.relrowsecurity)).toEqual([]);
   });

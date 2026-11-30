@@ -193,3 +193,28 @@ Design approved 2026-11-27. Support desk build steps written, waiting for review
 - `@dnd-kit/sortable` was added. The card's address is the `card` search parameter (no `nuqs`).
 - After the review (owner decision 2026-11-28): removing a card file destroys the stored file; any member can leave a board; a card view is audited once per 10 minutes per person.
 - Build steps: `docs/superpowers/plans/2026-11-28-projects-core.md`. Module notes: `docs/modules/projects.md`.
+
+## Changes found while planning P2 (approved 2026-11-28)
+
+- Built-in templates are code and cannot be edited; custom ones are made with "Save as template" from a board and managed on Settings > Board templates. There is no separate template editor.
+- A template keeps columns, labels, tasks, priorities, checklists and due offsets from one key date. It never keeps descriptions, comments, files, assignees or tasks made from tickets. Its contents are encrypted.
+- `boards.template_id` is not added; the audit row records the template.
+- Build steps: `docs/superpowers/plans/2026-11-28-projects-calendar-and-templates.md`.
+
+## Changes found while building P2 (2026-11-28)
+
+- Built as planned. The preview before saving a template is a server action (the form needs it in the browser).
+- Settings > Board templates marks a saved template that cannot be read, so it can be archived.
+- The calendar waits for a change to save before the next drag. On a phone the drag hint is not shown.
+
+## Changes found while planning P3 (approved 2026-11-29)
+
+- Two zooms: "Weeks" shows 4 weeks by day, "Months" shows 26 weeks by week.
+- A start date can never be after the due date: changing one past the other moves the other; sending both the wrong way round is refused. This applies to the calendar and the task panel too.
+- Build steps: `docs/superpowers/plans/2026-11-29-projects-timeline.md`.
+
+## Changes found while building P3 (2026-11-29)
+
+- The days stretch to the screen width, so all four weeks fit a laptop; on narrow screens the timeline scrolls sideways.
+- A bar too short for two ends (a few days in "Months") can be moved but not resized there.
+- On a phone each group also shows 25 tasks, then "Show more".

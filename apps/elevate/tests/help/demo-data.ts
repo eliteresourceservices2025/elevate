@@ -272,7 +272,7 @@ export async function startDemoCases(page: Page): Promise<void> {
   if ((await page.getByText("Welcome to ELEVATE").count()) === 0) {
     await page.goto("/announcements/new");
     await page.getByLabel("Title").fill("Welcome to ELEVATE");
-    await page.getByLabel("Message").fill("ELEVATE is where you clock in, ask for time off and see your documents. Please read this note and confirm below.");
+    await page.getByLabel("Message", { exact: true }).fill("ELEVATE is where you clock in, ask for time off and see your documents. Please read this note and confirm below.");
     await page.getByLabel("Require acknowledgment").check();
     await page.getByRole("button", { name: "Post announcement" }).click();
     await page.getByText("Announcement posted.").first().waitFor({ timeout: 30_000 });

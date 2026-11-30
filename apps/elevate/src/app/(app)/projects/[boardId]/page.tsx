@@ -9,11 +9,13 @@ import { buttonVariants } from "@/components/ui/button";
 import { ForbiddenError } from "@/lib/authz";
 import { orNotFound } from "@/lib/or-not-found";
 import { parsePaging } from "@/lib/pagination";
-import { getBoard, getCard, isMemberCard, listBoardCards, type CardDetail } from "@/modules/projects/card-queries";
+import { getBoard, getCalendar, getCard, getTimeline, isMemberCard, listBoardCards, type CardDetail } from "@/modules/projects/card-queries";
 import { BoardLive } from "@/modules/projects/components/board-live";
 import { BoardView } from "@/modules/projects/components/board-view";
+import { CalendarView } from "@/modules/projects/components/calendar-view";
 import { CardList } from "@/modules/projects/components/card-list";
 import { CardPanel } from "@/modules/projects/components/card-panel";
+import { TimelineView } from "@/modules/projects/components/timeline-view";
 
 export const metadata: Metadata = { title: "Board" };
 
@@ -40,10 +42,20 @@ export default async function BoardPage({ params, searchParams }: PageProps<"/pr
   const sort = typeof query.sort === "string" ? query.sort : "column";
   const paging = parsePaging(query);
   const page = list ? await orNotFound(listBoardCards({ boardId, sort, ...paging })) : null;
+  const calendar = query.view === "calendar" ? await orNotFound(getCalendar({ boardId, month: query.month })) : null;
+  const timeline = query.view === "timeline" ? await orNotFound(getTimeline({ boardId, from: query.from, zoom: query.zoom })) : null;
+  const group = query.group === "assignee" ? "assignee" : "column";
   const cardId = typeof query.card === "string" ? query.card : null;
   const card = cardId ? await openCard(boardId, cardId) : null;
   const canEdit = view.role !== "viewer" && !view.board.archived;
-  const closeHref = list ? `/projects/${boardId}?view=list&sort=${encodeURIComponent(sort)}&page=${page!.info.page}&size=${page!.info.pageSize}` : `/projects/${boardId}`;
+  // Closing a task goes back to the view it was opened from.
+  const closeHref = page
+    ? `/projects/${boardId}?view=list&sort=${encodeURIComponent(sort)}&page=${page.info.page}&size=${page.info.pageSize}`
+    : calendar
+      ? `/projects/${boardId}?view=calendar&month=${calendar.month}`
+      : timeline
+        ? `/projects/${boardId}?view=timeline&zoom=${timeline.zoom}&from=${timeline.first}&group=${group}`
+        : `/projects/${boardId}`;
 
   return (
     <PageContainer width="canvas">
@@ -58,15 +70,20 @@ export default async function BoardPage({ params, searchParams }: PageProps<"/pr
       />
       <TabNav
         label="Board views"
-        current={list ? "list" : "board"}
+        current={list ? "list" : calendar ? "calendar" : timeline ? "timeline" : "board"}
         items={[
           { key: "board", label: "Board", href: `/projects/${boardId}` },
           { key: "list", label: "List", href: `/projects/${boardId}?view=list` },
+          { key: "calendar", label: "Calendar", href: `/projects/${boardId}?view=calendar` },
+          { key: "timeline", label: "Timeline", href: `/projects/${boardId}?view=timeline` },
         ]}
       />
       {view.board.archived ? <Alert variant="muted">This board is archived. Nothing on it can be changed.</Alert> : null}
       {cardId && !card ? <Alert variant="warning">That task is not on this board any more.</Alert> : null}
-      {page ? <CardList boardId={boardId} page={page} sort={sort} /> : <BoardView view={view} canEdit={canEdit} />}
+      {page ? <CardList boardId={boardId} page={page} sort={sort} /> : null}
+      {calendar ? <CalendarView boardId={boardId} view={calendar} canEdit={canEdit} /> : null}
+      {timeline ? <TimelineView boardId={boardId} view={timeline} group={group} canEdit={canEdit} /> : null}
+      {page || calendar || timeline ? null : <BoardView view={view} canEdit={canEdit} />}
       {card ? <CardPanel key={card.id} card={card} closeHref={closeHref} boardArchived={view.board.archived} userCanManage={view.role === "owner"} /> : null}
       <BoardLive boardId={boardId} version={view.version} />
     </PageContainer>

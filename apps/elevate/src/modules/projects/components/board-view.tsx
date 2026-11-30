@@ -139,7 +139,11 @@ export function BoardView({ view, canEdit }: { view: Board; canEdit: boolean }) 
 
   const move: Move = (cardId, columnId, beforeCardId) => {
     setColumns((now) => moved(now, cardId, columnId, beforeCardId));
-    send({ cardId, columnId, beforeCardId }, columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.ticketRef ?? null);
+    // Not saved: only this card goes back, into the columns as they are now (they may have been read again meanwhile).
+    const home = columns.find((c) => c.cards.some((x) => x.id === cardId));
+    const next = home?.cards[home.cards.findIndex((x) => x.id === cardId) + 1]?.id ?? null;
+    const back = () => home && setColumns((now) => moved(now, cardId, home.id, next));
+    send({ cardId, columnId, beforeCardId }, columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.ticketRef ?? null, back);
   };
 
   const onDragStart = ({ active }: DragStartEvent) => setActive(columns.flatMap((c) => c.cards).find((c) => c.id === active.id) ?? null);
