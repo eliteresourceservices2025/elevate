@@ -59,7 +59,8 @@ describe("seed payroll data", () => {
     for (const l of SEED_PAY_LINES) {
       expect(holders).not.toContain(l.employeeIndex);
       expect(l.employeeIndex).toBeLessThan(40);
-      for (const v of [l.monthlyCentavos, l.pesoAllowanceCentavos, l.dollarAllowanceCents]) expect(v).toMatch(/^\d+$/);
+      expect(l.monthlyCentavos).toMatch(/^\d+$/);
+      expect([0, 50, 100]).toContain(l.fteHundredths); // the FTE counts the Rates tab offers
       expect(l.hoursPerDay).toBeGreaterThanOrEqual(1);
     }
     expect(new Set(SEED_PAY_LINES.map((l) => l.employeeIndex)).size).toBe(SEED_PAY_LINES.length);

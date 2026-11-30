@@ -3,14 +3,15 @@
 // Refuses to run against production or any unknown remote database. Safe to run repeatedly.
 //
 // Teams and reporting lines are added in Phase 1.2 (the dataset already knows each person's team).
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { config } from "dotenv";
 import postgres from "postgres";
 import { createFieldCrypto } from "@/lib/crypto-core";
-import { buildSeedDataset, SEED_ACCOUNT_ROLES, SEED_PAY_LINES, SEED_PAYROLL_LEVELS, type SeedDataset } from "@/lib/seed/data";
+import { buildSeedDataset, SEED_ACCOUNT_ROLES, SEED_PAYROLL_LEVELS, type SeedDataset } from "@/lib/seed/data";
 import { assertSeedAllowed } from "@/lib/seed/guard";
+import { insertSeedPayLines } from "@/lib/seed/pay-lines";
 import { SENSITIVE_FIELDS, type SensitiveField } from "@/modules/people/constants";
 import { maskFor, sensitiveContext } from "@/modules/people/sensitive";
 
@@ -162,20 +163,7 @@ async function seedPayroll(accounts: Account[], employeeIds: string[], crypto: R
   const author = accounts.find((a) => a.role === "super_admin");
   if (!author) throw new Error("The fake Super Admin account is missing.");
 
-  let lines = 0;
-  for (const l of SEED_PAY_LINES) {
-    const employeeId = employeeIds.at(l.employeeIndex);
-    if (!employeeId) continue;
-    const [has] = await sql`select 1 from payroll.pay_lines where employee_id = ${employeeId} limit 1`;
-    if (has) continue;
-    const id = randomUUID();
-    const amounts = JSON.stringify({ monthlyCentavos: l.monthlyCentavos, pesoAllowanceCentavos: l.pesoAllowanceCentavos, dollarAllowanceCents: l.dollarAllowanceCents });
-    await sql`
-      insert into payroll.pay_lines (id, line_key, employee_id, alias, hours_per_day, payment_method, fte, effective_from, amounts_enc, created_by)
-      values (${id}, ${randomUUID()}, ${employeeId}, ${l.alias}, ${l.hoursPerDay}, 'remitly', ${l.fte}::numeric, ${l.effectiveFrom}::date,
-              ${crypto.encrypt(amounts, `pay_line:${id}`)}, ${author.id})`;
-    lines += 1;
-  }
+  const lines = await insertSeedPayLines(sql, crypto, employeeIds, author.id);
   console.log(`payroll: ${levels} levels set, ${lines} fake pay lines added (invented amounts)`);
 }
 
