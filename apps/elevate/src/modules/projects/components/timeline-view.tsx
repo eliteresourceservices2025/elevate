@@ -1,11 +1,12 @@
 "use client";
 
 import { DndContext, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragMoveEvent } from "@dnd-kit/core";
-import { addDays, format, parseISO } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { ClientPager, usePaged } from "@/components/client-pager";
 import { EmptyState } from "@/components/empty-state";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,16 +14,24 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { updateCard } from "../card-actions";
 import type { TimelineCard, TimelineView as Timeline } from "../card-queries";
-import { barFor, dragged, orderedDates, shiftFrom, type Dates, type Grab, type Range, type Zoom } from "../timeline";
+import { barFor, dragged, orderedDates, sameDrag, shiftFrom, ticks, type Dates, type Dragging, type Grab, type Range, type Zoom } from "../timeline";
 import { ChangeDatesDialog } from "./change-dates";
 import { NO_PATIENT_DATA } from "./shared";
-import { ChangeDatesButton, Status, TimelineRow, TitleLink, datesText, type Dragging } from "./timeline-row";
+import { ChangeDatesButton, Status, TimelineRow, TitleLink, datesText } from "./timeline-row";
 import { useRun } from "./use-run";
+import { useUnsaved } from "./use-unsaved";
 
 const SHOWN = 25; // tasks per group before "Show more"
 const DAY_WIDTH: Record<Zoom, number> = { weeks: 20, months: 3 }; // the narrowest, in pixels
 export type GroupBy = "column" | "assignee";
 type Group = { key: string; name: string; cards: TimelineCard[] };
+
+/** "Show more" puts the new tasks above the button: focus goes to the first of them, so Tab carries on through the rest. */
+function showMore(event: MouseEvent<HTMLElement>, grow: () => void, firstNew: string) {
+  const list = event.currentTarget.closest("table, section");
+  flushSync(grow);
+  list?.querySelector<HTMLElement>(`[data-row="${firstNew}"] a`)?.focus();
+}
 
 /** By column in board order, or by person (a task with several shows under each) with "Nobody assigned" last. */
 function grouped(cards: TimelineCard[], by: GroupBy, columns: Timeline["columns"]): Group[] {
@@ -31,13 +40,6 @@ function grouped(cards: TimelineCard[], by: GroupBy, columns: Timeline["columns"
   const named = [...people].sort((a, b) => a[1].localeCompare(b[1])).map(([userId, name]) => ({ key: userId, name, cards: cards.filter((card) => card.assignees.some((a) => a.userId === userId)) }));
   const nobody = cards.filter((card) => card.assignees.length === 0);
   return nobody.length > 0 ? [...named, { key: "nobody", name: "Nobody assigned", cards: nobody }] : named;
-}
-
-/** The names above the days: each week, or each month where it starts. */
-function ticks(range: Range, zoom: Zoom): { offset: number; label: string }[] {
-  const days = Array.from({ length: range.days }, (_, i) => ({ offset: i, date: addDays(parseISO(range.first), i) }));
-  if (zoom === "weeks") return days.filter((d) => d.offset % 7 === 0).map((d) => ({ offset: d.offset, label: format(d.date, "MMM d") }));
-  return days.filter((d) => d.date.getDate() === 1).map((d) => ({ offset: d.offset, label: format(d.date, "MMM yyyy") }));
 }
 
 const titleOf = (range: Range, zoom: Zoom) =>
@@ -55,12 +57,12 @@ function GroupRows({ group, ...row }: { group: Group; range: Range; dayWidth: nu
         <td />
       </tr>
       {group.cards.slice(0, limit).map((card) => (
-        <TimelineRow key={card.id} rowKey={group.key} card={card} href={hrefOf(card)} {...rest} />
+        <TimelineRow key={card.id} rowKey={group.key} card={card} href={hrefOf(card)} {...rest} drag={rest.drag?.cardId === card.id ? rest.drag : null} />
       ))}
       {group.cards.length > limit ? (
         <tr className="border-t">
           <td className="sticky left-0 bg-card px-2 py-1" colSpan={2}>
-            <Button type="button" variant="outline" size="sm" onClick={() => setLimit(limit + SHOWN)}>
+            <Button type="button" variant="outline" size="sm" onClick={(e) => showMore(e, () => setLimit(limit + SHOWN), `${group.key}:${group.cards[limit]!.id}`)}>
               Show more ({group.cards.length - limit} left)
             </Button>
           </td>
@@ -78,7 +80,7 @@ function PhoneGroup({ group, today, hrefOf, onChangeDates }: { group: Group; tod
       <h3 className="text-sm font-semibold text-muted-foreground">{group.name}</h3>
       <ul className="space-y-2">
         {group.cards.slice(0, limit).map((card) => (
-          <li key={card.id} className="space-y-1 rounded-md border bg-card p-2 text-sm">
+          <li key={card.id} data-row={`${group.key}:${card.id}`} className="space-y-1 rounded-md border bg-card p-2 text-sm">
             <TitleLink card={card} href={hrefOf(card)} className="block" />
             <p className="flex flex-wrap gap-2 text-muted-foreground">
               <span>{datesText(card)}</span>
@@ -89,7 +91,7 @@ function PhoneGroup({ group, today, hrefOf, onChangeDates }: { group: Group; tod
         ))}
       </ul>
       {group.cards.length > limit ? (
-        <Button type="button" variant="outline" size="sm" onClick={() => setLimit(limit + SHOWN)}>
+        <Button type="button" variant="outline" size="sm" onClick={(e) => showMore(e, () => setLimit(limit + SHOWN), `${group.key}:${group.cards[limit]!.id}`)}>
           Show more ({group.cards.length - limit} left)
         </Button>
       ) : null}
@@ -123,19 +125,18 @@ function Undated({ cards, hrefOf, onChangeDates, resetKey }: { cards: TimelineCa
 export function TimelineView({ boardId, view, group, canEdit }: { boardId: string; view: Timeline; group: GroupBy; canEdit: boolean }) {
   const router = useRouter();
   const { run, pending } = useRun();
-  const [cards, setCards] = useState(() => [...view.dated, ...view.undated]);
-  const [seen, setSeen] = useState(view);
-  // Whatever the server says wins when the page's data changes; between, a change shows at once.
-  if (view !== seen) {
-    setSeen(view);
-    setCards([...view.dated, ...view.undated]);
-  }
+  // A change shows at once and stays until the page's data has it, even if the data is read again while it is saving.
+  const unsaved = useUnsaved<Dates>(view);
+  const cards = [...view.dated, ...view.undated].map(unsaved.shown);
+  /** A task whose new dates fall outside the shown weeks, so that it does not just vanish. */
+  const [gone, setGone] = useState<{ title: string; dates: Dates; first: string } | null>(null);
   const [changing, setChanging] = useState<TimelineCard | null>(null);
   const [drag, setDrag] = useState<Dragging | null>(null);
   // The context below does not auto-scroll: a drag is measured in pixels, and a page scrolling by itself would change the days.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }));
 
-  const range: Range = { first: view.first, last: view.last, days: view.days };
+  // The same object between draws, so a row is only redrawn when it changes
+  const range: Range = useMemo(() => ({ first: view.first, last: view.last, days: view.days }), [view.first, view.last, view.days]);
   const dayWidth = DAY_WIDTH[view.zoom];
   const width = view.days * dayWidth;
   const track = useRef<HTMLTableCellElement>(null);
@@ -154,12 +155,16 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
   const save = (card: TimelineCard, change: Partial<Dates>) => {
     const dates = orderedDates(card, change);
     if (!dates.ok) return;
-    const set = (next: Dates) => setCards((now) => now.map((c) => (c.id === card.id ? { ...c, startDate: next.startDate, dueDate: next.dueDate } : c)));
-    set(dates);
+    const next = { startDate: dates.startDate, dueDate: dates.dueDate };
+    unsaved.start(card.id, next);
+    setGone((next.startDate || next.dueDate) && !barFor(next, range) ? { title: card.title, dates: next, first: view.first } : null);
     run(
       () => updateCard({ cardId: card.id, ...change }),
-      undefined,
-      () => set(card),
+      () => unsaved.stored(card.id),
+      () => {
+        unsaved.drop(card.id);
+        setGone(null);
+      },
     );
   };
 
@@ -169,6 +174,11 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
     // A day is as wide as the days are drawn right now.
     const drawn = (track.current?.getBoundingClientRect().width ?? width) / view.days;
     return { cardId, grab, days: Math.round(delta.x / drawn) };
+  };
+  // Set only when the drag reaches another day, so the table is not redrawn for every pixel
+  const onDragMove = (event: DragMoveEvent) => {
+    const next = dragOf(event);
+    setDrag((now) => (sameDrag(now, next) ? now : next));
   };
   const onDragEnd = (event: DragEndEvent) => {
     setDrag(null);
@@ -211,6 +221,14 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
           </div>
         </div>
       </div>
+      {gone && gone.first === view.first ? (
+        <p role="status" className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
+          {gone.title} is now on {datesText(gone.dates)}, outside the weeks shown.{" "}
+          <Link href={address({ from: gone.dates.dueDate ?? gone.dates.startDate })} className="font-medium text-primary underline underline-offset-4" onClick={() => setGone(null)}>
+            Show it
+          </Link>
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         {canEdit ? <span className="hidden md:inline">Drag a bar to move a task, or an end to change one date. &quot;Change dates&quot; does the same from the keyboard. </span> : null}
         {canEdit ? NO_PATIENT_DATA : null}
@@ -218,7 +236,7 @@ export function TimelineView({ boardId, view, group, canEdit }: { boardId: strin
 
       {groups.length === 0 ? <EmptyState title="No tasks in these dates" description="Use the arrows or Today, or give a task its dates." /> : null}
       {groups.length > 0 ? (
-        <DndContext id="timeline" sensors={sensors} autoScroll={false} onDragMove={(event) => setDrag(dragOf(event))} onDragEnd={onDragEnd} onDragCancel={() => setDrag(null)}>
+        <DndContext id="timeline" sensors={sensors} autoScroll={false} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={() => setDrag(null)}>
         <div className="hidden overflow-x-auto rounded-xl border bg-card md:block">
           <table className="w-full border-collapse text-sm">
             <caption className="sr-only">Timeline, {titleOf(range, view.zoom)}</caption>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barFor, dragged, orderedDates, parseZoom, rangeFor, shiftFrom } from "./timeline";
+import { barFor, dragged, orderedDates, parseZoom, rangeFor, sameDrag, shiftFrom, ticks } from "./timeline";
 
 const week = (from: string) => rangeFor(from, "weeks", from);
 
@@ -79,5 +79,27 @@ describe("a start date is never after the due date", () => {
   it("refuses both the wrong way round, and leaves an old reversed pair alone", () => {
     expect(orderedDates({ startDate: null, dueDate: null }, { startDate: "2026-12-09", dueDate: "2026-12-01" })).toEqual({ ok: false, error: "The start date is after the due date." });
     expect(orderedDates({ startDate: "2026-12-09", dueDate: "2026-12-01" }, {})).toEqual({ ok: true, startDate: "2026-12-09", dueDate: "2026-12-01" });
+  });
+});
+
+describe("the names above the days", () => {
+  it("names each week, or each month where it starts", () => {
+    expect(ticks(rangeFor("2026-11-29", "weeks", "2026-11-29"), "weeks").map((t) => [t.offset, t.label])).toEqual([[0, "Nov 29"], [7, "Dec 6"], [14, "Dec 13"], [21, "Dec 20"]]);
+    expect(ticks(rangeFor("2026-12-06", "months", "2026-12-06"), "months")[1]).toEqual({ offset: 26, label: "Jan 2027" });
+  });
+
+  it("names the part-month at the start when there is room for it", () => {
+    expect(ticks(rangeFor("2026-11-22", "months", "2026-11-22"), "months").slice(0, 2)).toEqual([{ offset: 0, label: "Nov" }, { offset: 9, label: "Dec 2026" }]);
+    expect(ticks(rangeFor("2026-11-29", "months", "2026-11-29"), "months")[0]).toEqual({ offset: 2, label: "Dec 2026" }); // two days of November: no room
+  });
+});
+
+describe("a drag that has not moved a whole day", () => {
+  it("is the same drag, so nothing is drawn again", () => {
+    const one = { cardId: "a", grab: "move" as const, days: 1 };
+    expect(sameDrag(one, { ...one })).toBe(true);
+    expect(sameDrag(one, { ...one, days: 2 })).toBe(false);
+    expect(sameDrag(one, { ...one, grab: "end" })).toBe(false);
+    expect(sameDrag(null, one)).toBe(false);
   });
 });

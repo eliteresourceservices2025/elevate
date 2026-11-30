@@ -84,3 +84,17 @@ export function orderedDates(current: Dates, change: Partial<Dates>): ({ ok: tru
   }
   return { ok: true, startDate, dueDate };
 }
+
+const NAME_ROOM = 8; // days: less than this at the start of "months" has no room for a name
+
+/** The names above the days: each week, or each month where it starts (and the part-month at the start, when it fits). */
+export function ticks(range: Range, zoom: Zoom): { offset: number; label: string }[] {
+  const days = Array.from({ length: range.days }, (_, offset) => ({ offset, date: addDays(parseISO(range.first), offset) }));
+  if (zoom === "weeks") return days.filter((d) => d.offset % 7 === 0).map((d) => ({ offset: d.offset, label: format(d.date, "MMM d") }));
+  const months = days.filter((d) => d.date.getDate() === 1).map((d) => ({ offset: d.offset, label: format(d.date, "MMM yyyy") }));
+  return (months[0]?.offset ?? 0) >= NAME_ROOM ? [{ offset: 0, label: format(parseISO(range.first), "MMM") }, ...months] : months;
+}
+
+export type Dragging = { cardId: string; grab: Grab; days: number };
+/** A pointer that has not crossed into another day changes nothing on screen. */
+export const sameDrag = (a: Dragging | null, b: Dragging | null): boolean => a?.cardId === b?.cardId && a?.grab === b?.grab && a?.days === b?.days;

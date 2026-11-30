@@ -16,6 +16,7 @@ import { CalendarTask, DraggableTask } from "./calendar-task";
 import { ChangeDateDialog } from "./change-date";
 import { NO_PATIENT_DATA } from "./shared";
 import { useRun } from "./use-run";
+import { useUnsaved } from "./use-unsaved";
 
 const SHOWN = 3; // tasks per day before "+N more"
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -97,13 +98,9 @@ function Undated({ cards, today, hrefOf, onChangeDate, pending, resetKey }: Shar
  */
 export function CalendarView({ boardId, view, canEdit }: { boardId: string; view: Calendar; canEdit: boolean }) {
   const { run, pending } = useRun();
-  const [cards, setCards] = useState(() => [...view.dated, ...view.undated]);
-  const [seen, setSeen] = useState(view);
-  // Whatever the server says wins when the page's data changes; between, a move shows at once.
-  if (view !== seen) {
-    setSeen(view);
-    setCards([...view.dated, ...view.undated]);
-  }
+  // A move shows at once and stays until the page's data has it, even if the data is read again while it is saving.
+  const unsaved = useUnsaved<{ dueDate: string | null }>(view);
+  const cards = [...view.dated, ...view.undated].map(unsaved.shown);
   const [active, setActive] = useState<CalendarCard | null>(null);
   const [changing, setChanging] = useState<CalendarCard | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }));
@@ -118,12 +115,12 @@ export function CalendarView({ boardId, view, canEdit }: { boardId: string; view
 
   const move = (card: CalendarCard, dueDate: string | null) => {
     if (dueDate === card.dueDate) return;
-    setCards((now) => now.map((c) => (c.id === card.id ? { ...c, dueDate } : c)));
+    unsaved.start(card.id, { dueDate });
     // Not saved (refused, or the connection dropped): the task goes back to its day.
     run(
       () => updateCard({ cardId: card.id, dueDate }),
-      undefined,
-      () => setCards((now) => now.map((c) => (c.id === card.id ? { ...c, dueDate: card.dueDate } : c))),
+      () => unsaved.stored(card.id),
+      () => unsaved.drop(card.id),
     );
   };
   const onDragEnd = ({ active, over }: DragEndEvent) => {

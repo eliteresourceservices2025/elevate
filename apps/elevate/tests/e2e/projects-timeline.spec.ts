@@ -130,11 +130,27 @@ test("the timeline shows bars by date, changes them from the keyboard, and group
   await page.goto(`${url}?view=timeline&from=${FROM}`);
   await expect(bar("Fill 01")).toHaveCount(1, slow);
   await expect(page.locator("[data-bar]")).toHaveCount(25);
-  await (await hydrated(timeline().getByRole("button", { name: "Show more (4 left)" }))).click();
+  const showMore = await hydrated(timeline().getByRole("button", { name: "Show more (4 left)" }));
+  await showMore.focus();
+  await page.keyboard.press("Enter");
   await expect(page.locator("[data-bar]")).toHaveCount(29);
+  // Focus moves to the first task that appeared, so Tab goes on through the rest
+  await expect(timeline().getByRole("link", { name: "Fill 25" })).toBeFocused();
   const last = timeline().getByRole("link", { name: "Fill 28" });
   await last.focus();
   await expect(last).toBeFocused();
+
+  // Dates outside the shown weeks: the page says where the task went, and takes you there
+  await changeDates("Fill 01", { due: "2031-09-01" });
+  // (the drag library has a status region of its own, so the notice is found by its words)
+  const notice = timeline().getByRole("status").filter({ hasText: "outside the weeks shown" });
+  await expect(notice).toContainText("Fill 01 is now on Sep 1, 2031, outside the weeks shown.");
+  await timeline().getByRole("link", { name: "Show it" }).click();
+  await page.waitForURL(/from=2031-09-01/, slow);
+  await expect(bar("Fill 01")).toHaveCount(1, slow);
+  await expect(notice).toHaveCount(0);
+  await setDates("Fill 01", null, "2031-05-07");
+  await page.goto(`${url}?view=timeline&from=${FROM}`);
 
   // The panel opens over the same timeline and closes back to it
   await timeline().getByRole("link", { name: "Plan A" }).click();

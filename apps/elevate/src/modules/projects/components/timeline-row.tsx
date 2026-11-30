@@ -3,11 +3,12 @@
 import { useDraggable } from "@dnd-kit/core";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { memo } from "react";
 import { Button } from "@/components/ui/button";
 import { formatDateOnly } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { TimelineCard } from "../card-queries";
-import { barFor, dragged, type Dates, type Grab, type Range } from "../timeline";
+import { barFor, dragged, type Dates, type Dragging, type Grab, type Range } from "../timeline";
 
 export const datesText = ({ startDate, dueDate }: Dates): string => {
   if (startDate && dueDate && startDate !== dueDate) return `${formatDateOnly(startDate)} to ${formatDateOnly(dueDate)}`;
@@ -47,7 +48,6 @@ function Grip({ id, cardId, grab, disabled, className }: { id: string; cardId: s
   return <span ref={setNodeRef} {...listeners} data-grab={grab} aria-hidden className={className} />;
 }
 
-export type Dragging = { cardId: string; grab: Grab; days: number };
 export type RowProps = {
   card: TimelineCard;
   range: Range;
@@ -58,6 +58,7 @@ export type RowProps = {
   onChangeDates?: (card: TimelineCard) => void;
   /** Unique per group: a task with several people has a row under each. */
   rowKey: string;
+  /** This row's drag, or null: another task's drag must not redraw this one. */
   drag: Dragging | null;
   busy: boolean;
   /** Today's place in the shown days, or null when it is not shown. */
@@ -65,10 +66,10 @@ export type RowProps = {
 };
 
 /** One task: its name, and its bar on the shown days. */
-export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates, rowKey, drag, busy, todayOffset }: RowProps) {
+export const TimelineRow = memo(function TimelineRow({ card, range, dayWidth, today, href, onChangeDates, rowKey, drag, busy, todayOffset }: RowProps) {
   // While it is being dragged the bar shows where it would land, in whole days. Dragged out of sight, it stays where it was.
   const saved = barFor(card, range);
-  const preview = drag?.cardId === card.id ? dragged(card, drag.grab, drag.days) : null;
+  const preview = drag ? dragged(card, drag.grab, drag.days) : null;
   const bar = (preview ? barFor(preview, range) : null) ?? saved;
   const movable = Boolean(onChangeDates);
   const grip = (grab: Grab, className: string) => <Grip id={`${rowKey}:${card.id}:${grab}`} cardId={card.id} grab={grab} disabled={busy} className={className} />;
@@ -80,7 +81,7 @@ export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates,
   const percent = (days: number) => `${(days / range.days) * 100}%`;
   const overdue = !card.done && card.dueDate !== null && card.dueDate < today;
   return (
-    <tr className="border-t">
+    <tr data-row={`${rowKey}:${card.id}`} className="border-t">
       <th scope="row" className="sticky left-0 z-10 w-80 min-w-80 max-w-80 bg-card px-2 py-1 text-left font-normal">
         <span className="flex items-center gap-2">
           <TitleLink card={card} href={href} className="flex-1" />
@@ -114,4 +115,4 @@ export function TimelineRow({ card, range, dayWidth, today, href, onChangeDates,
       </td>
     </tr>
   );
-}
+});
