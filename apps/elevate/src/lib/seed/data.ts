@@ -146,15 +146,14 @@ export type SeedPayLine = {
   pesoAllowanceCentavos: string;
   dollarAllowanceCents: string;
   hoursPerDay: number;
-  /** The line's FTE count in hundredths (100 = 1, 50 = 0.5); it travels inside the encrypted amounts. */
-  fteHundredths: number;
+  fte: string;
   effectiveFrom: string;
 };
 
 export const SEED_PAY_LINES: readonly SeedPayLine[] = [
-  { employeeIndex: 2, alias: null, monthlyCentavos: "3200000", pesoAllowanceCentavos: "0", dollarAllowanceCents: "0", hoursPerDay: 8, fteHundredths: 100, effectiveFrom: "2026-01-01" },
-  { employeeIndex: 5, alias: null, monthlyCentavos: "2200000", pesoAllowanceCentavos: "150000", dollarAllowanceCents: "2500", hoursPerDay: 8, fteHundredths: 100, effectiveFrom: "2026-01-01" },
-  { employeeIndex: 6, alias: "Jamie Doe", monthlyCentavos: "2400000", pesoAllowanceCentavos: "0", dollarAllowanceCents: "0", hoursPerDay: 8, fteHundredths: 100, effectiveFrom: "2026-01-01" },
-  { employeeIndex: 7, alias: null, monthlyCentavos: "1800000", pesoAllowanceCentavos: "0", dollarAllowanceCents: "0", hoursPerDay: 4, fteHundredths: 50, effectiveFrom: "2026-01-01" },
-  { employeeIndex: 8, alias: null, monthlyCentavos: "2600000", pesoAllowanceCentavos: "100000", dollarAllowanceCents: "0", hoursPerDay: 8, fteHundredths: 100, effectiveFrom: "2026-01-01" },
+  { employeeIndex: 2, alias: null, monthlyCentavos: "3200000", pesoAllowanceCentavos: "0", dollarAllowanceCents: "0", hoursPerDay: 8, fte: "1.00", effectiveFrom: "2026-01-01" },
+  { employeeIndex: 5, alias: null, monthlyCentavos: "2200000", pesoAllowanceCentavos: "150000", dollarAllowanceCents: "2500", hoursPerDay: 8, fte: "1.00", effectiveFrom: "2026-01-01" },
+  { employeeIndex: 6, alias: "Jamie Doe", monthlyCentavos: "2400000", pesoAllowanceCentavos: "0", dollarAllowanceCents: "0", hoursPerDay: 8, fte: "1.00", effectiveFrom: "2026-01-01" },
+  { employeeIndex: 7, alias: null, monthlyCentavos: "1800000", pesoAllowanceCentavos: "0", dollarAllowanceCents: "0", hoursPerDay: 4, fte: "0.50", effectiveFrom: "2026-01-01" },
+  { employeeIndex: 8, alias: null, monthlyCentavos: "2600000", pesoAllowanceCentavos: "100000", dollarAllowanceCents: "0", hoursPerDay: 8, fte: "1.00", effectiveFrom: "2026-01-01" },
 ];
