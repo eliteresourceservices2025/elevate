@@ -33,7 +33,7 @@ Click your name or picture at the top right to open the account menu. The theme 
 # Getting help
 
 1. Look for your question in this **Help center**. Use the search box at the top.
-2. If you cannot find it, open **Contact support** in the menu and tell us what went wrong.
+2. If you cannot find it, open **Support** in the menu and send a ticket.
 
 # Common mistakes
 

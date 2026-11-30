@@ -50,7 +50,7 @@ beforeAll(async () => {
   otherLead = await person("rmOtherLead", { roles: ["team_lead", "employee"] });
   va = await person("rmVa", { managerId: lead.employeeId });
   stranger = await person("rmStranger");
-  [{ id: issueId }] = await rows<{ id: string }>(sql`insert into time.tech_issue_reports (employee_id, reported_by, kind, happened_at, details) values (${va.employeeId}, ${va.user.id}, 'other', now(), 'It would not load') returning id`);
+  [{ id: issueId }] = await rows<{ id: string }>(sql`insert into time.clock_corrections (employee_id, requested_by, reason, proposed) values (${va.employeeId}, ${va.user.id}, 'It would not load', '[]'::jsonb) returning id`);
 });
 
 const post = (type: string, id: string, body: string) => actions.postReportMessage({ type, id, body });
@@ -59,10 +59,10 @@ const thread = (type: string, id: string) => queries.getReportThread({ type, id 
 describe("talking on a report", () => {
   it("lets the reporter and the lead exchange messages, oldest first, with who wrote each", async () => {
     as(lead.user);
-    expect((await post("tech_issue", issueId, "Can you send the router log?")).ok).toBe(true);
+    expect((await post("correction", issueId, "Can you send the router log?")).ok).toBe(true);
     as(va.user);
-    expect((await post("tech_issue", issueId, "Sent it just now.")).ok).toBe(true);
-    const t = await thread("tech_issue", issueId);
+    expect((await post("correction", issueId, "Sent it just now.")).ok).toBe(true);
+    const t = await thread("correction", issueId);
     expect(t.messages.map((m) => [m.authorKind, m.body])).toEqual([["handler", "Can you send the router log?"], ["reporter", "Sent it just now."]]);
     expect(t.messages.map((m) => m.mine)).toEqual([false, true]);
     expect(t.canPost).toBe(true);
@@ -71,7 +71,7 @@ describe("talking on a report", () => {
   it("lets HR in on it too, and tells the other side without any of the text", async () => {
     const secret = `SECRET-${uniq("txt")}`;
     as(hr);
-    expect((await post("tech_issue", issueId, `Please look at ${secret}`)).ok).toBe(true);
+    expect((await post("correction", issueId, `Please look at ${secret}`)).ok).toBe(true);
     const mine = await notices(va.user.id);
     expect(mine.length).toBeGreaterThan(0);
     expect(JSON.stringify(mine)).not.toContain(secret);
@@ -84,14 +84,14 @@ describe("talking on a report", () => {
   it("notifies the lead (or HR) when the reporter writes", async () => {
     const before = (await notices(lead.user.id)).length;
     as(va.user);
-    await post("tech_issue", issueId, "Anything else you need?");
+    await post("correction", issueId, "Anything else you need?");
     expect((await notices(lead.user.id)).length).toBe(before + 1);
   });
 
   it("keeps the text encrypted in the database", async () => {
     const secret = `PLAIN-${uniq("txt")}`;
     as(va.user);
-    await post("tech_issue", issueId, secret);
+    await post("correction", issueId, secret);
     const raw = await rows<{ body_enc: string }>(sql`select body_enc from ops.report_messages where report_id = ${issueId}`);
     expect(raw.length).toBeGreaterThan(0);
     expect(JSON.stringify(raw)).not.toContain(secret);
@@ -100,17 +100,17 @@ describe("talking on a report", () => {
   it("is closed to anyone who may not handle or own the report", async () => {
     for (const who of [stranger.user, otherLead.user]) {
       as(who);
-      expect(await post("tech_issue", issueId, "hello"), who.email).toEqual({ ok: false, error: NO_ACCESS });
-      await expect(thread("tech_issue", issueId)).rejects.toThrow();
+      expect(await post("correction", issueId, "hello"), who.email).toEqual({ ok: false, error: NO_ACCESS });
+      await expect(thread("correction", issueId)).rejects.toThrow();
     }
   });
 
   it("refuses an empty message, a very long one, an unknown type and a report that does not exist", async () => {
     as(va.user);
-    expect((await post("tech_issue", issueId, "   ")).ok).toBe(false);
-    expect((await post("tech_issue", issueId, "x".repeat(1001))).ok).toBe(false);
+    expect((await post("correction", issueId, "   ")).ok).toBe(false);
+    expect((await post("correction", issueId, "x".repeat(1001))).ok).toBe(false);
     expect((await post("wizard", issueId, "hi")).ok).toBe(false);
-    expect((await post("tech_issue", randomUUID(), "hi")).ok).toBe(false);
+    expect((await post("correction", randomUUID(), "hi")).ok).toBe(false);
   });
 
   it("is append-only: a message can never be changed or deleted", async () => {
@@ -120,23 +120,12 @@ describe("talking on a report", () => {
 
   it("counts the messages of several reports for a list", async () => {
     as(lead.user);
-    const counts = await queries.reportThreadCounts("tech_issue", [issueId, randomUUID()]);
+    const counts = await queries.reportThreadCounts("correction", [issueId, randomUUID()]);
     expect(counts.get(issueId)).toBeGreaterThanOrEqual(4);
   });
 });
 
 describe("the other kinds of report", () => {
-  it("support: the person and HR can talk, another person cannot", async () => {
-    const [s] = await rows<{ id: string }>(sql`insert into ops.support_requests (user_id, email, topic, subject, message) values (${va.user.id}, ${va.user.email}, 'other', 'Help', 'It is stuck') returning id`);
-    as(hr);
-    expect((await post("support", s.id, "We are looking into it.")).ok).toBe(true);
-    as(va.user);
-    expect((await thread("support", s.id)).messages).toHaveLength(1);
-    expect((await post("support", s.id, "Thanks")).ok).toBe(true);
-    as(lead.user); // a team lead has no support access
-    expect(await post("support", s.id, "hi")).toEqual({ ok: false, error: NO_ACCESS });
-  });
-
   it("time correction: the person and their lead", async () => {
     const [c] = await rows<{ id: string }>(sql`insert into time.clock_corrections (employee_id, requested_by, reason, proposed) values (${va.employeeId}, ${va.user.id}, 'Forgot to clock out', '[]'::jsonb) returning id`);
     as(lead.user);

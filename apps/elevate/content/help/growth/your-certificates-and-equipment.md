@@ -31,7 +31,7 @@ Click **Assets** in the left menu. Under **My assets** you see the items assigne
 
 # If something looks wrong
 
-Tell HR. For example: a certificate that is missing, or an item listed with you that you already returned. You can use **Contact support**.
+Tell HR. For example: a certificate that is missing, or an item listed with you that you already returned. You can send a ticket from **Support**.
 
 # Common mistakes
 

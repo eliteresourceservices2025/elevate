@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bell, Camera, Compass, FileText, FileUp, History, LifeBuoy, ListChecks, Mail, PenLine, Phone, ShieldCheck, Wallet } from "lucide-react";
+import { Bell, Camera, Compass, FileText, FileUp, Headset, History, LifeBuoy, ListChecks, Mail, PenLine, Phone, ShieldCheck, Wallet } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { can } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -21,8 +21,15 @@ const SECTIONS = [
     href: "/support",
     action: null,
     icon: LifeBuoy,
-    title: "Contact support",
-    description: "Ask for help with signing in, the time clock or anything not working.",
+    title: "Support",
+    description: "Send a ticket about signing in, your hours, your device or anything not working.",
+  },
+  {
+    href: "/settings/support",
+    action: "support.manage_settings",
+    icon: Headset,
+    title: "Support desk",
+    description: "First reply targets, and who works the desk.",
   },
   {
     href: "/settings/notifications",

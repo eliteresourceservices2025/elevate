@@ -1,9 +1,9 @@
 import "server-only";
 import { asc, eq, sql } from "drizzle-orm";
-import { ForbiddenError, authorize, scopeFor } from "@/lib/authz";
+import { ForbiddenError, authorize, can, scopeFor } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatInZone } from "@/lib/time";
+import { DEFAULT_TIMEZONE, formatInZone, resolveTimeZone } from "@/lib/time";
 import { holidaysInRange } from "@/modules/timeoff/request-service";
 import { timeDownlineEmployeeIds, timeChainUserIds, reportName, todayInZone } from "@/modules/org/service";
 import { teams } from "@/modules/org/schema";
@@ -636,4 +636,27 @@ export async function listTeamSchedules(): Promise<{ rows: ScheduleListRow[] }> 
   const names = await scheduleClientNames([...byPerson.values(), ...changesBy.values()]);
   const today = todayInZone();
   return { rows: people.map((p) => listRow(p, byPerson.get(p.id) ?? [], changesBy.get(p.id) ?? [], names, today, [])) };
+}
+
+export type LinkableCorrection = { id: string; day: string | null; status: string };
+
+/**
+ * One person's recent time corrections, for linking to a support ticket: the day and status only. The person themselves, or someone
+ * who may approve their corrections; anyone else gets none (a support agent has no business in time records).
+ */
+export async function listCorrectionsForLink(employeeId: string, linkedId: string | null = null): Promise<LinkableCorrection[]> {
+  const user = await requireUser();
+  const [person] = await db.select({ userId: employees.userId }).from(employees).where(eq(employees.id, employeeId)).limit(1);
+  if (!person) return [];
+  const own = person.userId === user.id && can(user, "attendance.request_correction", { ownerUserId: user.id });
+  if (!own && !can(user, "attendance.approve_correction", { ownerUserId: person.userId ?? undefined, managerChainUserIds: await timeChainUserIds(db, employeeId) })) return [];
+  // The day is the person's own (their shift day), and an older correction already linked stays in the list.
+  const [prefs] = (await db.execute(sql`select time_zone from time.clock_prefs where employee_id = ${employeeId}`)) as unknown as { time_zone: string | null }[];
+  const zone = resolveTimeZone(prefs?.time_zone ?? DEFAULT_TIMEZONE);
+  const rows = (await db.execute(sql`
+    select id, day, status from (
+      select id::text as id, to_char((proposed->0->>'at')::timestamptz at time zone ${zone}, 'YYYY-MM-DD') as day, status, created_at from time.clock_corrections
+      where employee_id = ${employeeId} order by (id = ${linkedId}::uuid) desc nulls last, created_at desc limit ${linkedId ? 51 : 50}
+    ) recent order by created_at desc`)) as unknown as LinkableCorrection[];
+  return rows;
 }

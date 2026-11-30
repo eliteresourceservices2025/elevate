@@ -59,7 +59,7 @@ module.exports = {
       type: "task",
       title: "Support requests and privacy incidents",
       steps: [
-        "Contact support: read the Inbox, mark requests as handled",
+        "Support desk: reply targets and support agents",
         "Reply to the person and say what you did",
         "Privacy incidents: report, review, message, close",
         "Nobody handles their own report",
@@ -67,7 +67,7 @@ module.exports = {
       ],
       watch: "Never ask people to send a password, a code or an ID in a request.",
       pic: "handle-privacy-incidents/01-incidents",
-      guide: "Handle Contact support requests, Handle privacy incident reports",
+      guide: "Set up the Support desk, Handle privacy incident reports",
       say: "Support requests tell you what is not working. Fix what you can, reply, then mark it handled. Privacy incidents are free-text reports from staff. Only the reporter, HR, Super Admin and a Privacy Officer see them. Notices never carry the text, and the audit log records only that someone looked.",
       ask: "What would you do if a report is about you?",
       minutes: 3,

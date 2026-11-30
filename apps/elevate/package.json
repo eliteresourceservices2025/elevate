@@ -19,6 +19,7 @@
     "storage:setup": "tsx scripts/setup-storage.mts",
     "email:test": "tsx scripts/send-test-email.mts",
     "jibble:probe": "tsx scripts/jibble-probe.mts",
+    "support:carry-over": "tsx --conditions react-server scripts/support-carry-over.mts",
     "talenthr:pull": "tsx --conditions react-server scripts/talenthr-pull.mts",
     "dev:mfa": "tsx scripts/dev-mfa.mts",
     "tracker:sim": "tsx scripts/tracker-sim.mts",
@@ -37,6 +38,7 @@
   "dependencies": {
     "@base-ui/react": "^1.8.0",
     "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
     "@hookform/resolvers": "^5.9.1",
     "@react-pdf/renderer": "^4.9.0",
     "@supabase/ssr": "^0.12.7",

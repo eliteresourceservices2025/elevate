@@ -7,6 +7,7 @@ export const HELP_CATEGORIES = [
   { slug: "attendance", title: "Time and attendance", description: "The time clock, hours review, corrections and extra hours." },
   { slug: "time-off", title: "Time off and schedules", description: "Prize days off, requests and shift schedules." },
   { slug: "documents", title: "Documents and signing", description: "Files, folders, policies and ELEVATE Sign." },
+  { slug: "projects", title: "Projects and tasks", description: "Boards for internal staff, and the tasks assigned to you." },
   { slug: "reports", title: "Reports and analytics", description: "Headcount, attendance and hiring numbers." },
   { slug: "settings", title: "Settings and support", description: "Roles and access, support requests and privacy incident reports." },
   { slug: "payroll", title: "Payroll and payment statements", description: "Prepare and approve pay runs (people chosen for payroll) and read your own contractor payment statements." },

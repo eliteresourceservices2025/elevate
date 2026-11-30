@@ -3,12 +3,12 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { fieldCrypto } from "@/lib/crypto";
 import { db } from "@/lib/db";
-import type { ReportType } from "./constants";
+import { messageContext, type ReportType } from "./constants";
 import { reportMessages } from "./schema";
 import { resolveReport } from "./service";
 import { reportRefSchema } from "./validators";
 
-export const messageContext = (reportId: string, messageId: string) => `report_message:${reportId}:${messageId}`;
+export { messageContext };
 
 export type ReportThread = {
   messages: { id: string; authorKind: "reporter" | "handler"; mine: boolean; body: string; createdAt: string }[];

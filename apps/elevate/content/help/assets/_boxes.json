@@ -1552,5 +1552,13 @@
       "w": 90,
       "h": 32
     }
-  }
+  },
+  "ask-for-help/01-support": {},
+  "ask-for-help/02-new-ticket": {},
+  "work-the-support-desk/01-desk": {},
+  "handle-support-requests/01-support-settings": {},
+  "use-project-boards/01-projects": {},
+  "use-project-boards/02-board": {},
+  "use-project-boards/03-task": {},
+  "your-tasks/01-my-tasks": {}
 }
