@@ -44,7 +44,6 @@ export async function postReportMessage(input: unknown): Promise<ActionResult> {
       );
     });
     revalidatePath("/attendance");
-    revalidatePath("/support");
     return { ok: true, data: undefined };
   });
 }

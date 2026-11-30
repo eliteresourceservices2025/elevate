@@ -95,9 +95,7 @@ const EXPECTED: Record<string, string> = {
   "activity.manage": "A A - - - -",
   "attendance.clock": "O O O O O O",
   "attendance.request_correction": "O O O O O O",
-  "attendance.report_issue": "O O O O O O",
   "attendance.edit_hours": "A A T - - -",
-  "attendance.handle_issue": "A A T - - -",
   "attendance.set_preferences": "O O O O O O",
   "attendance.approve_correction": "A A T - - -",
   "attendance.manage_rules": "A A - - - -",
@@ -194,8 +192,16 @@ const EXPECTED: Record<string, string> = {
   "learn.export_evidence": "A A - - - -",
   "learn.manage_content": "A A - - - -", // plus the Privacy Officer flag
   "support.create": "O O O O O O",
+  "support.handle": "A A T - - -", // tickets routed to the lead (hours, outages)
+  "support.handle_desk": "A A - - - -", // plus the support agent flag
+  "support.manage_settings": "A A - - - -",
+  "support.designate_agent": "A - - - - -",
+  "projects.create_board": "A A A A A -", // internal staff run boards; a contractor/VA never does
+  "projects.use": "A A A A A -", // plus board membership, checked in the service
+  "projects.manage_all": "A A - - - -",
+  "projects.my_tasks": "O O O O O O", // a VA sees the cards they are assigned to
+  "projects.manage_templates": "A A - - - -", // save, rename and archive board templates; using one needs only create_board
   "help.view": "A A A A A A",
-  "support.manage": "A A - - - -",
   "incidents.report": "O O O O O O",
   "incidents.handle": "A A - - - -", // plus the Privacy Officer flag
   "incidents.designate": "A A - - - -",
@@ -391,5 +397,15 @@ describe("authorize()", () => {
   it("resolves when allowed and throws ForbiddenError when not", async () => {
     await expect(authorize(userWith("super_admin"), "settings.manage_roles")).resolves.toBeUndefined();
     await expect(authorize(userWith("hr_admin"), "settings.manage_roles")).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("support agents", () => {
+  it("gives the flag the desk queue only, never the lead-routed tickets or the settings", () => {
+    const agent = { id: "a", roles: ["employee"] as RoleSlug[], isSupportAgent: true };
+    expect(can(agent, "support.handle_desk")).toBe(true);
+    expect(can(agent, "support.handle", { managerChainUserIds: ["a"] })).toBe(false);
+    expect(can(agent, "support.manage_settings")).toBe(false);
+    expect(can({ id: "a", roles: ["employee"] as RoleSlug[] }, "support.handle_desk")).toBe(false);
   });
 });

@@ -88,7 +88,7 @@ export function AccountMenu({
             <Bell aria-hidden /> Email notifications
           </DropdownMenuItem>
           <DropdownMenuItem render={<Link href={pathname && pathname !== "/support" ? `/support?from=${encodeURIComponent(pathname)}` : "/support"} className={item} />}>
-            <LifeBuoy aria-hidden /> Contact support
+            <LifeBuoy aria-hidden /> Support
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setChoosingPhoto(true)}>
             <Camera aria-hidden /> {photoVersion ? "Change photo" : "Add a photo"}

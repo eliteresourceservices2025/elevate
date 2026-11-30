@@ -50,6 +50,36 @@ export async function timeChainUserIds(executor: Db, employeeId: string): Promis
   return lead ? [lead, ...chain.filter((id) => id !== lead)] : chain;
 }
 
+/**
+ * timeChainUserIds for many people at once, in two queries whatever the number of people (for lists and badges). Every id asked for
+ * is in the result, with an empty chain when nobody is above them.
+ */
+export async function timeChainsByEmployee(executor: Db, employeeIds: readonly string[]): Promise<Map<string, string[]>> {
+  const ids = [...new Set(employeeIds)];
+  const chains = new Map<string, string[]>(ids.map((id) => [id, []]));
+  if (ids.length === 0) return chains;
+  const list = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+  const [managers, leads] = await Promise.all([
+    executor.execute(sql`
+      with recursive up(root, manager_id, user_id, depth) as (
+        select e.id, m.manager_id, m.user_id, 1
+        from core.employees e join core.employees m on m.id = e.manager_id
+        where e.id in (${list})
+        union all
+        select up.root, m.manager_id, m.user_id, up.depth + 1
+        from up join core.employees m on m.id = up.manager_id
+        where up.depth < 200
+      )
+      select root::text as root, user_id from up where user_id is not null order by root, depth`) as unknown as Promise<{ root: string; user_id: string }[]>,
+    executor.execute(sql`
+      select a.employee_id::text as root, l.user_id from core.attendance_leads a join core.employees l on l.id = a.lead_employee_id
+      where a.employee_id in (${list}) and l.user_id is not null and l.archived_at is null and l.status <> 'separated'`) as unknown as Promise<{ root: string; user_id: string }[]>,
+  ]);
+  for (const row of managers) chains.get(row.root)?.push(row.user_id);
+  for (const row of leads) chains.set(row.root, [row.user_id, ...(chains.get(row.root) ?? []).filter((id) => id !== row.user_id)]);
+  return chains;
+}
+
 /** The people to tell first about a time matter: the attendance lead and the direct manager (or just the manager). */
 export async function timeNoticeUserIds(executor: Db, employeeId: string): Promise<string[]> {
   const [lead, chain] = await Promise.all([attendanceLeadUserId(executor, employeeId), managerChainUserIds(executor, employeeId)]);

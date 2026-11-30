@@ -26,7 +26,7 @@ export async function uploadEvidence(files: File[]): Promise<{ ok: true; ids: st
 }
 
 /** The screenshot picker: JPG or PNG up to 5 MB, three at most. `required` only labels it; the server insists too. */
-export function EvidenceField({ id, label, required = true, onFiles, children }: { id: string; label: string; required?: boolean; onFiles: (files: File[]) => void; children?: React.ReactNode }) {
+export function EvidenceField({ id, label, required = true, onFiles, children, note = "Only you, your leads and HR can open it, and it is deleted 90 days after the decision." }: { id: string; label: string; required?: boolean; onFiles: (files: File[]) => void; children?: React.ReactNode; /** Who can open it and how long it is kept. */ note?: string }) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>
@@ -52,7 +52,7 @@ export function EvidenceField({ id, label, required = true, onFiles, children }:
         }}
       />
       <p className="text-xs text-muted-foreground">
-        {children} A JPG or PNG up to 5 MB, three at most. Crop it to what matters. <strong>Never include client or patient information.</strong> Only you, your leads and HR can open it, and it is deleted 90 days after the decision.
+        {children} A JPG or PNG up to 5 MB, three at most. Crop it to what matters. <strong>Never include client or patient information.</strong> {note}
       </p>
     </div>
   );

@@ -20,6 +20,7 @@ import { offersPermissions } from "@/modules/offers/permissions";
 import { onboardingPermissions } from "@/modules/onboarding/permissions";
 import { orgPermissions } from "@/modules/org/permissions";
 import { privacyPermissions } from "@/modules/privacy/permissions";
+import { projectsPermissions } from "@/modules/projects/permissions";
 import { demographicsPermissions } from "@/modules/demographics/permissions";
 import { peoplePermissions } from "@/modules/people/permissions";
 import { recruitingPermissions } from "@/modules/recruiting/permissions";
@@ -66,6 +67,7 @@ export const PERMISSIONS = {
   ...assetsPermissions,
   ...credentialsPermissions,
   ...supportPermissions,
+  ...projectsPermissions,
   ...helpPermissions,
   ...incidentsPermissions,
   ...analyticsPermissions,
@@ -83,6 +85,8 @@ export type AuthzUser = {
   payrollAccess?: PayrollLevel | null;
   /** Named individually (privacy incident inbox); a role never grants it. */
   isPrivacyOfficer?: boolean;
+  /** Picked by a Super Admin to work the Support desk's own queue; a role never grants it. */
+  isSupportAgent?: boolean;
   /** Picked by a Super Admin to record calls (never a guest); a role never grants it. */
   canRecordCalls?: boolean;
   /** A client guest: no roles, Messages only (see requireUser). */
@@ -136,6 +140,7 @@ function grantedScopes(user: AuthzUser, rule: PermissionRule): Scope[] {
     if (scope) scopes.push(scope);
   }
   if (user.isPrivacyOfficer && rule.alsoFlag?.privacy_officer) scopes.push(rule.alsoFlag.privacy_officer);
+  if (user.isSupportAgent && rule.alsoFlag?.support_agent) scopes.push(rule.alsoFlag.support_agent);
   if (user.isGuest && rule.alsoFlag?.guest) scopes.push(rule.alsoFlag.guest);
   return scopes.sort((a, b) => rank(b) - rank(a));
 }

@@ -214,6 +214,22 @@ CSV and Excel import, API pull, reconciliation, go-live checklist.
 - Imports are previewed first, committed in one transaction, and rolled back by archiving, never deleting.
 - `talenthr:pull` refuses to run unless `ELEVATE_ENV=production`; the API key lives only in a git-ignored env file.
 
+### Support desk — `docs/modules/support-desk.md`
+Tickets from VAs (`/support`), the handler queue (`/support-desk`) and its settings. Replaced Contact support and technical issue reports.
+
+- Ticket text is encrypted; notifications, audit rows and email never carry it. An internal note never reaches the requester.
+- `hours` and `internet_power` tickets go to the person's time chain, the rest to support agents (`core.users.is_support_agent`, a Super Admin picks); HR handles any. Nobody handles their own.
+- A ticket never changes hours. Times show in Arizona and Manila for everyone.
+
+### Projects (boards) — `docs/modules/projects.md`
+Boards for internal staff (`/projects`, list, calendar and timeline views), My tasks (`/tasks`), board templates (`/settings/board-templates`) and tasks made from support tickets.
+
+- Every read and write goes through `boardAccess` (member AND active staff) or `cardAccess` (member, or the card's assignee). A new action needs one of them.
+- A contractor/VA assigned to a card sees only that card (`AssigneeCard`: title, dates, priority, checklist, every comment), never the board, description, labels or files. The person who sent a ticket cannot be assigned to its task and learns nothing about it.
+- Titles and names are plain text; descriptions, checklist items and comments are encrypted. Notices and audit rows hold no card text. No email, no Realtime. Nothing is deleted, except that removing a card file destroys the stored file (owner decision 2026-11-28).
+- A saved template is read by everyone who can make a board: only HR or Super Admin on that board saves one, and it copies titles, labels, checklists and due offsets only, never descriptions, comments, files, people or ticket tasks.
+- A task's start date is never after its due date: `updateCard` applies `orderedDates` for every screen.
+
 ### Invitations, certificates, deactivation, support, anniversaries — `docs/modules/people-admin.md`
 Invitation roles, Certificates, account deactivation, Contact support, anniversary reminders.
 

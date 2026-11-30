@@ -95,24 +95,115 @@ export const SHOTS: Shot[] = [
   },
   {
     article: "ask-for-help",
-    file: "01-contact-support",
-    alt: "Open Contact support, then click Send a request to support.",
+    file: "01-support",
+    alt: "Open Support, then click New ticket.",
     role: "employee",
     path: "/support",
-    ready: (p) => p.getByRole("heading", { name: "Contact support", level: 1 }),
-    highlight: (p) => [p.getByRole("button", { name: "Send a request to support" })],
+    ready: (p) => p.getByRole("heading", { name: "Support", level: 1 }),
+    highlight: (p) => [p.getByRole("button", { name: "New ticket" })],
   },
   {
     article: "ask-for-help",
-    file: "02-support-form",
-    alt: "The support form: choose a topic, add a short title and the details.",
+    file: "02-new-ticket",
+    alt: "The new ticket form: what you need help with, a title, what happened and a screenshot.",
     role: "employee",
-    path: "/support",
-    ready: (p) => p.getByRole("button", { name: "Send a request to support" }),
-    prepare: async (p) => {
-      await p.getByRole("button", { name: "Send a request to support" }).click();
-      await p.getByLabel("What is it about?").waitFor();
+    path: "/support?category=hours",
+    viewport: { width: 1280, height: 1100 },
+    ready: (p) => p.getByRole("button", { name: "Send ticket" }),
+  },
+  {
+    article: "work-the-support-desk",
+    file: "01-desk",
+    alt: "The Support desk: your tickets, with when a reply is due.",
+    role: "team_lead",
+    path: "/support-desk",
+    ready: (p) => p.getByRole("heading", { name: "Support desk", level: 1 }),
+  },
+  {
+    article: "use-project-boards",
+    file: "01-projects",
+    alt: "Projects: your boards, with how many tasks are open.",
+    role: "hr_admin",
+    path: "/projects",
+    ready: (p) => p.getByRole("link", { name: "Hiring drive" }),
+    highlight: (p) => [p.getByRole("button", { name: "New board" })],
+  },
+  {
+    article: "use-project-boards",
+    file: "02-board",
+    alt: "A board with its columns and tasks.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return (await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!;
     },
+    ready: (p) => p.getByRole("heading", { name: "Hiring drive", level: 1 }),
+  },
+  {
+    article: "use-project-boards",
+    file: "03-task",
+    alt: "A task open in the side panel.",
+    role: "hr_admin",
+    viewport: { width: 1280, height: 1100 },
+    path: async (page) => {
+      await page.goto("/projects");
+      await page.goto((await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!);
+      return (await page.getByRole("link", { name: "Collect signed forms" }).getAttribute("href"))!;
+    },
+    ready: (p) => p.getByRole("dialog", { name: "Collect signed forms" }),
+  },
+  {
+    article: "use-project-boards",
+    file: "04-template",
+    alt: "New board, starting from the Offboarding template with its tasks and due dates.",
+    role: "hr_admin",
+    path: "/projects",
+    viewport: { width: 1280, height: 900 },
+    ready: (p) => p.getByRole("button", { name: "New board" }),
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "New board" }).click();
+      await p.getByLabel("Start from").selectOption({ label: "Offboarding" });
+      await p.getByLabel("Board name").fill("Offboarding in December");
+      await p.getByText("Collect equipment").waitFor();
+    },
+  },
+  {
+    article: "use-project-boards",
+    file: "05-calendar",
+    alt: "The calendar tab, with tasks on their due dates.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return `${(await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!}?view=calendar`;
+    },
+    ready: (p) => p.getByRole("group", { name: "Calendar" }),
+  },
+  {
+    article: "use-project-boards",
+    file: "06-timeline",
+    alt: "The timeline tab, with a bar for each task from start to due date.",
+    role: "hr_admin",
+    path: async (page) => {
+      await page.goto("/projects");
+      return `${(await page.getByRole("link", { name: "Hiring drive" }).getAttribute("href"))!}?view=timeline`;
+    },
+    ready: (p) => p.getByRole("group", { name: "Timeline", exact: true }),
+  },
+  {
+    article: "your-tasks",
+    file: "01-my-tasks",
+    alt: "My tasks, grouped by when they are due.",
+    role: "employee",
+    path: "/tasks",
+    ready: (p) => p.getByRole("link", { name: "Collect signed forms" }),
+  },
+  {
+    article: "handle-support-requests",
+    file: "01-support-settings",
+    alt: "Support desk settings: first reply targets and support agents.",
+    role: "super_admin",
+    path: "/settings/support",
+    ready: (p) => p.getByRole("heading", { name: "Support desk settings", level: 1 }),
   },
 
   // People
@@ -403,14 +494,6 @@ export const SHOTS: Shot[] = [
     role: "super_admin",
     path: "/settings/roles",
     ready: (p) => p.getByRole("heading", { name: "Roles and access", level: 1 }),
-  },
-  {
-    article: "handle-support-requests",
-    file: "01-support-inbox",
-    alt: "The support inbox, with the open requests.",
-    role: "hr_admin",
-    path: "/support",
-    ready: (p) => p.getByRole("heading", { name: "Contact support", level: 1 }),
   },
   {
     article: "handle-privacy-incidents",
@@ -749,20 +832,6 @@ export const SHOTS: Shot[] = [
     targets: { "reason": (p) => p.getByLabel("Reason").first(), "proof": (p) => p.getByLabel(/Screenshots as proof/).first() },
   },
   {
-    article: "report-a-clock-problem",
-    file: "01-report-issue",
-    alt: "Report a technical issue: what went wrong, and a screenshot.",
-    role: "employee",
-    path: "/attendance",
-    viewport: { width: 1280, height: 1100 },
-    ready: (p) => p.getByRole("heading", { name: "Attendance", level: 1 }),
-    prepare: async (p) => {
-      await p.getByRole("button", { name: "Report a technical issue" }).first().click();
-      await p.getByLabel("What went wrong?").waitFor();
-    },
-    targets: { "what went wrong": (p) => p.getByLabel("What went wrong?"), "screenshot": (p) => p.getByLabel(/Screenshot of the problem/) },
-  },
-  {
     article: "ask-for-extra-hours",
     file: "01-ask-extra-hours",
     alt: "Ask to work extra hours: the client, the time, who approved it, and a screenshot.",
@@ -1005,15 +1074,6 @@ export const SHOTS: Shot[] = [
     viewport: { width: 1280, height: 1250 },
     ready: (p) => p.getByText("Rules apply per team").first(),
     targets: { "allowed IPs": (p) => p.getByLabel("Allowed IP addresses or ranges (one per line)").first(), "idle prompt": (p) => p.getByLabel("Idle prompt after (minutes)").first(), "late grace": (p) => p.getByLabel("Late and early-leave grace (minutes)").first(), "selfie": (p) => p.getByLabel(/Require a selfie/).first(), "Save rules": (p) => p.getByRole("button", { name: "Save rules" }).first() },
-  },
-  {
-    article: "handle-technical-issue-reports",
-    file: "01-issues",
-    alt: "Technical issues: your reports and all reports.",
-    role: "hr_admin",
-    path: "/attendance?tab=issues",
-    ready: (p) => p.getByRole("heading", { name: "Attendance", level: 1 }),
-    targets: { "all reports": (p) => p.getByText("All reports").first() },
   },
   {
     article: "check-training-status",

@@ -628,5 +628,60 @@
     "article": "how-payroll-works",
     "file": "01-menu.png",
     "alt": "The left menu for a Preparer or Approver: Payroll under Admin. The Runs tab lists each run with its period and status."
+  },
+  {
+    "article": "ask-for-help",
+    "file": "01-support.png",
+    "alt": "Open Support, then click New ticket."
+  },
+  {
+    "article": "ask-for-help",
+    "file": "02-new-ticket.png",
+    "alt": "The new ticket form: what you need help with, a title, what happened and a screenshot."
+  },
+  {
+    "article": "work-the-support-desk",
+    "file": "01-desk.png",
+    "alt": "The Support desk: your tickets, with when a reply is due."
+  },
+  {
+    "article": "handle-support-requests",
+    "file": "01-support-settings.png",
+    "alt": "Support desk settings: first reply targets and support agents."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "01-projects.png",
+    "alt": "Projects: your boards, with how many tasks are open."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "03-task.png",
+    "alt": "A task open in the side panel."
+  },
+  {
+    "article": "your-tasks",
+    "file": "01-my-tasks.png",
+    "alt": "My tasks, grouped by when they are due."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "02-board.png",
+    "alt": "A board with its columns and tasks."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "04-template.png",
+    "alt": "New board, starting from the Offboarding template with its tasks and due dates."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "05-calendar.png",
+    "alt": "The calendar tab, with tasks on their due dates."
+  },
+  {
+    "article": "use-project-boards",
+    "file": "06-timeline.png",
+    "alt": "The timeline tab, with a bar for each task from start to due date."
   }
 ]

@@ -2,6 +2,8 @@ import "server-only";
 import { DEFAULT_TIMEZONE, SECONDARY_TIMEZONE, formatInZone } from "@/lib/time";
 import { purgeShots, rebuildActivityMinutes, runTrackerOfflineAlerts } from "@/modules/activity/jobs";
 import { purgeEvidence, purgeSelfies, rebuildAttendanceDays, runExtraHoursReminders, runHrApprovalSummary, runLeadApprovalReminders, runMissedClockouts, runOverbreakAlerts, runQuietSessionAlerts, runWeeklyExtraHoursNotice } from "@/modules/attendance/jobs";
+import { purgeCardUploads, runCardDueReminders } from "@/modules/projects/jobs";
+import { purgeSupportFiles, runSupportSweep } from "@/modules/support/jobs";
 import { runAckReminders } from "@/modules/announcements/jobs";
 import { purgeOrphanContentFiles } from "@/modules/announcements/content-files";
 import { listJibbleImportPeople, reportJibbleImport, runJibbleImport, type ImportRun } from "@/modules/jibble/import";
@@ -101,7 +103,7 @@ export const documentPendingCleanup = inngest.createFunction(
 /** Daily at 1:30 AM: acknowledgment reminders (3 days before, the due day, weekly while overdue). */
 export const acknowledgmentReminders = inngest.createFunction(
   { id: "acknowledgment-reminders", triggers: { cron: `TZ=${DEFAULT_TIMEZONE} 30 1 * * *` } },
-  async ({ step }) => step.run("remind", () => track("acknowledgment-reminders", () => runAckReminders(todayInZone()))),
+  async ({ step }) => step.run("remind", () => track("acknowledgment-reminders", async () => ({ acknowledgments: await runAckReminders(todayInZone()), cardsDue: await runCardDueReminders(todayInZone()) }))),
 );
 
 /** Weekdays at 8:00 AM Manila time: queue the daily digest for people with unread notifications. */
@@ -213,7 +215,13 @@ export const quietSessionAlerts = inngest.createFunction(
 /** Daily at 2:50 AM: delete time-claim screenshots 90 days after the decision (and ones never attached). */
 export const evidencePurge = inngest.createFunction(
   { id: "evidence-purge", triggers: { cron: `TZ=${DEFAULT_TIMEZONE} 50 2 * * *` } },
-  async ({ step }) => step.run("purge", () => track("evidence-purge", () => purgeEvidence())),
+  async ({ step }) => step.run("purge", () => track("evidence-purge", async () => ({ claims: await purgeEvidence(), support: await purgeSupportFiles(), cards: await purgeCardUploads() }))),
+);
+
+/** Every 30 minutes: overdue notices for support tickets, and closing the ones resolved a week ago. */
+export const supportSweep = inngest.createFunction(
+  { id: "support-sweep", triggers: { cron: "*/30 * * * *" } },
+  async ({ step }) => step.run("sweep", () => track("support-sweep", () => runSupportSweep())),
 );
 
 /** Sends waiting clock calls to Jibble: right away when a clock event asks, and every 15 minutes as a safety sweep (retries). */
@@ -404,4 +412,4 @@ export const chatAccessNotices = inngest.createFunction(
   async ({ step }) => step.run("notices", () => track("chat-access-notices", () => runChatAccessNotices())),
 );
 
-export const functions = [documentExpiryReminders, credentialReminders, learnAssign, learnRemind, learnSync, learnPurge, anniversaryReminders, documentPendingCleanup, acknowledgmentReminders, dailyDigest, emailSender, leaveExpiry, holidaySync, leaveRequestReminders, attendanceRebuild, missedClockouts, overbreakAlerts, autoStop, selfiePurge, trackerRollup, trackerShotPurge, trackerOfflineAlerts, quietSessionAlerts, evidencePurge, jibbleMirror, jibblePeopleSync, jibbleComparison, jibbleImport, jibbleRepair, jibbleUnmatched, extraHoursReminders, extraHoursWeekly, approvalReminders, approvalSummary, healthCheck, candidateEmailSender, recruitingRetention, esignReminders, esignSealSweep, offboardingSeparations, checklistSync, checklistReminders, earlyReviews, reviewReminders, safevoiceNotify, analyticsNightly, importPurge, chatChannelSync, chatDigest, callsDaily, chatAccessNotices];
+export const functions = [documentExpiryReminders, credentialReminders, learnAssign, learnRemind, learnSync, learnPurge, anniversaryReminders, documentPendingCleanup, acknowledgmentReminders, dailyDigest, emailSender, leaveExpiry, holidaySync, leaveRequestReminders, attendanceRebuild, missedClockouts, overbreakAlerts, autoStop, selfiePurge, trackerRollup, trackerShotPurge, trackerOfflineAlerts, quietSessionAlerts, evidencePurge, supportSweep, jibbleMirror, jibblePeopleSync, jibbleComparison, jibbleImport, jibbleRepair, jibbleUnmatched, extraHoursReminders, extraHoursWeekly, approvalReminders, approvalSummary, healthCheck, candidateEmailSender, recruitingRetention, esignReminders, esignSealSweep, offboardingSeparations, checklistSync, checklistReminders, earlyReviews, reviewReminders, safevoiceNotify, analyticsNightly, importPurge, chatChannelSync, chatDigest, callsDaily, chatAccessNotices];

@@ -500,3 +500,9 @@ export async function lateClockOutsReplacedBy(employeeId: string, proposed: Prop
   const session = replayClock(existing).sessions.find((s) => s.startAt < at && s.endAt !== null && s.endAt > at);
   return session?.endEventId ? [session.endEventId] : [];
 }
+
+/** Marks proof screenshots deleted when another module removed their files (the Support desk, for the ones carried into tickets). */
+export async function markEvidencePurged(paths: readonly string[], now: Date): Promise<void> {
+  if (paths.length === 0) return;
+  await db.update(correctionEvidence).set({ purgedAt: now }).where(and(inArray(correctionEvidence.storagePath, [...paths]), isNull(correctionEvidence.purgedAt)));
+}

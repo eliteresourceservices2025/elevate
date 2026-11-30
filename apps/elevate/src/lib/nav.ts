@@ -1,6 +1,7 @@
 import {
   Activity,
   BookOpen,
+  Headset,
   LifeBuoy,
   PencilRuler,
   ShieldAlert,
@@ -20,6 +21,7 @@ import {
   PenLine,
   Settings,
   ShieldQuestion,
+  SquareKanban,
   Sparkles,
   Star,
   UserPlus,
@@ -33,6 +35,7 @@ import {
   Hourglass,
   GraduationCap,
   ListChecks,
+  ListTodo,
   Receipt,
   UsersRound,
   Wallet,
@@ -53,6 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, description: "Your day at a glance." },
       { href: "/messages", label: "Messages", icon: MessageSquare, description: "Chat with your team and groups." },
+      { href: "/tasks", label: "My tasks", icon: ListTodo, description: "Tasks assigned to you.", access: { action: "projects.my_tasks", scopes: ["own"] } },
       { href: "/approvals", label: "Approvals", icon: CheckCheck, description: "Requests and hours waiting for your decision.", access: [{ action: "timeoff.approve", scopes: ["all", "team"] }, { action: "attendance.approve_correction", scopes: ["all", "team"] }, { action: "extra_hours.decide", scopes: ["all", "team"] }, { action: "hours.approve", scopes: ["all", "team"] }] },
     ],
   },
@@ -125,7 +129,9 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Speak up",
     items: [
       { href: "/incidents", label: "Privacy incidents", icon: ShieldAlert, description: "Report a privacy or security mistake or worry; the privacy team handles reports here." },
-      { href: "/support", label: "Contact support", icon: LifeBuoy, description: "Something not working in ELEVATE? Ask for help." },
+      { href: "/projects", label: "Projects", icon: SquareKanban, description: "Boards and tasks for internal staff.", access: { action: "projects.use", scopes: ["all"] } },
+      { href: "/support", label: "Support", icon: LifeBuoy, description: "Something not working, or a problem with your hours? Send a ticket." },
+      { href: "/support-desk", label: "Support desk", icon: Headset, description: "Answer the tickets that come to you.", access: [{ action: "support.handle", scopes: ["team", "all"] }, { action: "support.handle_desk", scopes: ["all"] }] },
     ],
   },
 ];

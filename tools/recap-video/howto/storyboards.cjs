@@ -214,7 +214,7 @@ module.exports = [
     id: "ask-for-a-time-correction",
     title: "Ask for a time correction",
     subtitle: "Fix a clock mistake with a request and proof.",
-    outroSay: "You can cancel a request that is still waiting. If it was your internet, your device or Jibble, also report a technical issue.",
+    outroSay: "You can cancel a request that is still waiting. If it was your internet, your device or Jibble, also send a ticket from Support.",
     steps: [
       S("ask-for-a-time-correction/01-ask-correction", null, "Attendance, then Ask for a correction", "Click Attendance in the left menu. Then click Ask for a correction."),
       S("ask-for-a-time-correction/01-ask-correction", "reason", "Say what happened and why", "Choose what you forgot, for example to clock out. Fill in the time, and write the reason."),

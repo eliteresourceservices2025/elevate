@@ -11,6 +11,7 @@ import { credentialCounts } from "@/modules/credentials/queries";
 import { getTrainingCounts } from "@/modules/learn/queries";
 import { jobHealth } from "@/modules/health/service";
 import { listMyTasks } from "@/modules/onboarding/queries";
+import { countDesk } from "@/modules/support/ticket-queries";
 import { timeDownlineEmployeeIds, todayInZone } from "@/modules/org/service";
 import { countPendingChangeRequests } from "@/modules/people/queries";
 import { listReviews } from "@/modules/reviews/queries";
@@ -52,7 +53,7 @@ export async function getAttention(lens: Lens): Promise<AttentionItem[]> {
   const items: AttentionItem[] = [];
   const add = (item: AttentionItem) => items.push(item);
 
-  const [working, review, changes, tasks, reviews, jobs, onboarding, expiring, certs, training] = await Promise.all([
+  const [working, review, changes, tasks, reviews, jobs, onboarding, expiring, certs, training, tickets] = await Promise.all([
     orFallback(async () => (await listWorkingNow()).rows, []),
     orFallback(async () => (await getTeamReview()).pending, 0),
     orFallback(() => countPendingChangeRequests(), 0),
@@ -63,7 +64,12 @@ export async function getAttention(lens: Lens): Promise<AttentionItem[]> {
     documentCounts(user),
     orFallback(() => credentialCounts(), { expired: 0, expiring: 0 }),
     orFallback(() => getTrainingCounts(), []),
+    // Counts only; someone with no desk queue gets the fallback.
+    orFallback(() => countDesk(), { waiting: 0, overdue: 0 }),
   ]);
+
+  if (tickets.waiting > 0)
+    add({ id: "support-tickets", severity: tickets.overdue > 0 ? "urgent" : "warn", title: `${plural(tickets.waiting, "ticket is", "tickets are")} waiting for you${tickets.overdue > 0 ? ` · ${tickets.overdue} overdue` : ""}`, href: "/support-desk", lenses: ["admin", "hr", "team_lead", "my_work", "executive", "recruiter"] });
 
   const longOpen = working.filter((w) => w.longOpen).length;
   if (longOpen > 0) add({ id: "long-open", severity: "urgent", title: `${plural(longOpen, "person has", "people have")} been clocked in for over 12 hours`, detail: "Check for a missed clock-out.", href: "/team-attendance", lenses: ["admin", "hr", "team_lead"] });

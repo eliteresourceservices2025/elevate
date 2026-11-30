@@ -49,6 +49,7 @@ export const JOBS: Record<string, JobInfo> = {
   "tracker-offline-alerts": { label: "ELEVATE Tracker offline alerts", everyMinutes: 30 },
   "quiet-session-alerts": { label: "Quiet session alerts", everyMinutes: 30 },
   "evidence-purge": { label: "Screenshot proof cleanup", everyMinutes: DAILY },
+  "support-sweep": { label: "Support tickets: overdue and auto-close", everyMinutes: 30 },
   "jibble-mirror": { label: "Sending clock calls to Jibble", everyMinutes: 15 },
   "jibble-repair": { label: "Jibble repair", everyMinutes: 30 },
   "jibble-import": { label: "Importing hours from Jibble", everyMinutes: 30 },

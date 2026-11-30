@@ -136,7 +136,7 @@ module.exports = {
       ],
       watch: "Jibble is for screenshots only. If Jibble is down, the ELEVATE clock is not affected.",
       pic: "check-the-jibble-link/01-jibble",
-      guide: "Handle technical issue reports, Check the Jibble link",
+      guide: "Work the Support desk, Check the Jibble link",
       say: "When someone cannot clock because of a technical problem, they send a report with a screenshot. It helps you see what happened, but hours are fixed by a correction. The Jibble page shows whether the link is healthy and who is not matched. Never copy Jibble screenshots or hours into ELEVATE.",
       ask: "How would you know the Jibble link is paused?",
       minutes: 3,

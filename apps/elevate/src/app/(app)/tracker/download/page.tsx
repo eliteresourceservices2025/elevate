@@ -68,7 +68,7 @@ export default async function TrackerDownloadPage({ searchParams }: PageProps<"/
 
       <section aria-label="System requirements" className="text-sm text-muted-foreground">
         <h2 className="text-base font-semibold text-foreground">System requirements</h2>
-        <p>Windows 10 version 21H2 or newer, or macOS 12 or newer. Need help? Use Contact support from Settings.</p>
+        <p>Windows 10 version 21H2 or newer, or macOS 12 or newer. Need help? Send a ticket from Support in the menu.</p>
       </section>
 
       <ReleaseList releases={data.releases} filter={filter} zone={zone} />
