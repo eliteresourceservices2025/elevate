@@ -287,7 +287,11 @@ describe("setting FTE on the rates", () => {
     as(preparer);
     expect((await getRates()).find((r) => r.lineKey === keyI)).toMatchObject({ basis: "per_fte", fte: null, monthly: "1,500.00" });
 
-    const audit = JSON.stringify(await rows(sql`select * from ops.audit_log where action in ('payroll.line.set_fte', 'payroll.line.create') and actor_user_id = ${preparer.id}`));
+    // Only what the row says, without random ids and timestamps (a uuid can contain "1500" by chance).
+    const audit = JSON.stringify(await rows(sql`select action, before, after, metadata from ops.audit_log where action in ('payroll.line.set_fte', 'payroll.line.create') and actor_user_id = ${preparer.id}`)).replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+      "<id>",
+    );
     expect(audit).toContain("payroll.line.set_fte");
     expect(audit).not.toMatch(/fte[^a-z]*(50|100)\b|1500|150000|1,500/i);
     const log = await rows<{ detail_enc: string }>(sql`select detail_enc from payroll.pay_change_log where line_key = ${keyA} and action = 'line_updated'`);
