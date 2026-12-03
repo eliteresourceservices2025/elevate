@@ -46,7 +46,7 @@ const { createPayLine, updatePayLine, endPayLine, withdrawPayLine, tidyDoubledRa
 const { markRunAsTest, archivePayRun, restorePayRun, releaseStatements } = actions;
 const { updateRunPeople, removePersonFromRun, restorePersonToRun, applyJibbleTimesheet, confirmAllSuggestions } = actions;
 const { saveTimesheetUpload } = await import("@/modules/payroll/timesheet-import");
-const { refreshSuggestions, confirmSuggestion, assignSuggestion, submitRun, sendBackRun, unapproveRun, approveRun, exportRemitlyList, markPaid } = actions;
+const { refreshSuggestions, confirmSuggestion, assignSuggestion, submitRun, sendBackRun, unapproveRun, approveRun, exportRemitlyList, markPaid, setPaymentStatus } = actions;
 const { setPayrollAccess } = await import("@/modules/settings/actions");
 const { getWorksheet } = await import("@/modules/payroll/queries");
 const { getPayrollHistory, getHistoryFilterOptions } = await import("@/modules/payroll/history-queries");
@@ -276,6 +276,9 @@ describe("the completeness test: one full cycle writes every kind of change", ()
     as(preparer);
     ok(await exportRemitlyList({ runId }), "export");
     for (const emp of [empA, empB]) ok(await markPaid({ runId, employeeId: emp, reference: `RMT-HIST-${uniq("r")}`, paidOn: "2030-12-30" }), "mark paid");
+    // The bank says the first payment arrived (owner decision 2026-12-03).
+    const [{ id: paymentId }] = (await db.execute(sql`select id from payroll.pay_payments where run_id = ${runId} and employee_id = ${empA} order by created_at desc limit 1`)) as unknown as { id: string }[];
+    ok(await setPaymentStatus({ runId, employeeId: empA, paymentId, status: "cleared" }), "bank status");
     // The Approver releases the statements, and only then can the person open theirs.
     as(approver);
     ok(await releaseStatements({ runId }), "release statements");

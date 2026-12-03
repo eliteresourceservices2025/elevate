@@ -1,6 +1,8 @@
 import { EXTRA_KEYS } from "./calculate";
 import {
+  BANK_STATUS_LABELS,
   EXTRA_KEY_ITEM,
+  PAYMENT_GROUP_LABELS,
   HISTORY_LABELS as H,
   OT_SETTING_KEYS,
   PAY_ITEM_LABELS,
@@ -187,6 +189,10 @@ export function describeChange(action: ChangeAction, detail: Json, names: NameLo
       break;
     case "list_exported":
       facts.push(...fact(H.rows, detail.rows));
+      if (detail.group === "internal" || detail.group === "contractors") facts.push({ label: H.list, value: PAYMENT_GROUP_LABELS[detail.group] });
+      break;
+    case "payment_status_set":
+      if (detail.status === "pending" || detail.status === "cleared" || detail.status === "failed") facts.push({ label: H.bankStatus, value: BANK_STATUS_LABELS[detail.status] });
       break;
     case "run_cancelled":
       facts.push(...fact(H.reason, detail.reason), ...fact(H.lines, detail.lines));

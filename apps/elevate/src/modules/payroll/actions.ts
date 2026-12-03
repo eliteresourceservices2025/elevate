@@ -28,7 +28,7 @@ import { readJibbleTimesheet } from "./jibble/timesheet";
 import { MAX_XLSX_BYTES, XlsxError } from "./jibble/xlsx";
 import { applyTimesheet, confirmAllSuggestions as confirmAll, discardTimesheet, saveTimesheetUpload } from "./timesheet-import";
 import { approve, sendBack, submit, unapprove } from "./approval";
-import { recordPayment, remitlyList } from "./payments";
+import { recordPayment, recordPaymentStatus, remitlyList } from "./payments";
 import {
   applyTimesheetSchema,
   approveRunSchema,
@@ -36,6 +36,7 @@ import {
   discardTimesheetSchema,
   exportRemitlySchema,
   markPaidSchema,
+  paymentStatusSchema,
   sendBackRunSchema,
   unapproveRunSchema,
   submitRunSchema,
@@ -833,8 +834,24 @@ export async function exportRemitlyList(input: unknown): Promise<ActionResult<{ 
     if (!parsed.success) return fail(BAD_REQUEST);
     if (!(await allowRequest("download", actor.id))) return fail("Too many downloads. Wait a few minutes and try again.");
 
-    const built = await db.transaction((tx) => remitlyList(tx, actor, parsed.data.runId));
+    const built = await db.transaction((tx) => remitlyList(tx, actor, parsed.data.runId, parsed.data.group));
     return { ok: true, data: built } as const;
+  });
+}
+
+/** Sets where a recorded payment stands at the bank: pending, cleared or failed (with an optional reason). Preparers and Approvers. */
+export async function setPaymentStatus(input: unknown): Promise<ActionResult> {
+  const actor = await requireUser();
+
+  return runAction(async () => {
+    await authorize(actor, "payroll.mark_paid");
+
+    const parsed = paymentStatusSchema.safeParse(input);
+    if (!parsed.success) return fail(badRequestOf(parsed.error));
+
+    await db.transaction((tx) => recordPaymentStatus(tx, actor, parsed.data));
+    refreshedRun(parsed.data.runId);
+    return { ok: true, data: undefined } as const;
   });
 }
 

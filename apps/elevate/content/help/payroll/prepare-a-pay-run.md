@@ -4,7 +4,7 @@ summary: For Preparers. Set the rates, add pay lines, start a run for a pay peri
 category: payroll
 audience: payroll
 order: 2
-updated: 2026-11-12
+updated: 2026-12-03
 ---
 
 This guide is for people a Super Admin chose as a **Preparer**. If you do not see **Payroll** under **Admin** in the left menu, you have not been chosen, and you cannot open these pages. All names and amounts in this guide and its pictures are made up. For the big picture first, read "How payroll works".
@@ -156,7 +156,16 @@ When the run is approved, the **Payment** section appears at the bottom.
 
 Type the **Remitly reference**. **Sent on** is the day and time (Arizona time, MST) you sent it in Remitly: it starts at now, and the **Today**, **Tomorrow** and **Next Tuesday** buttons or the calendar set another day, including a later one. If Remitly shows when the money should arrive, fill **Expected to arrive** (the date, and the time if you know it; it can be left empty). It starts in Arizona time; if Remitly gave you Manila time, change the time zone beside it and ELEVATE shows the same moment on the Arizona clock. Only payroll staff see the expected date; the contractor's statement shows the sent date. If you want the dollars kept with the payment, type them under **Amount paid in dollars (optional)**, for example 351.66. ELEVATE only records them: it converts nothing and does not check them against the pesos. Then click **Mark paid**. To fix a mistake, click **Correct** and save the right reference or dollars (leave the dollars blank to clear them).
 
-The **Payment** table shows each person's **Client**, **Status**, **Remitly reference** and **Paid (USD)**, and the dollars paid for the whole run at the top. Click a column title to sort by it, and click it again to reverse the order. On a phone, use **Sort by**. The first sort is by **Person**, A to Z. **Status** puts the people not paid yet first, and the people with no payment date or no dollars always stay at the end.
+The **Payment** table shows each person's **Client**, **Status**, **Remitly reference** and **Paid (USD)**, and the dollars paid for the whole run at the top. Click a column title to sort by it, and click it again to reverse the order. On a phone, use **Sort by**. The first sort is by **Person**, A to Z. **Status** puts the work left first: not paid yet, then failed, pending and cleared. The people with no payment date or no dollars always stay at the end of those sorts.
+
+**Has the money arrived?** Each payment has a colour in **Paid (USD)** and on its **Status**, always with a word:
+
+- **Pending** (yellow): sent in Remitly, not confirmed yet. Every new payment starts here.
+- **Cleared** (green): it reached the person's bank.
+- **Failed** (red): it bounced or came back.
+
+Click the coloured **Paid (USD)** box and choose **Cleared** once Remitly or the person confirms it arrived. Choose **Failed…** if it came back, and type what happened if you know (for example "account closed"; never bank details). A failed payment stays red, and the top of the section says how many failed. To fix one, click **Pay again** on that row, pay them again in Remitly and save the new reference: the new payment starts as **Pending**. Fixing a typo with **Correct** keeps a **Cleared** payment green. The top of each list counts them, for example "40 of 43 paid · 36 cleared · 3 pending · 1 failed". The run stays **Paid** either way. Contractors never see these colours. Viewers see the colour and the word, but not the reference, the dollars or the reason.
+**Two lists.** When a run has people paid per FTE (the internal team), the **Payment** section shows two lists: **Contractors** and **Internal team (paid per FTE)**. Each has its own counts and its own download button (**Download contractors list**, **Download internal team list**), so you can pay each batch on its own. A run with nobody paid per FTE shows one list and one **Download Remitly list** button.
 
 **Which amount do I pay?** Pay each person their **Total payable compensation**, marked **Pay this** on the run. It is the amount on the Remitly list. **Gross** is only the pay before reimbursements, bonuses, adjustments and deductions, so do not pay from it. The (i) beside each name says the same.
 

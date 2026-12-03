@@ -386,6 +386,36 @@ test("take the payroll Help center screenshots", async ({ browser }) => {
     await expect(prepPage.getByText("Everyone on this run is paid.")).toBeVisible();
     await snap(prepPage, "prepare-a-pay-run", "12-all-paid", "Everyone on the run is paid: the run is now Paid.", { viewport: { width: 1280, height: 1000 }, scrollStart: payment });
 
+    // Where the payment stands at the bank: the demo run has one person, so their payment is set to Failed with a reason, which
+    // shows the red colour, the reason and Pay again. (The first picture already shows a Pending one.)
+    const pill = prepPage.getByRole("button", { name: /^At the bank: / }).first();
+    await expect(pill).toHaveAccessibleName(/^At the bank: Pending/);
+    await pill.click();
+    await prepPage.getByRole("menuitem", { name: "Failed…" }).click();
+    await prepPage.getByRole("dialog").getByLabel("What happened (optional)").fill("Account closed");
+    await prepPage.getByRole("dialog").getByRole("button", { name: "Mark as failed" }).click();
+    await expect(prepPage.getByRole("dialog")).toHaveCount(0);
+    await expect(prepPage.getByText("Failed: Account closed")).toBeVisible();
+    await snap(prepPage, "prepare-a-pay-run", "13-bank-status", "A failed payment: red, with its reason and a Pay again button.", {
+      viewport: { width: 1280, height: 1000 },
+      scrollStart: payment,
+      highlight: [pill, prepPage.getByRole("button", { name: "Pay again" })],
+    });
+    // Paid again: the new payment starts Pending, then the bank confirms it and it is set to Cleared.
+    await prepPage.getByRole("button", { name: "Pay again" }).click();
+    await prepPage.getByRole("dialog").getByLabel("Remitly reference").fill("DEMO-REF-002");
+    await prepPage.getByRole("dialog").getByRole("button", { name: "Mark paid" }).click();
+    await expect(prepPage.getByText("Payment recorded.").first()).toBeVisible();
+    await expect(pill).toHaveAccessibleName(/^At the bank: Pending/);
+    await pill.click();
+    await prepPage.getByRole("menuitem", { name: "Cleared" }).click();
+    await expect(pill).toHaveAccessibleName(/^At the bank: Cleared/);
+    await snap(prepPage, "prepare-a-pay-run", "14-cleared", "The new payment reached the bank: Cleared, in green.", {
+      viewport: { width: 1280, height: 1000 },
+      scrollStart: payment,
+      highlight: [pill],
+    });
+
     // The Approver releases the statements, and only then does the person to be paid read theirs.
     await apprPage.goto(`/payroll/statements/${runId}`);
     await apprPage.getByRole("button", { name: "Release to everyone" }).click();

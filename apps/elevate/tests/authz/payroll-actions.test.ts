@@ -55,7 +55,7 @@ const { updateRunPeople, removePersonFromRun, restorePersonToRun } = await impor
 const { createPayRun, cancelPayRun, savePayItem, dismissPayItem, confirmRunLine, refreshSuggestions, confirmSuggestion, assignSuggestion, submitRun, sendBackRun, unapproveRun, approveRun } =
   await import("@/modules/payroll/actions");
 const { payrollRunsAwaitingApproval, getPayments } = await import("@/modules/payroll/queries");
-const { exportRemitlyList, markPaid } = await import("@/modules/payroll/actions");
+const { exportRemitlyList, markPaid, setPaymentStatus } = await import("@/modules/payroll/actions");
 const { markRunAsTest, archivePayRun, archiveRuns, deleteRuns, restorePayRun, restoreRuns, releaseStatements } = await import("@/modules/payroll/actions");
 
 const LEVELS = [null, "viewer", "approver", "preparer"] as const;
@@ -122,6 +122,10 @@ const testRunCalls: Record<string, () => Promise<{ ok: boolean; error?: string }
   releaseStatements: () => releaseStatements({ runId: RUN_ID }),
   // Paying works for both levels too (owner decision 2026-11-12).
   exportRemitlyList: () => exportRemitlyList({ runId: RUN_ID }),
+  exportRemitlyListInternal: () => exportRemitlyList({ runId: RUN_ID, group: "internal" }),
+  // Bank status of a payment (owner decision 2026-12-03): the same two levels as marking paid.
+  setPaymentStatus: () => setPaymentStatus({ runId: RUN_ID, employeeId: OTHER, paymentId: LINE_KEY, status: "cleared" }),
+  setPaymentStatusFailed: () => setPaymentStatus({ runId: RUN_ID, employeeId: OTHER, paymentId: LINE_KEY, status: "failed", reason: "Account closed" }),
   markPaid: () => markPaid({ runId: RUN_ID, employeeId: OTHER, reference: "RMT-TEST-1", paidOn: "2030-11-20" }),
 };
 
@@ -278,6 +282,13 @@ describe("run input is checked on the server", () => {
     }
     expect(await exportRemitlyList({ runId: "nope" })).toEqual({ ok: false, error: BAD });
     expect(await exportRemitlyList({})).toEqual({ ok: false, error: BAD });
+    expect(await exportRemitlyList({ runId: RUN_ID, group: "everyone" })).toEqual({ ok: false, error: BAD });
+    const status = { runId: RUN_ID, employeeId: OTHER, paymentId: LINE_KEY, status: "cleared" };
+    for (const patch of [{ status: "paid" }, { paymentId: "nope" }, { employeeId: "nope" }, { runId: "nope" }]) {
+      expect(await setPaymentStatus({ ...status, ...patch })).toMatchObject({ ok: false });
+      expect(await setPaymentStatus({ ...status, ...patch })).not.toEqual({ ok: false, error: GENERIC });
+    }
+    expect(await setPaymentStatus({ ...status, reason: "Arrived" })).not.toEqual({ ok: false, error: GENERIC });
   });
 
   it("refuses a bad period before touching data", async () => {

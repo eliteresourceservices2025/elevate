@@ -26,6 +26,9 @@ const {
   markPaid,
   markRunAsTest,
   releaseStatements,
+  setPaymentStatus,
+  archivePayRun,
+  deleteRuns,
 } = await import("@/modules/payroll/actions");
 const { getWorksheet, getPayments } = await import("@/modules/payroll/queries");
 const { countMyPayslips } = await import("@/modules/payroll/payslip-queries");
@@ -59,14 +62,14 @@ async function person(userId: string | null = null, last = uniq("Testreyes")) {
     values ('Liza', ${last}, ${`${uniq("emp")}@example.com`}, 'active', ${userId}) returning id`);
   return e.id;
 }
-/** Half month `n` of 2028. */
-function slot(n: number) {
+/** Half month `n` of `year` (2028 unless another year is given). */
+function slot(n: number, year = 2028) {
   const month = Math.floor(n / 2) + 1;
   const mm = String(month).padStart(2, "0");
-  const last = new Date(Date.UTC(2028, month, 0)).getUTCDate();
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return n % 2 === 0
-    ? { periodStart: `2028-${mm}-01`, periodEnd: `2028-${mm}-15` }
-    : { periodStart: `2028-${mm}-16`, periodEnd: `2028-${mm}-${last}` };
+    ? { periodStart: `${year}-${mm}-01`, periodEnd: `${year}-${mm}-15` }
+    : { periodStart: `${year}-${mm}-16`, periodEnd: `${year}-${mm}-${last}` };
 }
 const as = (who: unknown) => {
   current.user = who;
@@ -823,5 +826,162 @@ describe("dollars paid and the client of each person", () => {
     const of = (id: string) => people.find((x) => x.employeeId === id)!.clients;
     expect(of(both)).toMatch(/^Alturos .*, Zora .*$/); // joined, in alphabetical order
     expect(of(none)).toBe("No client");
+  });
+});
+
+// Bank status of a payment and the internal team's own Remitly list (owner decision 2026-12-03).
+describe("bank status and the two lists", () => {
+  const statusRows = (runId: string) => rows<Row>(sql`select * from payroll.pay_payment_statuses where run_id = ${runId} order by created_at`);
+  const newestPayment = async (runId: string, employeeId: string) =>
+    (await rows<{ id: string }>(sql`select id from payroll.pay_payments where run_id = ${runId} and employee_id = ${employeeId} order by created_at desc, id desc limit 1`))[0].id;
+  const viewOf = async (runId: string, employeeId: string) => (await getPayments(runId))!.people.find((x) => x.employeeId === employeeId)!;
+
+  it("starts pending, follows the newest state, keeps the reason encrypted, and a new payment starts pending again", async () => {
+    const p = slot(23);
+    const [a, b] = [await person(), await person()];
+    await giveLine(a, p);
+    await giveLine(b, p);
+    const runId = await approvedRun(p);
+    as(preparer);
+    expect(await markPaid({ runId, employeeId: a, reference: REF, paidOn: today(), amountUsd: "351.66" })).toMatchObject({ ok: true });
+    expect((await viewOf(runId, a)).payment).toMatchObject({ bankStatus: "pending", failedReason: null, usd: "$351.66" });
+
+    const first = await newestPayment(runId, a);
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId: first, status: "cleared" })).toEqual({ ok: true, data: undefined });
+    expect((await viewOf(runId, a)).payment?.bankStatus).toBe("cleared");
+    // An approver may set it too; the newest row wins.
+    as(approver);
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId: first, status: "failed", reason: "Account closed" })).toMatchObject({ ok: true });
+    as(preparer);
+    expect((await viewOf(runId, a)).payment).toMatchObject({ bankStatus: "failed", failedReason: "Account closed" });
+
+    // Stored encrypted, bound to its row; audit and history never carry the reason.
+    const stored = await statusRows(runId);
+    expect(stored).toHaveLength(2);
+    expect(stored[1].reason_enc).not.toContain("Account closed");
+    expect(stored[0].reason_enc).toBeNull();
+    const audits = await rows<Row>(sql`select metadata from ops.audit_log where target_id = ${runId} and action = 'payroll.payment.status'`);
+    expect(audits).toHaveLength(2);
+    expect(JSON.stringify(audits)).not.toContain("Account closed");
+    expect(JSON.stringify(audits)).toContain("failed");
+
+    // A viewer sees the state but not the reason or the dollars.
+    as(viewer);
+    expect((await viewOf(runId, a)).payment).toMatchObject({ bankStatus: "failed", failedReason: null, usd: null, reference: null });
+
+    // Pay again: a new payment, pending by itself; the old payment can no longer be coloured.
+    as(preparer);
+    expect(await markPaid({ runId, employeeId: a, reference: "RMT-TEST-0002", paidOn: today() })).toMatchObject({ ok: true });
+    expect((await viewOf(runId, a)).payment).toMatchObject({ bankStatus: "pending", failedReason: null, reference: "RMT-TEST-0002" });
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId: first, status: "cleared" })).toEqual({
+      ok: false,
+      error: "This payment was changed after you opened the page. Reload the page and try again.",
+    });
+    // Nobody paid yet: nothing to colour.
+    expect(await setPaymentStatus({ runId, employeeId: b, paymentId: first, status: "cleared" })).toEqual({ ok: false, error: "That person has no payment recorded on this run." });
+    // The run status is never touched by a bank status: still approved, since b is not paid.
+    expect(await status(runId)).toBe("approved");
+  });
+
+  it("refuses a viewer, a reason without a failure, and rows that are changed or point elsewhere", async () => {
+    const p = slot(0, 2027);
+    const [a, b] = [await person(), await person()];
+    await giveLine(a, p);
+    await giveLine(b, p);
+    const runId = await approvedRun(p);
+    as(preparer);
+    expect(await markPaid({ runId, employeeId: a, reference: REF, paidOn: today() })).toMatchObject({ ok: true });
+    const paymentId = await newestPayment(runId, a);
+
+    as(viewer);
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId, status: "cleared" })).toEqual({ ok: false, error: NO_ACCESS });
+    as(preparer);
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId, status: "cleared", reason: "Arrived" })).toMatchObject({ ok: false });
+    expect(await statusRows(runId)).toHaveLength(0);
+
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId, status: "cleared" })).toMatchObject({ ok: true });
+    await expect(db.execute(sql`update payroll.pay_payment_statuses set status = 'failed' where run_id = ${runId}`)).rejects.toThrow();
+    await expect(db.execute(sql`delete from payroll.pay_payment_statuses where run_id = ${runId}`)).rejects.toThrow();
+    // The database refuses a status filed against another person, or a reason on a state that is not a failure.
+    await expect(
+      db.execute(sql`insert into payroll.pay_payment_statuses (id, payment_id, run_id, employee_id, status, set_by) values (${randomUUID()}, ${paymentId}, ${runId}, ${b}, 'cleared', ${preparer.id})`),
+    ).rejects.toThrow();
+    await expect(
+      db.execute(sql`insert into payroll.pay_payment_statuses (id, payment_id, run_id, employee_id, status, reason_enc, set_by) values (${randomUUID()}, ${paymentId}, ${runId}, ${a}, 'cleared', 'x', ${preparer.id})`),
+    ).rejects.toThrow();
+    expect(await statusRows(runId)).toHaveLength(1);
+  });
+
+  it("splits the people paid per FTE into their own list and their own Remitly file", async () => {
+    const p = slot(1, 2027);
+    const [a, b, internal] = [await person(), await person(), await person()];
+    await giveLine(a, p, { fte: "1" });
+    await giveLine(b, p, { fte: "1" });
+    await giveLine(internal, p, { basis: "per_fte", perFte: "1,500", monthly: "" });
+    const runId = await approvedRun(p);
+    as(preparer);
+
+    const view = (await getPayments(runId))!;
+    expect(view.people.find((x) => x.employeeId === internal)!.group).toBe("internal");
+    expect(view.people.filter((x) => x.group === "contractors").map((x) => x.employeeId).sort()).toEqual([a, b].sort());
+
+    const all = await exportRemitlyList({ runId });
+    const contractors = await exportRemitlyList({ runId, group: "contractors" });
+    const team = await exportRemitlyList({ runId, group: "internal" });
+    if (!all.ok || !contractors.ok || !team.ok) throw new Error("export failed");
+    expect(all.data.rows).toBe(3);
+    expect(contractors.data.rows).toBe(2);
+    expect(team.data.rows).toBe(1);
+    expect(team.data.fileName).toContain("internal-team");
+    expect(contractors.data.fileName).toContain("contractors");
+    const [{ last }] = await rows<{ last: string }>(sql`select legal_last_name as last from core.employees where id = ${internal}`);
+    expect(team.data.csv).toContain(last);
+    expect(contractors.data.csv).not.toContain(last);
+    const audit = await rows<{ metadata: Record<string, unknown> }>(sql`select metadata from ops.audit_log where target_id = ${runId} and action = 'payroll.remitly.export' order by occurred_at, id`);
+    expect(audit.map((r) => r.metadata.group ?? null)).toEqual([null, "contractors", "internal"]);
+
+    // A run without anyone paid per FTE has no internal list.
+    const q = slot(2, 2027);
+    const solo = await person();
+    await giveLine(solo, q);
+    const plain = await approvedRun(q);
+    as(preparer);
+    expect((await getPayments(plain))!.people.every((x) => x.group === "contractors")).toBe(true);
+    expect(await exportRemitlyList({ runId: plain, group: "internal" })).toEqual({ ok: false, error: "Nobody on this run is paid per FTE." });
+  });
+
+  it("deletes the bank status rows with an archived test run", async () => {
+    const p = slot(3, 2027);
+    const a = await person();
+    await giveLine(a, p);
+    const runId = await approvedRun(p);
+    as(preparer);
+    expect(await markRunAsTest({ runId, test: true, reason: "Practice cycle" })).toMatchObject({ ok: true });
+    expect(await markPaid({ runId, employeeId: a, reference: REF, paidOn: today() })).toMatchObject({ ok: true });
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId: await newestPayment(runId, a), status: "failed" })).toMatchObject({ ok: true });
+    expect(await archivePayRun({ runId, reason: "Practice cycle done" })).toMatchObject({ ok: true });
+    const purged = await deleteRuns({ ids: [runId] });
+    expect(purged).toMatchObject({ ok: true, data: { done: [runId] } });
+    expect(await statusRows(runId)).toHaveLength(0);
+    expect(await paymentRows(runId)).toHaveLength(0);
+  });
+
+  it("keeps a cleared payment cleared when it is corrected, and starts a correction of a pending one as pending", async () => {
+    const p = slot(4, 2027);
+    const [a, b] = [await person(), await person()];
+    await giveLine(a, p);
+    await giveLine(b, p);
+    const runId = await approvedRun(p);
+    as(preparer);
+    expect(await markPaid({ runId, employeeId: a, reference: "RMT-TYPO", paidOn: today() })).toMatchObject({ ok: true });
+    expect(await markPaid({ runId, employeeId: b, reference: REF, paidOn: today() })).toMatchObject({ ok: true });
+    expect(await setPaymentStatus({ runId, employeeId: a, paymentId: await newestPayment(runId, a), status: "cleared" })).toMatchObject({ ok: true });
+    // Fixing the reference is a new payment row: still cleared, and that row is the one a later change applies to.
+    expect(await markPaid({ runId, employeeId: a, reference: REF, paidOn: today() })).toMatchObject({ ok: true });
+    expect((await viewOf(runId, a)).payment).toMatchObject({ bankStatus: "cleared", reference: REF });
+    const carried = await statusRows(runId);
+    expect(carried.map((s) => s.status)).toEqual(["cleared", "cleared"]);
+    expect(await markPaid({ runId, employeeId: b, reference: "RMT-OTHER", paidOn: today() })).toMatchObject({ ok: true });
+    expect((await viewOf(runId, b)).payment?.bankStatus).toBe("pending");
   });
 });

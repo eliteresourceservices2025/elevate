@@ -152,6 +152,7 @@ export const CHANGE_ACTIONS = [
   "run_unapproved",
   "run_paid",
   "payment_marked",
+  "payment_status_set",
   "list_exported",
   "payslip_downloaded",
   "run_viewed",
@@ -190,6 +191,7 @@ export const CHANGE_ACTION_LABELS: Record<ChangeAction, string> = {
   run_unapproved: "Run unapproved",
   run_paid: "Run fully paid",
   payment_marked: "Payment recorded",
+  payment_status_set: "Bank status of a payment changed",
   list_exported: "Remitly list downloaded",
   payslip_downloaded: "Contractor payment statement downloaded",
   run_viewed: "Run opened",
@@ -274,6 +276,8 @@ export const HISTORY_LABELS = {
   signatoryName: "Signatory name",
   signatoryTitle: "Signatory title",
   dollarsPaid: "Dollars paid",
+  bankStatus: "At the bank",
+  list: "List",
   signatoryPicture: "Signature picture",
   signatoryPreparer: "Prepared by on statements",
   signatoryAutoPreparer: "Whoever sent the run for review",
@@ -379,7 +383,30 @@ export const PAYMENT_LABELS = {
   marked: "Payment recorded.",
   allPaid: "Everyone on this run is paid.",
   progress: (paid: number, total: number) => `${paid} of ${total} paid`,
+  // Bank status and the two lists (owner decision 2026-12-03).
+  payAgain: "Pay again",
+  payAgainTitle: (name: string) => `Pay again: ${name}`,
+  bankStatusHint: "After you pay, set each payment to Cleared once it reaches the person's bank, or Failed if it came back. A new payment starts as Pending.",
+  changeBankStatus: (name: string, now: string) => `At the bank: ${now}. Change for ${name}`,
+  failedTitle: (name: string) => `Payment failed: ${name}`,
+  failedReason: "What happened (optional)",
+  failedReasonHint: "For example: account closed, wrong account number. Don't add bank details here.",
+  markFailed: "Mark as failed",
+  statusSaved: "Bank status saved.",
+  failedNote: (reason: string) => `Failed: ${reason}`,
+  someFailed: (n: number) => `${n} ${n === 1 ? "payment" : "payments"} failed. Pay ${n === 1 ? "it" : "them"} again and set the new payment to Cleared once it arrives.`,
+  counts: (c: { cleared: number; pending: number; failed: number }) =>
+    [c.cleared ? `${c.cleared} cleared` : "", c.pending ? `${c.pending} pending` : "", c.failed ? `${c.failed} failed` : ""].filter(Boolean).join(" · "),
+  contractorsTitle: "Contractors",
+  internalTitle: "Internal team (paid per FTE)",
+  downloadGroup: (group: "contractors" | "internal") => (group === "internal" ? "Download internal team list" : "Download contractors list"),
 } as const;
+
+/** What each bank state reads as. The colour (green, yellow, red) always comes with the word. */
+export const BANK_STATUS_LABELS = { pending: "Pending", cleared: "Cleared", failed: "Failed" } as const;
+
+/** The two Remitly lists of a run with people paid per FTE. */
+export const PAYMENT_GROUP_LABELS = { contractors: "Contractors", internal: "Internal team (paid per FTE)" } as const;
 
 /** Wording of the payroll team's Statements pages (see every statement of a run, download them, release them to the people). */
 export const STATEMENT_LABELS = {
