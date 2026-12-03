@@ -4,6 +4,7 @@ import { isItemized, PAY_ITEM_TYPES, PAYMENT_METHODS } from "./constants";
 import { parseFte } from "./fte";
 import { cleanItemLabel, ITEM_UNIT_HINTS, itemUnit, MAX_ITEM_LABEL, parseItemValue } from "./items";
 import { parseMoney } from "./money";
+import { BANK_STATUSES, PAYMENT_GROUPS } from "./payment-status";
 import { PAYMENT_ZONES } from "./payment-when";
 
 // One schema per form, reused by the server action. Amounts arrive as typed strings and go through parseMoney: never negative,
@@ -193,7 +194,24 @@ export const unapproveRunSchema = z.object({ runId: uuid, note: z.string().trim(
 /** The hash the page was given when it loaded (64 lowercase hex characters). */
 export const approveRunSchema = z.object({ runId: uuid, expectedHash: z.string().regex(/^[0-9a-f]{64}$/) });
 
-export const exportRemitlySchema = z.object({ runId: uuid });
+/** `group` limits the file to contractors or to the internal team paid per FTE; without it the file has everyone on the run. */
+export const exportRemitlySchema = z.object({ runId: uuid, group: z.enum(PAYMENT_GROUPS).optional() });
+
+/** Where a recorded payment stands at the bank. A reason (plain text, optional) goes only with a failure. */
+export const paymentStatusSchema = z
+  .object({
+    runId: uuid,
+    employeeId: uuid,
+    paymentId: uuid,
+    status: z.enum(BANK_STATUSES),
+    reason: z
+      .string()
+      .trim()
+      .max(200, "Keep the reason under 200 characters")
+      .refine((s) => !/[<>]/.test(s), "Use plain words only")
+      .optional(),
+  })
+  .refine((v) => v.status === "failed" || !v.reason, { message: "A reason goes only with a failed payment", path: ["reason"] });
 
 /** A transfer reference typed by the Preparer who paid. Kept encrypted. */
 /** The dollars paid in Remitly are optional: blank, or an amount above zero like 351.66. */

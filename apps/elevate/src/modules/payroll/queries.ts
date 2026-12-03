@@ -21,9 +21,10 @@ import { cutoffChoices, draftCutoffs, type CutoffChoice } from "./rate-start";
 import { personName } from "./remitly";
 import { logChange } from "./changes";
 import { payLines, payRunLines, payRuns, paySettings } from "./schema";
-import { decryptReference, decryptUsdCents, latestPayments } from "./payments";
+import { decryptReference, decryptStatusReason, decryptUsdCents, latestPayments, latestPaymentStatuses } from "./payments";
+import { DEFAULT_BANK_STATUS, groupOf, type BankStatus, type PaymentGroup } from "./payment-status";
 import { formatFte } from "./fte";
-import { decryptLineAmounts, employeeIdForUser, payrollToday, snapshotOf } from "./service";
+import { decryptLineAmounts, decryptRunLine, employeeIdForUser, payrollToday, snapshotOf } from "./service";
 
 const today = payrollToday;
 const UNREADABLE = "Can't be read";
@@ -434,18 +435,38 @@ export type PaymentsView = {
     name: string;
     /** The client of each of the person's lines on this run ("Golden Years, Nourish Health"), or "No client". */
     clients: string;
+    /** Contractors, or the internal team paid per FTE (any per-FTE line). A line that can't be read counts as contractors. */
+    group: PaymentGroup;
     isOwn: boolean;
-    /** `reference` and `usd` are null unless the viewer holds `payroll.mark_paid`: others see who marked it and when, not the reference or the dollars. */
-    payment: { reference: string | null; paidOn: string; sentTime: string | null; expectedOn: string | null; expectedTime: string | null; expectedZone: PaymentZone | null; markedBy: string; markedAt: string; usd: string | null; usdCents: string | null } | null;
+    /**
+     * `reference`, `usd` and `failedReason` are null unless the viewer holds `payroll.mark_paid`: others see who marked it, when, and
+     * where it stands at the bank, not the reference, the dollars or the reason.
+     */
+    payment: {
+      id: string;
+      reference: string | null;
+      paidOn: string;
+      sentTime: string | null;
+      expectedOn: string | null;
+      expectedTime: string | null;
+      expectedZone: PaymentZone | null;
+      markedBy: string;
+      markedAt: string;
+      usd: string | null;
+      usdCents: string | null;
+      bankStatus: BankStatus;
+      failedReason: string | null;
+    } | null;
   }[];
   /** The dollars recorded as paid across the run ("$1,250.50"); null unless the viewer holds `payroll.mark_paid` and some were recorded. */
   usdTotal: string | null;
 };
 
 /**
- * Who is paid on a run. Transfer references are decrypted only for people who hold `payroll.mark_paid`; that is a sensitive read, so
- * it writes one `sensitive.view` audit row (field name and a count of references actually decrypted, never a reference) and none when
- * nothing was decrypted. Everyone else sees who marked each payment and when.
+ * Who is paid on a run, where each payment stands at the bank, and which list each person is on. Transfer references, dollars and
+ * failure reasons are decrypted only for people who hold `payroll.mark_paid`; that is a sensitive read, so it writes one `sensitive.view`
+ * audit row (field names and a count of values actually decrypted, never a value) and none when nothing was decrypted. Each line's pay
+ * is decrypted only to learn whether it is paid per FTE (nothing else of it leaves this function) and counted in the same row.
  */
 export async function getPayments(runId: string): Promise<PaymentsView | null> {
   const actor = await requireUser();
@@ -454,11 +475,13 @@ export async function getPayments(runId: string): Promise<PaymentsView | null> {
   const canMarkPaid = can(actor, "payroll.mark_paid");
 
   let decrypted = 0;
+  let basisRead = 0;
+  let reasonsRead = 0;
   const view = await db.transaction(async (tx): Promise<PaymentsView | null> => {
     const [run] = await tx.select().from(payRuns).where(eq(payRuns.id, runId)).limit(1);
     if (!run) return null;
     const lines = await tx
-      .select({ employeeId: payRunLines.employeeId, alias: payRunLines.alias, clientName: clients.name, first: employees.legalFirstName, last: employees.legalLastName, preferred: employees.preferredName })
+      .select({ runLineId: payRunLines.id, payloadEnc: payRunLines.payloadEnc, employeeId: payRunLines.employeeId, alias: payRunLines.alias, clientName: clients.name, first: employees.legalFirstName, last: employees.legalLastName, preferred: employees.preferredName })
       .from(payRunLines)
       .innerJoin(employees, eq(employees.id, payRunLines.employeeId))
       .leftJoin(clients, eq(clients.id, payRunLines.clientId))
@@ -466,15 +489,25 @@ export async function getPayments(runId: string): Promise<PaymentsView | null> {
       .orderBy(asc(employees.legalLastName), asc(employees.legalFirstName), asc(payRunLines.alias));
     const own = await employeeIdForUser(tx, actor.id);
     const paid = await latestPayments(tx, runId);
+    const statuses = paid.size === 0 ? new Map() : await latestPaymentStatuses(tx, runId);
     const markers = new Map(
       (paid.size === 0 ? [] : await tx.select({ id: users.id, email: users.email }).from(users).where(inArray(users.id, [...new Set([...paid.values()].map((p) => p.markedBy))]))).map((u) => [u.id, u.email]),
     );
 
-    const byPerson = new Map<string, { name: string; clients: string[] }>();
+    const byPerson = new Map<string, { name: string; clients: string[]; perFte: boolean[] }>();
     for (const l of lines) {
-      const person = byPerson.get(l.employeeId) ?? { name: personName(l), clients: [] };
+      const person = byPerson.get(l.employeeId) ?? { name: personName(l), clients: [], perFte: [] };
       const client = l.clientName ?? "No client";
       if (!person.clients.includes(client)) person.clients.push(client);
+      let perFte = false;
+      try {
+        perFte = decryptRunLine(l.runLineId, l.payloadEnc).perFte !== undefined;
+        basisRead += 1;
+      } catch (error) {
+        // Shown on the Contractors list so the person is still on screen; the Remitly file refuses to build until the line is readable.
+        console.error("payroll run line unreadable:", { runLineId: l.runLineId, error: error instanceof Error ? error.name : "UnknownError" });
+      }
+      person.perFte.push(perFte);
       byPerson.set(l.employeeId, person);
     }
     let usdSum = 0n;
@@ -486,6 +519,9 @@ export async function getPayments(runId: string): Promise<PaymentsView | null> {
         let reference: string | null = null;
         let usd: string | null = null;
         let usdCents: string | null = null;
+        let failedReason: string | null = null;
+        const state = statuses.get(p.id);
+        const bankStatus: BankStatus = state ? (state.status as BankStatus) : DEFAULT_BANK_STATUS;
         if (canMarkPaid) {
           try {
             reference = decryptReference(p.id, p.referenceEnc);
@@ -507,14 +543,26 @@ export async function getPayments(runId: string): Promise<PaymentsView | null> {
             console.error("payroll payment dollars unreadable:", { paymentId: p.id, error: error instanceof Error ? error.name : "UnknownError" });
             usd = UNREADABLE;
           }
+          if (state?.reasonEnc) {
+            try {
+              failedReason = decryptStatusReason(state.id, state.reasonEnc);
+              reasonsRead += 1;
+            } catch (error) {
+              console.error("payroll payment status reason unreadable:", { statusId: state.id, error: error instanceof Error ? error.name : "UnknownError" });
+              failedReason = UNREADABLE;
+            }
+          }
         }
-        payment = { reference, paidOn: p.paidOn, sentTime: hhmm(p.sentTime), expectedOn: p.expectedOn, expectedTime: hhmm(p.expectedTime), expectedZone: p.expectedOn ? zoneOf(p.expectedZone) : null, markedBy: markers.get(p.markedBy) ?? "Unknown", markedAt: p.createdAt.toISOString(), usd, usdCents };
+        payment = { id: p.id, reference, paidOn: p.paidOn, sentTime: hhmm(p.sentTime), expectedOn: p.expectedOn, expectedTime: hhmm(p.expectedTime), expectedZone: p.expectedOn ? zoneOf(p.expectedZone) : null, markedBy: markers.get(p.markedBy) ?? "Unknown", markedAt: p.createdAt.toISOString(), usd, usdCents, bankStatus, failedReason };
       }
-      return { employeeId, name: person.name, clients: [...person.clients].sort((a, b) => a.localeCompare(b)).join(", "), isOwn: own !== null && own === employeeId, payment };
+      return { employeeId, name: person.name, clients: [...person.clients].sort((a, b) => a.localeCompare(b)).join(", "), group: groupOf(person.perFte), isOwn: own !== null && own === employeeId, payment };
     });
     return { runId, status: run.status as RunStatus, isTest: run.isTest, canMarkPaid, canExport: can(actor, "payroll.export"), people, usdTotal: usdAny ? formatUsd(usdSum) : null };
   });
-  if (view && decrypted > 0) await writeAudit({ actor, action: "sensitive.view", targetType: "pay_run", targetId: runId, metadata: { fields: ["payment references", "payment amounts in dollars"], count: decrypted } });
+  if (view && decrypted + basisRead + reasonsRead > 0) {
+    const fields = [...(decrypted > 0 ? ["payment references", "payment amounts in dollars"] : []), ...(reasonsRead > 0 ? ["payment failure reasons"] : []), ...(basisRead > 0 ? ["pay basis"] : [])];
+    await writeAudit({ actor, action: "sensitive.view", targetType: "pay_run", targetId: runId, metadata: { fields, count: decrypted + reasonsRead, lines: basisRead } });
+  }
   return view;
 }
 

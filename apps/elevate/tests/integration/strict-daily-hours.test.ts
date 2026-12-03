@@ -120,8 +120,12 @@ describe("listings and make-up hours use it too", () => {
 
   it("counts a past weekday as owing that day's hours", async () => {
     const p = await person("dhMakeup", 480);
+    // A weekday with no holiday: holidays are company-wide and other test files add some near today
+    // (strict-makeup puts one on last Tuesday), which would make that day owe nothing.
+    const holidayDates = new Set((await rows<{ date: string }>(sql`select date::text as date from time.holidays where date between ${day(-30)}::date and ${day(0)}::date`)).map((h) => h.date));
+    const prev = (d: string) => formatInZone(Date.parse(`${d}T12:00:00Z`) - DAY, "UTC", "yyyy-MM-dd");
     let date = day(-2);
-    while (Number(formatInZone(Date.parse(`${date}T12:00:00Z`), "UTC", "i")) > 5) date = formatInZone(Date.parse(`${date}T12:00:00Z`) - DAY, "UTC", "yyyy-MM-dd");
+    while (Number(formatInZone(Date.parse(`${date}T12:00:00Z`), "UTC", "i")) > 5 || holidayDates.has(date)) date = prev(date);
     current.user = hr;
     await scheduleActions.setDayHours({ employeeIds: [p.employeeId], days: [{ date, minutes: 240 }] });
     current.user = p.user;

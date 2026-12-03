@@ -337,6 +337,7 @@ describe("row level security", () => {
       "pay_approvals",
       "pay_change_log",
       "pay_lines",
+      "pay_payment_statuses",
       "pay_payments",
       "pay_run_items",
       "pay_run_lines",

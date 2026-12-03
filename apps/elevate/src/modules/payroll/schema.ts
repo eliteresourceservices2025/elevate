@@ -210,6 +210,42 @@ export const payPayments = payroll
   )
   .enableRLS();
 
+/**
+ * Where a recorded payment stands at the bank (owner decision 2026-12-03): pending (sent, waiting), cleared (reached the account) or
+ * failed. Append-only; the newest row per payment wins and a payment with no row is pending, so a new payment ("Pay again") starts
+ * pending by itself. A trigger keeps run and person equal to the payment's own and the reason only on a failure.
+ */
+export const payPaymentStatuses = payroll
+  .table(
+    "pay_payment_statuses",
+    {
+      id: uuid("id").primaryKey(),
+      paymentId: uuid("payment_id")
+        .notNull()
+        .references(() => payPayments.id),
+      runId: uuid("run_id")
+        .notNull()
+        .references(() => payRuns.id),
+      employeeId: uuid("employee_id")
+        .notNull()
+        .references(() => employees.id),
+      status: text("status").notNull(),
+      /** Why the payment failed, encrypted (context pay_payment_status:<id>). Optional, and only on a failure. */
+      reasonEnc: text("reason_enc"),
+      setBy: uuid("set_by")
+        .notNull()
+        .references(() => users.id),
+      createdAt: createdAt(),
+    },
+    (t) => [
+      index("pay_payment_statuses_payment_idx").on(t.paymentId, t.createdAt),
+      index("pay_payment_statuses_run_idx").on(t.runId),
+      check("pay_payment_statuses_status_chk", sql`${t.status} in ('pending','cleared','failed')`),
+      check("pay_payment_statuses_reason_chk", sql`${t.reasonEnc} is null or ${t.status} = 'failed'`),
+    ],
+  )
+  .enableRLS();
+
 /** Append-only. Ids and an action name in the clear; anything else (amounts, reasons) only inside `detail_enc`. */
 export const payChangeLog = payroll
   .table(

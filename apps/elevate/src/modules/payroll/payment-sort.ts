@@ -2,6 +2,8 @@
 // Whatever the column, ties fall back to the person's name A to Z, and rows with nothing to compare (not paid yet, no dollars recorded)
 // always go last for the paid-on and dollars columns so a click never buries the rows that have a value.
 
+import { statusRank, type BankStatus } from "./payment-status";
+
 export const PAYMENT_SORT_KEYS = ["name", "client", "status", "paid_on", "usd"] as const;
 export type PaymentSortKey = (typeof PAYMENT_SORT_KEYS)[number];
 export type PaymentSort = { key: PaymentSortKey; dir: "asc" | "desc" };
@@ -11,7 +13,7 @@ export const DEFAULT_PAYMENT_SORT: PaymentSort = { key: "name", dir: "asc" };
 export type SortablePayment = {
   name: string;
   clients: string;
-  payment: { paidOn: string; usdCents: string | null } | null;
+  payment: { paidOn: string; usdCents: string | null; bankStatus?: BankStatus } | null;
 };
 
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
@@ -23,12 +25,9 @@ export function sortPayments<T extends SortablePayment>(people: readonly T[], so
     switch (sort.key) {
       case "client":
         return sign * byText(a.clients, b.clients);
-      case "status": {
-        // Ascending is "Not paid first": the rows still to be paid.
-        const x = a.payment ? 1 : 0;
-        const y = b.payment ? 1 : 0;
-        return sign * (x - y);
-      }
+      case "status":
+        // Ascending puts the work left first: not paid yet, then failed, pending, cleared.
+        return sign * (statusRank(a.payment) - statusRank(b.payment));
       case "paid_on": {
         if (!a.payment || !b.payment) return a.payment ? -1 : b.payment ? 1 : 0; // not paid yet: last, either way
         return sign * (a.payment.paidOn < b.payment.paidOn ? -1 : a.payment.paidOn > b.payment.paidOn ? 1 : 0);
@@ -53,8 +52,8 @@ export const PAYMENT_SORT_CHOICES: { value: string; label: string; sort: Payment
   { value: "name:desc", label: "Person, Z to A", sort: { key: "name", dir: "desc" } },
   { value: "client:asc", label: "Client, A to Z", sort: { key: "client", dir: "asc" } },
   { value: "client:desc", label: "Client, Z to A", sort: { key: "client", dir: "desc" } },
-  { value: "status:asc", label: "Not paid first", sort: { key: "status", dir: "asc" } },
-  { value: "status:desc", label: "Paid first", sort: { key: "status", dir: "desc" } },
+  { value: "status:asc", label: "Not paid or failed first", sort: { key: "status", dir: "asc" } },
+  { value: "status:desc", label: "Cleared first", sort: { key: "status", dir: "desc" } },
   { value: "paid_on:desc", label: "Paid on, newest first", sort: { key: "paid_on", dir: "desc" } },
   { value: "paid_on:asc", label: "Paid on, oldest first", sort: { key: "paid_on", dir: "asc" } },
   { value: "usd:desc", label: "Dollars paid, highest first", sort: { key: "usd", dir: "desc" } },

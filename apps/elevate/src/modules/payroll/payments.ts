@@ -12,7 +12,8 @@ import { logChange } from "./changes";
 import { readRun, type Executor } from "./runs";
 import { parseMoney } from "./money";
 import { buildRemitlyRows, personName, REMITLY_HEADER, REMITLY_TEST_NOTE, type PayoutDetails } from "./remitly";
-import { payPayments, payRunLines, payRuns } from "./schema";
+import { payPaymentStatuses, payPayments, payRunLines, payRuns } from "./schema";
+import { groupOf, type BankStatus, type PaymentGroup } from "./payment-status";
 import { zoneOf } from "./payment-when";
 import { payrollToday } from "./service";
 import { freezeRunSignatory } from "./signatory";
@@ -33,6 +34,56 @@ export const decryptReference = (id: string, stored: string): string =>
 
 /** The dollars paid, in cents, or null when none was recorded. Callers must already hold `payroll.mark_paid`. */
 export const decryptUsdCents = (id: string, stored: string | null): bigint | null => (stored === null ? null : BigInt(fieldCrypto().decrypt(stored, usdContext(id))));
+
+const statusReasonContext = (id: string) => `pay_payment_status:${id}`;
+
+/** Why a payment failed, as typed. Callers must already hold `payroll.mark_paid`. */
+export const decryptStatusReason = (id: string, stored: string): string => fieldCrypto().decrypt(stored, statusReasonContext(id));
+
+/** The newest bank status per payment id on the run. A payment missing from the map is pending. */
+export async function latestPaymentStatuses(executor: Pick<Executor, "select">, runId: string) {
+  const all = await executor
+    .select()
+    .from(payPaymentStatuses)
+    .where(eq(payPaymentStatuses.runId, runId))
+    .orderBy(desc(payPaymentStatuses.createdAt), desc(payPaymentStatuses.id));
+  const newest = new Map<string, (typeof all)[number]>();
+  for (const s of all) if (!newest.has(s.paymentId)) newest.set(s.paymentId, s);
+  return newest;
+}
+
+/**
+ * Records where a person's payment stands at the bank: pending, cleared or failed (owner decision 2026-12-03). Only the person's newest
+ * payment can be set, so a page opened before a "Pay again" can't colour the old one. The run's own status never changes here. The
+ * reason, typed only for a failure, is encrypted; the audit row and the change history carry the state, never the reason.
+ */
+export async function recordPaymentStatus(
+  tx: Tx,
+  actor: Actor,
+  v: { runId: string; employeeId: string; paymentId: string; status: BankStatus; reason?: string },
+): Promise<void> {
+  const [run] = await tx.select().from(payRuns).where(eq(payRuns.id, v.runId)).for("update");
+  if (!run) throw new ActionFailure("That pay run was not found.");
+  if (run.status !== "approved" && run.status !== "paid") throw new ActionFailure(NOT_APPROVED);
+  const newest = (await latestPayments(tx, v.runId)).get(v.employeeId);
+  if (!newest) throw new ActionFailure("That person has no payment recorded on this run.");
+  if (newest.id !== v.paymentId) throw new ActionFailure("This payment was changed after you opened the page. Reload the page and try again.");
+  const reason = v.status === "failed" && v.reason && v.reason.trim() !== "" ? v.reason.trim() : null;
+
+  const id = randomUUID();
+  await tx.insert(payPaymentStatuses).values({
+    id,
+    paymentId: v.paymentId,
+    runId: v.runId,
+    employeeId: v.employeeId,
+    status: v.status,
+    reasonEnc: reason === null ? null : fieldCrypto().encrypt(reason, statusReasonContext(id)),
+    setBy: actor.id,
+    createdAt: sql`clock_timestamp()` as unknown as Date,
+  });
+  await writeAudit({ actor, action: "payroll.payment.status", targetType: "pay_run", targetId: v.runId, metadata: { employeeId: v.employeeId, status: v.status } }, tx);
+  await logChange(tx, actor, { action: "payment_status_set", runId: v.runId, employeeId: v.employeeId, detail: { status: v.status } });
+}
 
 /** The newest payment per person on the run (a correction is a newer row). */
 export async function latestPayments(executor: Pick<Executor, "select">, runId: string) {
@@ -94,6 +145,7 @@ export async function remitlyList(
   tx: Tx,
   actor: Actor,
   runId: string,
+  group?: PaymentGroup,
 ): Promise<{ fileName: string; csv: string; rows: number; missingDetails: number; test: boolean }> {
   const data = await readRun(tx, runId);
   if (!data) throw new ActionFailure("That pay run was not found.");
@@ -101,7 +153,7 @@ export async function remitlyList(
   if (run.status !== "approved" && run.status !== "paid")
     throw new ActionFailure("The Remitly list is available once the run is approved.");
 
-  const lines = data.rows.map((r) => {
+  const allLines = data.rows.map((r) => {
     const payload = data.payloads.get(r.runLine.id);
     if (!payload)
       throw new ActionFailure(
@@ -112,8 +164,14 @@ export async function remitlyList(
       name: personName(r),
       alias: r.runLine.alias,
       net: payload.result.net,
+      perFte: payload.perFte !== undefined,
     };
   });
+  // A person with any per-FTE line is on the internal team's list, with all of their lines (owner decision 2026-12-03).
+  const groupOfPerson = new Map<string, PaymentGroup>();
+  for (const id of new Set(allLines.map((l) => l.employeeId))) groupOfPerson.set(id, groupOf(allLines.filter((l) => l.employeeId === id).map((l) => l.perFte)));
+  const lines = group === undefined ? allLines : allLines.filter((l) => groupOfPerson.get(l.employeeId) === group);
+  if (group !== undefined && lines.length === 0) throw new ActionFailure(group === "internal" ? "Nobody on this run is paid per FTE." : "Nobody on this run is in that list.");
   if (lines.some((l) => l.net < 0n))
     throw new ActionFailure("A line on this run has negative pay, so the list can't be built.");
   const test = run.isTest;
@@ -131,7 +189,7 @@ export async function remitlyList(
       action: "payroll.remitly.export",
       targetType: "pay_run",
       targetId: runId,
-      metadata: { rows: built.length, lines: lines.length, ...(test ? { test: true } : {}) },
+      metadata: { rows: built.length, lines: lines.length, ...(group ? { group } : {}), ...(test ? { test: true } : {}) },
     },
     tx,
   );
@@ -139,9 +197,9 @@ export async function remitlyList(
   if (!test && details.size > 0) {
     await writeAudit({ actor, action: "sensitive.view", targetType: "pay_run", targetId: runId, metadata: { fields: ["bankName", "bankAccountName", "bankAccountNumber"], people: details.size } }, tx);
   }
-  await logChange(tx, actor, { action: "list_exported", runId, detail: { rows: built.length } });
+  await logChange(tx, actor, { action: "list_exported", runId, detail: { rows: built.length, ...(group ? { group } : {}) } });
   return {
-    fileName: `remitly-${test ? "TEST-" : ""}${run.periodStart}-to-${run.periodEnd}.csv`,
+    fileName: `remitly-${test ? "TEST-" : ""}${group === "internal" ? "internal-team-" : group === "contractors" ? "contractors-" : ""}${run.periodStart}-to-${run.periodEnd}.csv`,
     csv,
     rows: built.length,
     missingDetails,
@@ -178,14 +236,9 @@ export async function recordPayment(
   const usdCents = v.amountUsd && v.amountUsd.trim() !== "" ? parseMoney(v.amountUsd) : null;
   if (v.amountUsd && v.amountUsd.trim() !== "" && (usdCents === null || usdCents <= 0n)) throw new ActionFailure("Check the amount in dollars and try again.");
   const id = randomUUID();
-  const correction =
-    (
-      await tx
-        .select({ id: payPayments.id })
-        .from(payPayments)
-        .where(and(eq(payPayments.runId, v.runId), eq(payPayments.employeeId, v.employeeId)))
-        .limit(1)
-    ).length > 0;
+  // The person's newest payment before this one (read under the run lock), if any: this one is then a correction.
+  const previous = (await latestPayments(tx, v.runId)).get(v.employeeId);
+  const correction = previous !== undefined;
   await tx.insert(payPayments).values({
     id,
     runId: v.runId,
@@ -201,6 +254,11 @@ export async function recordPayment(
     // The statement clock, not the transaction start: of two writers the later lock holder must also have the later time.
     createdAt: sql`clock_timestamp()` as unknown as Date,
   });
+  // A correction of a payment the bank already cleared (a typo in the reference, the dollars) is still cleared: the status is carried
+  // over to the new row. After a failure, "Pay again" is a new transfer and starts pending (no row), and so does a pending one.
+  if (previous && (await latestPaymentStatuses(tx, v.runId)).get(previous.id)?.status === "cleared") {
+    await tx.insert(payPaymentStatuses).values({ id: randomUUID(), paymentId: id, runId: v.runId, employeeId: v.employeeId, status: "cleared", reasonEnc: null, setBy: actor.id, createdAt: sql`clock_timestamp()` as unknown as Date });
+  }
   await writeAudit(
     {
       actor,
