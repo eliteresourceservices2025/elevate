@@ -837,7 +837,7 @@ describe("bank status and the two lists", () => {
   const viewOf = async (runId: string, employeeId: string) => (await getPayments(runId))!.people.find((x) => x.employeeId === employeeId)!;
 
   it("starts pending, follows the newest state, keeps the reason encrypted, and a new payment starts pending again", async () => {
-    const p = slot(23);
+    const p = slot(0, 2048);
     const [a, b] = [await person(), await person()];
     await giveLine(a, p);
     await giveLine(b, p);
@@ -884,7 +884,7 @@ describe("bank status and the two lists", () => {
   });
 
   it("refuses a viewer, a reason without a failure, and rows that are changed or point elsewhere", async () => {
-    const p = slot(0, 2027);
+    const p = slot(1, 2048);
     const [a, b] = [await person(), await person()];
     await giveLine(a, p);
     await giveLine(b, p);
@@ -913,7 +913,7 @@ describe("bank status and the two lists", () => {
   });
 
   it("splits the people paid per FTE into their own list and their own Remitly file", async () => {
-    const p = slot(1, 2027);
+    const p = slot(2, 2048);
     const [a, b, internal] = [await person(), await person(), await person()];
     await giveLine(a, p, { fte: "1" });
     await giveLine(b, p, { fte: "1" });
@@ -941,7 +941,7 @@ describe("bank status and the two lists", () => {
     expect(audit.map((r) => r.metadata.group ?? null)).toEqual([null, "contractors", "internal"]);
 
     // A run without anyone paid per FTE has no internal list.
-    const q = slot(2, 2027);
+    const q = slot(3, 2048);
     const solo = await person();
     await giveLine(solo, q);
     const plain = await approvedRun(q);
@@ -951,7 +951,7 @@ describe("bank status and the two lists", () => {
   });
 
   it("deletes the bank status rows with an archived test run", async () => {
-    const p = slot(3, 2027);
+    const p = slot(4, 2048);
     const a = await person();
     await giveLine(a, p);
     const runId = await approvedRun(p);
@@ -967,7 +967,7 @@ describe("bank status and the two lists", () => {
   });
 
   it("keeps a cleared payment cleared when it is corrected, and starts a correction of a pending one as pending", async () => {
-    const p = slot(4, 2027);
+    const p = slot(5, 2048);
     const [a, b] = [await person(), await person()];
     await giveLine(a, p);
     await giveLine(b, p);
