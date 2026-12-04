@@ -9,6 +9,8 @@ const optionalText = (max: number) => z.preprocess(blankToUndefined, text(max).o
 /** Adding or editing someone in the pool. With an id it edits; the status is only set here when the record is new. */
 export const applicantSchema = z.object({
   id: uuid.optional(),
+  /** When editing: the record's updatedAt as the form loaded it, so a save never silently overwrites someone else's. */
+  loadedAt: z.string().datetime({ offset: true }).optional(),
   fullName: text(120).min(2, "Enter their full name"),
   email: z.preprocess(blankToUndefined, z.string().trim().toLowerCase().email("Enter a valid email").max(200).optional()),
   phone: optionalText(40),

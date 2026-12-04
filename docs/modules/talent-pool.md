@@ -42,7 +42,8 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
   - Consent lasts `POOL_MONTHS` (12) months. Counsel is to confirm the length.
   - A database check keeps the consent columns all filled or all empty.
   - Nobody can be shared with a client without valid consent (enforced from phase 4). Imported people get no consent.
-- **Statuses.** HR's six are Active pool, Pending VR, Pending portfolio, Pending system check, Application withdrew and Failed client interview. Hired and Not qualified are added for the old sheets' tabs. Every change writes a `pool_status_history` row, which is append-only. A bulk change skips people who already have the status.
+- **Edits never overwrite each other.** The edit form sends the `updatedAt` it loaded; a save after someone else changed the record is refused with "Someone changed this record. Reload and try again."
+- **Statuses.** HR's six are Active pool, Pending VR, Pending portfolio, Pending system check, Application withdrew and Failed client interview. Hired and Not qualified are added for the old sheets' tabs. Every change writes a `pool_status_history` row, which is append-only. A bulk change skips people who already have the status, and audits each person it changes in that person's own transaction.
 - **Nothing is hard-deleted.**
   - Archive hides a person and restore brings them back.
   - Removing a folder archives it.
@@ -50,13 +51,14 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
   - **Erase** (privacy request, HR and Super Admin, type ERASE) works like this:
     - It blanks the name (to "Removed applicant"), contact details, notes and consent, and ends folder memberships.
     - It sets `anonymized_at`. An erased person is a 404 everywhere.
-    - The status history stays, with no name.
+    - The careers link (`candidate_id`) is cleared and the status-history notes are blanked. Migration `0189_talent_pool_history_redact.sql` lets the history trigger allow that one change, and only for an erased person.
+    - The status values stay, with no name or notes, so counts still add up.
 - **Email** is optional, stored lower-case, and unique among live people (not archived, not erased).
 - **Recruiting is read, never written.**
   - "Add to applicant pool" reads the careers applicant through `candidateForPool()` in `recruiting/service.ts`.
   - It copies the name, email, phone and opening title with source "Careers page" and status Pending VR.
   - It copies a careers-form "keep my details" tick as consent (method `careers_form`), but only while that consent is still within 12 months and before the careers pool expiry.
-  - If the person is already in the pool (same careers record or same email), their existing record opens instead. An advisory lock stops a double click from making two records.
+  - If the person is already in the pool (same careers record or same email), their existing record opens instead, even when it is archived (HR restores it there). An advisory lock stops a double click from making two records.
   - Recruiting's old `in_pool` flag is untouched. Folding it in is a later clean-up.
 - **Audit rows** carry ids, status values, consent method and date, and which fields are filled ("set" or "empty"). They never carry names, contact details or notes.
 - **Pay** is a free-text "rate discussed" note only. Nothing computes pay.

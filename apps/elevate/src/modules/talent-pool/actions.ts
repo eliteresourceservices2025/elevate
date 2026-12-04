@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -11,7 +11,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { POOL_MONTHS, addMonthsUtc } from "@/modules/recruiting/constants";
 import { candidateForPool } from "@/modules/recruiting/service";
 import { MAX_FOLDERS } from "./constants";
-import { poolApplicants, poolFolderMembers, poolFolders } from "./schema";
+import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 import { NOT_FOUND, auditShape, changeStatusInTx, lockApplicant } from "./service";
 import { applicantIdSchema, applicantSchema, applicationIdSchema, bulkStatusSchema, consentSchema, eraseSchema, folderIdSchema, folderMembersSchema, folderSchema, statusSchema } from "./validators";
 
@@ -33,7 +33,7 @@ export async function saveApplicant(input: unknown): Promise<ActionResult<{ id: 
     await authorize(actor, "pool.manage");
     const parsed = applicantSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
-    const { id: editId, status, ...v } = parsed.data;
+    const { id: editId, status, loadedAt, ...v } = parsed.data;
     const fields = {
       fullName: v.fullName,
       email: v.email ?? null,
@@ -52,6 +52,7 @@ export async function saveApplicant(input: unknown): Promise<ActionResult<{ id: 
       const id = await db.transaction(async (tx) => {
         if (editId) {
           const before = await lockApplicant(tx, editId);
+          if (loadedAt && before.updatedAt.getTime() !== new Date(loadedAt).getTime()) throw new ActionFailure("Someone changed this record. Reload and try again.");
           const availabilityChanged = before.available !== fields.available;
           await tx
             .update(poolApplicants)
@@ -90,7 +91,7 @@ export async function setApplicantStatus(input: unknown): Promise<ActionResult> 
   });
 }
 
-/** One status for many people. Each person is changed on their own (one that already has the status is skipped), then one summary audit row. */
+/** One status for many people. Each person is changed (and audited) in their own transaction; one that already has the status is skipped. A summary row follows. */
 export async function bulkSetStatus(input: unknown): Promise<ActionResult<{ changed: number }>> {
   const actor = await requireUser();
   return runAction(async () => {
@@ -101,7 +102,7 @@ export async function bulkSetStatus(input: unknown): Promise<ActionResult<{ chan
     let changed = 0;
     for (const applicantId of new Set(applicantIds)) {
       try {
-        await db.transaction((tx) => changeStatusInTx(tx, actor, { applicantId, to: status }, { audit: false }));
+        await db.transaction((tx) => changeStatusInTx(tx, actor, { applicantId, to: status }));
         changed++;
       } catch (error) {
         if (!(error instanceof ActionFailure)) throw error;
@@ -207,7 +208,9 @@ export async function addFromApplication(input: unknown): Promise<ActionResult<{
       const [existing] = await tx
         .select({ id: poolApplicants.id })
         .from(poolApplicants)
-        .where(and(isNull(poolApplicants.archivedAt), isNull(poolApplicants.anonymizedAt), or(eq(poolApplicants.candidateId, src.candidateId), sql`lower(${poolApplicants.email}) = ${email}`)))
+        .where(and(isNull(poolApplicants.anonymizedAt), or(eq(poolApplicants.candidateId, src.candidateId), sql`lower(${poolApplicants.email}) = ${email}`)))
+        // A live record first; an archived one is opened (to restore) rather than copied again.
+        .orderBy(sql`${poolApplicants.archivedAt} is not null`, poolApplicants.createdAt)
         .limit(1);
       if (existing) return { id: existing.id, created: false };
       const fields = { fullName: src.fullName, email, phone: src.phone, positions: src.position, source: "careers_page" as const, status: "pending_vr" as const };
@@ -238,7 +241,7 @@ export async function restoreApplicant(input: unknown): Promise<ActionResult> {
   return setArchived(actor, input, false);
 }
 
-/** A privacy request: blanks the personal data now. Statuses and history stay (no personal data in them) so counts still add up. */
+/** A privacy request: blanks the personal data now, history notes and the careers link included. Status values stay so counts still add up. */
 export async function eraseApplicant(input: unknown): Promise<ActionResult> {
   const actor = await requireUser();
   return runAction(async () => {
@@ -264,12 +267,15 @@ export async function eraseApplicant(input: unknown): Promise<ActionResult> {
           consentBy: null,
           consentMethod: null,
           consentExpiresAt: null,
+          candidateId: null,
           anonymizedAt: now,
           archivedAt: a.archivedAt ?? now,
           updatedAt: now,
         })
         .where(eq(poolApplicants.id, a.id));
       await tx.update(poolFolderMembers).set({ removedAt: now }).where(and(eq(poolFolderMembers.applicantId, a.id), isNull(poolFolderMembers.removedAt)));
+      // Free-text notes in the history could name or describe them; the trigger allows blanking them only once they are erased.
+      await tx.update(poolStatusHistory).set({ note: null }).where(and(eq(poolStatusHistory.applicantId, a.id), isNotNull(poolStatusHistory.note)));
       await writeAudit({ actor, action: "pool.erase", targetType: "pool_applicant", targetId: a.id }, tx);
     });
     refresh(applicantId);

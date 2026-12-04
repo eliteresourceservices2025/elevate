@@ -291,3 +291,53 @@ describe("addFromApplication", () => {
     expect(await actions.addFromApplication({ applicationId: src.applicationId })).toEqual({ ok: false, error: "Their personal data was removed." });
   });
 });
+
+describe("review fixes", () => {
+  it("erase blanks the status-history notes and the careers link", async () => {
+    const id = await newApplicant();
+    ok(await actions.setApplicantStatus({ applicantId: id, status: "active_pool", note: "Called her on 0917 222 3333" }));
+    const [c] = await rows<{ id: string }>(sql`insert into talent.candidates (email, full_name) values (${`${uniq("linked")}@example.com`}, 'Linked Person') returning id`);
+    await db.execute(sql`update talent.pool_applicants set candidate_id = ${c.id} where id = ${id}`);
+    as(hr);
+    ok(await actions.eraseApplicant({ applicantId: id, confirm: "ERASE" }));
+    const notes = await rows<{ note: string | null }>(sql`select note from talent.pool_status_history where applicant_id = ${id}`);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(notes.every((n) => n.note === null)).toBe(true);
+    const [a] = await rows<{ candidate_id: string | null }>(sql`select candidate_id from talent.pool_applicants where id = ${id}`);
+    expect(a.candidate_id).toBeNull();
+  });
+
+  it("history notes of someone not erased still cannot be changed", async () => {
+    const id = await newApplicant();
+    ok(await actions.setApplicantStatus({ applicantId: id, status: "active_pool", note: "Kept" }));
+    await expect(db.execute(sql`update talent.pool_status_history set note = null where applicant_id = ${id}`)).rejects.toThrow();
+  });
+
+  it("refuses an edit made from an out-of-date form", async () => {
+    const id = await newApplicant();
+    const [a] = await rows<{ updated_at: Date }>(sql`select updated_at from talent.pool_applicants where id = ${id}`);
+    const loaded = new Date(a.updated_at).toISOString();
+    ok(await actions.saveApplicant({ id, fullName: "Maria Santos", notes: "Added by HR B", loadedAt: loaded }));
+    expect(await actions.saveApplicant({ id, fullName: "Maria Santos", phone: "0917", loadedAt: loaded })).toEqual({ ok: false, error: "Someone changed this record. Reload and try again." });
+  });
+
+  it("a bulk status change audits each person it changed", async () => {
+    const a = await newApplicant();
+    const b = await newApplicant();
+    const r = await actions.bulkSetStatus({ applicantIds: [a, b], status: "active_pool" });
+    expect(r).toEqual({ ok: true, data: { changed: 2 } });
+    const [n] = await rows<{ n: number }>(sql`select count(*)::int as n from ops.audit_log where action = 'pool.status' and target_id in (${a}, ${b})`);
+    expect(n.n).toBe(2);
+  });
+
+  it("adding from an application opens an archived pool record instead of making a second one", async () => {
+    const [o] = await rows<{ id: string }>(sql`insert into talent.job_openings (title, slug, description, status) values ('Dental Receptionist', ${uniq("dental-")}, 'Front desk for a US dental office.', 'open') returning id`);
+    const email = `${uniq("arch")}@example.com`;
+    const [c] = await rows<{ id: string }>(sql`insert into talent.candidates (email, full_name) values (${email}, 'Ana Lim') returning id`);
+    const [app] = await rows<{ id: string }>(sql`insert into talent.applications (opening_id, candidate_id) values (${o.id}, ${c.id}) returning id`);
+    const existing = await newApplicant({ email });
+    ok(await actions.archiveApplicant({ applicantId: existing }));
+    const r = await actions.addFromApplication({ applicationId: app.id });
+    expect(r).toEqual({ ok: true, data: { id: existing, created: false } });
+  });
+});

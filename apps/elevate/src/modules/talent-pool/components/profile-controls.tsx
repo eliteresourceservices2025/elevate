@@ -184,7 +184,7 @@ export function EraseForm({ applicantId }: { applicantId: string }) {
         });
       }}
     >
-      <p className="text-sm">Their name, contact details, notes and consent are removed for good. Only their status history stays, with no name on it. This cannot be undone.</p>
+      <p className="text-sm">Their name, contact details, notes and consent are removed for good. Only their status changes stay, with no name or notes. This cannot be undone.</p>
       <TextField id="erase-confirm" label="Type ERASE to confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
       <div className="flex justify-end">
         <Button type="submit" variant="destructive" disabled={pending || confirm !== "ERASE"}>

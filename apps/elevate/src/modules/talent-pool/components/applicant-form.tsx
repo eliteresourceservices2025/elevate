@@ -24,6 +24,8 @@ export type ApplicantDraft = {
   offerNote: string | null;
   available: boolean | null;
   notes: string | null;
+  /** The record as the form loaded it, so a save never overwrites a change someone else made since. */
+  updatedAt?: Date;
 };
 
 const EMPTY: ApplicantDraft = { fullName: "", email: null, phone: null, location: null, positions: null, source: null, sourceDetail: null, bsnRn: false, discDone: false, offerNote: null, available: null, notes: null };
@@ -43,6 +45,7 @@ export function ApplicantForm({ initial, onSaved }: { initial?: ApplicantDraft; 
     const avail = s("available");
     const input = {
       id: initial?.id,
+      loadedAt: editing && initial?.updatedAt ? new Date(initial.updatedAt).toISOString() : undefined,
       fullName: s("fullName"),
       email: s("email"),
       phone: s("phone"),
