@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "@/modules/core/schema";
 import { clients } from "@/modules/people/schema";
 // Only the schema object is shared with recruiting; this module never reads or writes recruiting's tables directly.
@@ -113,6 +113,41 @@ export const poolFolderMembers = talent
     (t) => [
       uniqueIndex("pool_folder_members_active_idx").on(t.folderId, t.applicantId).where(sql`${t.removedAt} is null`),
       index("pool_folder_members_applicant_idx").on(t.applicantId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * A resume, portfolio or video resume of someone in the pool (phase 2). Uploaded in three steps: a pending row with a one-time
+ * token, the browser's upload, then the server's byte check that makes it active. Active files are archived, never deleted; an
+ * erase marks them erased and removes the stored object (storage_removed_at). Only a pending row may be deleted.
+ */
+export const poolFiles = talent
+  .table(
+    "pool_files",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      applicantId: uuid("applicant_id")
+        .notNull()
+        .references(() => poolApplicants.id),
+      kind: text("kind").notNull(),
+      bucket: text("bucket").notNull(),
+      path: text("path").notNull(),
+      fileName: text("file_name").notNull(),
+      mimeType: text("mime_type").notNull(),
+      sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+      sha256: text("sha256").notNull().default(""),
+      state: text("state").notNull().default("pending"),
+      uploadedBy: uuid("uploaded_by").references(() => users.id),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      archivedAt: timestamp("archived_at", { withTimezone: true }),
+      storageRemovedAt: timestamp("storage_removed_at", { withTimezone: true }),
+    },
+    (t) => [
+      uniqueIndex("pool_files_path_idx").on(t.path),
+      index("pool_files_active_idx").on(t.applicantId, t.kind).where(sql`${t.state} = 'active'`),
+      check("pool_files_kind_chk", sql`${t.kind} in ('resume','portfolio','video')`),
+      check("pool_files_state_chk", sql`${t.state} in ('pending','active','archived','erased')`),
     ],
   )
   .enableRLS();

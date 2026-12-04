@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONSENT_METHODS, MAX_BULK, POOL_SOURCES, POOL_STATUSES } from "./constants";
+import { CONSENT_METHODS, MAX_BULK, POOL_FILE_KINDS, POOL_SOURCES, POOL_STATUSES } from "./constants";
 
 const uuid = z.string().uuid("Invalid id");
 const text = (max: number) => z.string().trim().max(max);
@@ -51,3 +51,13 @@ export const folderSchema = z.object({
 });
 export const folderIdSchema = z.object({ id: uuid });
 export const folderMembersSchema = z.object({ folderId: uuid, add: z.array(uuid).max(MAX_BULK).default([]), remove: z.array(uuid).max(MAX_BULK).default([]) });
+
+/** Step 1 of an upload: what the browser says it will send. Checked again against the real bytes when it is finished. */
+export const requestPoolFileSchema = z.object({
+  applicantId: uuid,
+  kind: z.enum(POOL_FILE_KINDS, { error: "Choose what the file is" }),
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().max(100),
+  sizeBytes: z.number().int().positive("The file is empty"),
+});
+export const poolFileIdSchema = z.object({ id: uuid });

@@ -64,3 +64,13 @@ describe("statusSortOrder", () => {
     expect(statusSortOrder("pending_vr")).toBeLessThan(statusSortOrder("pending_system_check"));
   });
 });
+
+describe("pool files", () => {
+  it("are resumes, portfolios and video resumes, videos up to 200 MB", async () => {
+    const c = await import("./constants");
+    expect([...c.POOL_FILE_KINDS]).toEqual(["resume", "portfolio", "video"]);
+    expect(c.POOL_FILE_KIND_LABELS).toEqual({ resume: "Resume", portfolio: "Portfolio", video: "Video resume" });
+    expect(c.MAX_POOL_VIDEO_BYTES).toBe(200 * 1024 * 1024);
+    expect(c.MAX_ACTIVE_FILES_PER_KIND).toBe(10);
+  });
+});

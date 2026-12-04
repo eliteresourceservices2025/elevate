@@ -74,3 +74,36 @@ describe("talent.pool_folders", () => {
     expect(await fails(db.execute(sql`insert into talent.pool_folder_members (folder_id, applicant_id) values (${f.id}, ${a})`))).not.toBe("ok");
   });
 });
+
+describe("talent.pool_files", () => {
+  async function insertFile(state: string, extra: { kind?: string } = {}) {
+    const applicantId = await insertApplicant(`${uniq("file")}@example.com`);
+    const id = randomUUID();
+    await db.execute(sql`insert into talent.pool_files (id, applicant_id, kind, bucket, path, file_name, mime_type, size_bytes, sha256, state) values (${id}, ${applicantId}, ${extra.kind ?? "resume"}, 'recruiting-docs', ${`pool/${applicantId}/${id}.pdf`}, 'resume.pdf', 'application/pdf', 1000, ${state === "pending" ? "" : "abc"}, ${state})`);
+    return { id, applicantId };
+  }
+
+  it("never deletes an active file", async () => {
+    const { id } = await insertFile("active");
+    expect(await fails(db.execute(sql`delete from talent.pool_files where id = ${id}`))).toMatch(/cannot be deleted/);
+  });
+
+  it("deletes an unfinished (pending) upload", async () => {
+    const { id } = await insertFile("pending");
+    expect(await fails(db.execute(sql`delete from talent.pool_files where id = ${id}`))).toBe("ok");
+  });
+
+  it("never moves a file to another person, bucket, path or kind", async () => {
+    const { id } = await insertFile("active");
+    const other = await insertApplicant(`${uniq("other")}@example.com`);
+    for (const change of [sql`applicant_id = ${other}`, sql`bucket = 'employee-docs'`, sql`path = 'elsewhere.pdf'`, sql`kind = 'video'`]) {
+      expect(await fails(db.execute(sql`update talent.pool_files set ${change} where id = ${id}`))).toMatch(/cannot change/);
+    }
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'archived', archived_at = now() where id = ${id}`))).toBe("ok");
+  });
+
+  it("refuses an unknown kind or state", async () => {
+    expect(await fails(insertFile("active", { kind: "selfie" }))).toMatch(/pool_files_kind_chk/);
+    expect(await fails(insertFile("lost"))).toMatch(/pool_files_state_chk/);
+  });
+});
