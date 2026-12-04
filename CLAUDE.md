@@ -171,9 +171,10 @@ Applicants, interviews, ELEVATE Sign, offers, hiring, onboarding and offboarding
 - Separation is a retryable step list; assets and final hours are tracked, never computed.
 
 ### Applicant pool (talent pool) — `docs/modules/talent-pool.md`
-HR's pool of people to put forward to clients (`/talent-pool`): statuses with history, consent, folders, resumes and video resumes, interviews, system checks and follow-ups (`/talent-pool/interviews`); later client share links and sheet import.
+HR's pool of people to put forward to clients (`/talent-pool`): statuses with history, consent, folders, resumes and video resumes, interviews, system checks and follow-ups (`/talent-pool/interviews`), client links (`/talent-pool/shares`, public `/shared/<token>`); later sheet import.
 
-- Nobody is shared with a client without valid consent (HR records how and when; 12 months); imported people get none.
+- Nobody is shared with a client without valid consent (HR records how and when; 12 months); imported people get none. Consent, archive and status are checked again on every view of a client link.
+- Client links: only the SHA-256 of the token is stored and the link is shown once; the public side has no account, cookie or browser storage (a test scans it), no referrer, no framing; unknown, expired and turned-off links look the same; answers notify HR without names or notes.
 - Status history, interview outcome history and follow-ups are append-only; nothing is hard-deleted (archive, removed folder membership, erase blanks the data and every remark and note for a privacy request); audit rows never carry names, contact details, remarks or notes.
 - The module reads recruiting only through `candidateForPool()` and never writes recruiting tables; real HR sheets never go in the repo, tests or a dev database.
 - Files are checked by their bytes (PDF or DOCX up to 10 MB in `recruiting-docs`; MP4 or WebM up to 200 MB in the private bucket `applicant-videos`) and shown only through `/api/talent-pool/files/[id]` (audited); erase removes the stored files.

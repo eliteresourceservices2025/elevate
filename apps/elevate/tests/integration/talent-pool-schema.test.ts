@@ -191,3 +191,54 @@ describe("interviews, system checks and follow-ups", () => {
     expect(await fails(db.execute(sql`insert into talent.pool_events (applicant_id, kind, starts_at, minutes) values (${applicantId}, 'system_check', now(), 500)`))).toMatch(/pool_events_minutes_chk/);
   });
 });
+
+describe("client links", () => {
+  async function insertShare() {
+    const id = randomUUID();
+    await db.execute(sql`insert into talent.pool_shares (id, title, token_hash, expires_at) values (${id}, 'Med VA', ${uniq("hash")}, now() + interval '14 days')`);
+    return id;
+  }
+
+  it("never deletes a link, keeps its maker, and keeps a turned-off link off", async () => {
+    const id = await insertShare();
+    expect(await fails(db.execute(sql`delete from talent.pool_shares where id = ${id}`))).toMatch(/cannot be deleted/);
+    expect(await fails(db.execute(sql`update talent.pool_shares set created_at = now() - interval '1 day' where id = ${id}`))).toMatch(/cannot change/);
+    expect(await fails(db.execute(sql`update talent.pool_shares set revoked_at = now(), view_count = 1 where id = ${id}`))).toBe("ok");
+    expect(await fails(db.execute(sql`update talent.pool_shares set revoked_at = null where id = ${id}`))).toMatch(/stays off/);
+    expect(await fails(db.execute(sql`update talent.pool_shares set title = 'Renamed', view_count = 2 where id = ${id}`))).toBe("ok");
+  });
+
+  it("refuses the same token twice", async () => {
+    const hash = uniq("dup");
+    await db.execute(sql`insert into talent.pool_shares (title, token_hash, expires_at) values ('A', ${hash}, now())`);
+    expect(await fails(db.execute(sql`insert into talent.pool_shares (title, token_hash, expires_at) values ('B', ${hash}, now())`))).toMatch(/pool_shares_token_idx|duplicate key/);
+  });
+
+  it("keeps a person on a link once at a time, and lets only the order and a final removal change", async () => {
+    const shareId = await insertShare();
+    const applicantId = await insertApplicant(`${uniq("item")}@example.com`);
+    const other = await insertApplicant(`${uniq("item2")}@example.com`);
+    const itemId = randomUUID();
+    await db.execute(sql`insert into talent.pool_share_items (id, share_id, applicant_id) values (${itemId}, ${shareId}, ${applicantId})`);
+    expect(await fails(db.execute(sql`insert into talent.pool_share_items (share_id, applicant_id) values (${shareId}, ${applicantId})`))).toMatch(/pool_share_items_active_idx|duplicate key/);
+    expect(await fails(db.execute(sql`update talent.pool_share_items set applicant_id = ${other} where id = ${itemId}`))).toMatch(/only the order and removal/);
+    expect(await fails(db.execute(sql`delete from talent.pool_share_items where id = ${itemId}`))).toMatch(/cannot be deleted/);
+    expect(await fails(db.execute(sql`update talent.pool_share_items set sort_order = 3, removed_at = now() where id = ${itemId}`))).toBe("ok");
+    expect(await fails(db.execute(sql`update talent.pool_share_items set removed_at = null where id = ${itemId}`))).toMatch(/final/);
+    expect(await fails(db.execute(sql`insert into talent.pool_share_items (share_id, applicant_id) values (${shareId}, ${applicantId})`))).toBe("ok");
+  });
+
+  it("keeps answers append-only, except blanking both note and name once the person is erased", async () => {
+    const shareId = await insertShare();
+    const applicantId = await insertApplicant(`${uniq("resp")}@example.com`);
+    const id = randomUUID();
+    await db.execute(sql`insert into talent.pool_share_responses (id, share_id, applicant_id, decision, note, responder_name) values (${id}, ${shareId}, ${applicantId}, 'interview', 'Strong English', 'Dana')`);
+    expect(await fails(db.execute(sql`insert into talent.pool_share_responses (share_id, applicant_id, decision) values (${shareId}, ${applicantId}, 'maybe')`))).toMatch(/decision_chk/);
+    expect(await fails(db.execute(sql`update talent.pool_share_responses set note = null, responder_name = null where id = ${id}`))).toMatch(/append-only/);
+    await db.execute(sql`update talent.pool_applicants set anonymized_at = now() where id = ${applicantId}`);
+    expect(await fails(db.execute(sql`update talent.pool_share_responses set note = null, decision = 'not_fit' where id = ${id}`))).toMatch(/append-only/);
+    expect(await fails(db.execute(sql`update talent.pool_share_responses set note = 'Other' where id = ${id}`))).toMatch(/append-only/);
+    expect(await fails(db.execute(sql`update talent.pool_share_responses set note = null, responder_name = null where id = ${id}`))).toBe("ok");
+    expect(await fails(db.execute(sql`delete from talent.pool_share_responses where id = ${id}`))).toMatch(/append-only/);
+  });
+});

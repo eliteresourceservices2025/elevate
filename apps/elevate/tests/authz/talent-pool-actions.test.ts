@@ -14,6 +14,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 const actions = await import("@/modules/talent-pool/actions");
 const fileActions = await import("@/modules/talent-pool/file-actions");
 const interviewActions = await import("@/modules/talent-pool/interview-actions");
+const shareActions = await import("@/modules/talent-pool/share-actions");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const NO_ACCESS = "You do not have access to do that.";
@@ -44,6 +45,13 @@ const cases: { name: string; allowed: RoleSlug[]; call: () => Promise<{ ok: bool
   { name: "updateEvent", allowed: MANAGERS, call: () => interviewActions.updateEvent({ id: ID, applicantId: ID, kind: "system_check", startsAt: "2026-12-05T09:30", minutes: 30 }) },
   { name: "setEventOutcome", allowed: MANAGERS, call: () => interviewActions.setEventOutcome({ eventId: ID, outcome: "confirmed" }) },
   { name: "logFollowUp", allowed: MANAGERS, call: () => interviewActions.logFollowUp({ applicantId: ID, about: "vr", channel: "call" }) },
+  { name: "createShare", allowed: MANAGERS, call: () => shareActions.createShare({ title: "Acme", showContact: true, days: 14, applicantIds: [ID] }) },
+  { name: "updateShare", allowed: MANAGERS, call: () => shareActions.updateShare({ id: ID, title: "Acme", showContact: true }) },
+  { name: "extendShare", allowed: MANAGERS, call: () => shareActions.extendShare({ id: ID, days: 14 }) },
+  { name: "revokeShare", allowed: MANAGERS, call: () => shareActions.revokeShare({ id: ID }) },
+  { name: "rotateShareLink", allowed: MANAGERS, call: () => shareActions.rotateShareLink({ id: ID }) },
+  { name: "addShareItems", allowed: MANAGERS, call: () => shareActions.addShareItems({ shareId: ID, applicantIds: [ID] }) },
+  { name: "removeShareItem", allowed: MANAGERS, call: () => shareActions.removeShareItem({ shareId: ID, applicantId: ID }) },
   { name: "eraseApplicant", allowed: HR, call: () => actions.eraseApplicant({ applicantId: ID, confirm: "ERASE" }) },
 ];
 

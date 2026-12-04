@@ -149,3 +149,43 @@ export function followUpDayProblem(on: string, now = new Date()): string | null 
   if (now.getTime() - day.getTime() > YEAR_MS) return "Choose a day within the past year.";
   return null;
 }
+
+// ---- Client links (phase 4) -----------------------------------------------------------------------------------------------
+
+/** A client link lasts 14 days unless HR picks another length (1 to 90 days). */
+export const SHARE_DEFAULT_DAYS = 14;
+export const SHARE_MIN_DAYS = 1;
+export const SHARE_MAX_DAYS = 90;
+/** People on one link. */
+export const MAX_SHARE_PEOPLE = 50;
+export const SHARE_NOTE_MAX = 1000;
+
+export const SHARE_DECISIONS = ["interview", "not_fit"] as const;
+export type ShareDecision = (typeof SHARE_DECISIONS)[number];
+export const SHARE_DECISION_LABELS: Record<ShareDecision, string> = { interview: "Interview this person", not_fit: "Not a fit" };
+
+export type ShareProblem = "no_consent" | "archived" | "closed";
+export const SHARE_PROBLEM_LABELS: Record<ShareProblem, string> = { no_consent: "No valid consent", archived: "Archived", closed: "Closed status" };
+
+/** Why someone cannot be on a client link right now, or null. Checked when they are added and again on every view of the link. */
+export function shareProblem(
+  a: { status: PoolStatus; archivedAt: Date | null; anonymizedAt: Date | null; consentAt: Date | null; consentExpiresAt: Date | null },
+  now = new Date(),
+): ShareProblem | null {
+  if (a.archivedAt || a.anonymizedAt) return "archived";
+  if (CLOSED_STATUSES.includes(a.status)) return "closed";
+  if (!hasValidConsent(a, now)) return "no_consent";
+  return null;
+}
+
+/** The secret part of a client link: 32 random bytes in base64url. */
+export const isShareToken = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v);
+
+export const shareExpiry = (from: Date, days: number) => new Date(from.getTime() + days * 86_400_000);
+
+export type ShareState = "active" | "expired" | "off";
+export const SHARE_STATE_LABELS: Record<ShareState, string> = { active: "Active", expired: "Expired", off: "Turned off" };
+export function shareState(s: { revokedAt: Date | null; expiresAt: Date }, now = new Date()): ShareState {
+  if (s.revokedAt) return "off";
+  return s.expiresAt.getTime() > now.getTime() ? "active" : "expired";
+}

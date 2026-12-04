@@ -1,5 +1,5 @@
 import { StatusChip, type StatusTone } from "@/components/status-chip";
-import { POOL_OUTCOME_LABELS, POOL_STATUS_LABELS, type ConsentState, type PoolOutcome, type PoolStatus } from "../constants";
+import { POOL_OUTCOME_LABELS, POOL_STATUS_LABELS, SHARE_DECISION_LABELS, SHARE_STATE_LABELS, type ConsentState, type PoolOutcome, type PoolStatus, type ShareDecision, type ShareState } from "../constants";
 
 const TONE: Record<PoolStatus, StatusTone> = {
   active_pool: "success",
@@ -42,4 +42,14 @@ const OUTCOME_TONE: Record<PoolOutcome, StatusTone> = {
 
 export function OutcomeBadge({ outcome }: { outcome: PoolOutcome }) {
   return <StatusChip tone={OUTCOME_TONE[outcome]}>{POOL_OUTCOME_LABELS[outcome]}</StatusChip>;
+}
+
+const SHARE_TONE: Record<ShareState, StatusTone> = { active: "success", expired: "neutral", off: "neutral" };
+
+export function ShareStateBadge({ state }: { state: ShareState }) {
+  return <StatusChip tone={SHARE_TONE[state]}>{SHARE_STATE_LABELS[state]}</StatusChip>;
+}
+
+export function DecisionBadge({ decision }: { decision: ShareDecision }) {
+  return <StatusChip tone={decision === "interview" ? "success" : "neutral"}>{SHARE_DECISION_LABELS[decision]}</StatusChip>;
 }

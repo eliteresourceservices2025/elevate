@@ -239,3 +239,79 @@ export const poolFollowUps = talent
     ],
   )
   .enableRLS();
+
+/**
+ * A link that shows chosen people to a client without an account (phase 4). Only the SHA-256 of its token is stored. Never deleted:
+ * HR turns it off (revoked_at) or lets it expire (migration 0196).
+ */
+export const poolShares = talent
+  .table(
+    "pool_shares",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      title: text("title").notNull(),
+      clientId: uuid("client_id").references(() => clients.id),
+      /** A client not in ELEVATE's list, as HR writes it. */
+      clientLabel: text("client_label"),
+      tokenHash: text("token_hash").notNull(),
+      showContact: boolean("show_contact").notNull().default(true),
+      message: text("message"),
+      expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+      revokedAt: timestamp("revoked_at", { withTimezone: true }),
+      createdBy: uuid("created_by").references(() => users.id),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+      lastViewedAt: timestamp("last_viewed_at", { withTimezone: true }),
+      viewCount: integer("view_count").notNull().default(0),
+    },
+    (t) => [uniqueIndex("pool_shares_token_idx").on(t.tokenHash), index("pool_shares_created_idx").on(t.createdAt)],
+  )
+  .enableRLS();
+
+/** A person on a client link, with the resume and video picked when they were added. Removing them sets removed_at. */
+export const poolShareItems = talent
+  .table(
+    "pool_share_items",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      shareId: uuid("share_id")
+        .notNull()
+        .references(() => poolShares.id),
+      applicantId: uuid("applicant_id")
+        .notNull()
+        .references(() => poolApplicants.id),
+      sortOrder: integer("sort_order").notNull().default(0),
+      resumeFileId: uuid("resume_file_id").references(() => poolFiles.id),
+      videoFileId: uuid("video_file_id").references(() => poolFiles.id),
+      addedBy: uuid("added_by").references(() => users.id),
+      addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+      removedAt: timestamp("removed_at", { withTimezone: true }),
+    },
+    (t) => [
+      uniqueIndex("pool_share_items_active_idx").on(t.shareId, t.applicantId).where(sql`${t.removedAt} is null`),
+      index("pool_share_items_applicant_idx").on(t.applicantId),
+    ],
+  )
+  .enableRLS();
+
+/** A client's answer about one person on a link. Append-only; the latest per person counts. No IP or browser is kept here. */
+export const poolShareResponses = talent
+  .table(
+    "pool_share_responses",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      shareId: uuid("share_id")
+        .notNull()
+        .references(() => poolShares.id),
+      applicantId: uuid("applicant_id")
+        .notNull()
+        .references(() => poolApplicants.id),
+      decision: text("decision").notNull(),
+      note: text("note"),
+      /** The name the client typed, if any. */
+      responderName: text("responder_name"),
+      at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("pool_share_responses_share_idx").on(t.shareId, t.applicantId, t.at), index("pool_share_responses_applicant_idx").on(t.applicantId), check("pool_share_responses_decision_chk", sql`${t.decision} in ('interview','not_fit')`)],
+  )
+  .enableRLS();

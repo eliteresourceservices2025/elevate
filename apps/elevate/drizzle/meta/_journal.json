@@ -1373,6 +1373,20 @@
       "when": 1796403657300,
       "tag": "0195_talent_pool_erase_one_way",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1796404749870,
+      "tag": "0196_talent_pool_shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1796404766994,
+      "tag": "0197_talent_pool_shares_guards",
+      "breakpoints": true
     }
   ]
 }

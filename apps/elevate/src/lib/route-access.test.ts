@@ -37,6 +37,7 @@ describe("decideAccess", () => {
     expect(decideAccess("/auth/callback", null)).toEqual(allow);
     expect(decideAccess("/verify", null)).toEqual(allow);
     expect(decideAccess("/sign/abc", null)).toEqual(allow);
+    expect(decideAccess("/shared/abc", null)).toEqual(allow);
     expect(decideAccess("/privacy", null)).toEqual(allow);
     expect(decideAccess("/terms", "aal1")).toEqual(allow);
     expect(decideAccess("/reset-password", null)).toEqual(to("/login"));
@@ -48,6 +49,7 @@ describe("decideAccess", () => {
     expect(decideAccess("/authors", "aal1")).toEqual(to("/mfa?next=%2Fauthors"));
     expect(decideAccess("/verify-me", null)).toEqual(to("/login?next=%2Fverify-me"));
     expect(decideAccess("/signing", null)).toEqual(to("/login?next=%2Fsigning"));
+    expect(decideAccess("/shared-links", null)).toEqual(to("/login?next=%2Fshared-links"));
   });
 });
 

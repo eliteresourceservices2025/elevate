@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarPlus, MessageSquarePlus, Pencil, ShieldCheck } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
@@ -14,7 +15,8 @@ import { EventList, FollowUpList } from "@/modules/talent-pool/components/interv
 import { PoolFiles } from "@/modules/talent-pool/components/pool-files";
 import { listApplicantInterviews } from "@/modules/talent-pool/interview-queries";
 import { ArchiveButton, ConsentForm, EraseForm, FolderPicker, StatusForm, WithdrawConsentButton } from "@/modules/talent-pool/components/profile-controls";
-import { ConsentBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
+import { ConsentBadge, DecisionBadge, PoolStatusBadge, ShareStateBadge } from "@/modules/talent-pool/components/status-badge";
+import { sharesForApplicant } from "@/modules/talent-pool/share-queries";
 import { CONSENT_METHOD_LABELS, POOL_SOURCE_LABELS, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
 import { getPoolApplicant } from "@/modules/talent-pool/queries";
 
@@ -52,6 +54,7 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
   const tracking = await orNotFound(listApplicantInterviews(id));
   if (!tracking) notFound();
   const canTrack = tracking.canInterview && !a.archived;
+  const shares = await sharesForApplicant(id);
   // The consent date picker stops at the viewer's own today (their time zone, CLAUDE.md rule 8).
   const today = formatInZone(new Date(), viewerZone, "yyyy-MM-dd");
 
@@ -140,6 +143,26 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
             }
           >
             <FollowUpList followUps={tracking.followUps} zone={viewerZone} />
+          </Section>
+
+          <Section title={`Client links${shares.length ? ` (${shares.length})` : ""}`}>
+            {shares.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Not on a client link. To share them, tick them in the applicant pool and choose Share with a client.</p>
+            ) : (
+              <ul className="space-y-3">
+                {shares.map((x) => (
+                  <li key={x.shareId} className="flex flex-wrap items-center gap-2 text-sm">
+                    <Link href={`/talent-pool/shares/${x.shareId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                      {x.title}
+                    </Link>
+                    {x.clientName ? <span className="text-muted-foreground">{x.clientName}</span> : null}
+                    <ShareStateBadge state={x.state} />
+                    {x.answer ? <DecisionBadge decision={x.answer.decision} /> : <span className="text-muted-foreground">No answer yet</span>}
+                    {x.answer?.note ? <span className="basis-full">{x.answer.note}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
           </Section>
 
           <Section title="Status history">
