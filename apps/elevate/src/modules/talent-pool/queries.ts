@@ -29,6 +29,9 @@ export type PoolRow = {
   updatedAt: Date;
   archived: boolean;
   folderIds: string[];
+  /** Has an active video resume (the sheets' "VR" column). */
+  hasVideo: boolean;
+  hasResume: boolean;
 };
 export type FolderCount = { id: string; name: string; clientId: string | null; clientName: string | null; count: number };
 export type ClientChoice = { id: string; name: string };
@@ -110,6 +113,9 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
   if (filters.available === "yes") conditions.push(eq(poolApplicants.available, true));
   if (filters.available === "no") conditions.push(eq(poolApplicants.available, false));
   if (filters.available === "unknown") conditions.push(isNull(poolApplicants.available));
+  const activeFile = (kind: string) => sql`exists (select 1 from talent.pool_files pf where pf.applicant_id = ${poolApplicants.id} and pf.kind = ${kind} and pf.state = 'active')`;
+  if (filters.vr === "yes") conditions.push(activeFile("video"));
+  if (filters.vr === "no") conditions.push(sql`not ${activeFile("video")}`);
   if (filters.q) {
     const like = `%${escapeLike(filters.q.toLowerCase())}%`;
     conditions.push(or(sql`lower(${poolApplicants.fullName}) like ${like}`, sql`lower(coalesce(${poolApplicants.email}, '')) like ${like}`, sql`lower(coalesce(${poolApplicants.phone}, '')) like ${like}`, sql`lower(coalesce(${poolApplicants.positions}, '')) like ${like}`));
@@ -147,6 +153,14 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
   const foldersOf = new Map<string, string[]>();
   for (const m of memberships) foldersOf.set(m.applicantId, [...(foldersOf.get(m.applicantId) ?? []), m.folderId]);
 
+  const fileKinds = ids.length
+    ? await db
+        .selectDistinct({ applicantId: poolFiles.applicantId, kind: poolFiles.kind })
+        .from(poolFiles)
+        .where(and(inArray(poolFiles.applicantId, ids), eq(poolFiles.state, "active")))
+    : [];
+  const has = new Set(fileKinds.map((f) => `${f.applicantId}:${f.kind}`));
+
   const now = new Date();
   const rows: PoolRow[] = raw.map((r) => ({
     id: r.id,
@@ -164,12 +178,14 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
     updatedAt: r.updatedAt,
     archived: r.archivedAt !== null,
     folderIds: foldersOf.get(r.id) ?? [],
+    hasVideo: has.has(`${r.id}:video`),
+    hasResume: has.has(`${r.id}:resume`),
   }));
 
   return { rows, info, total, folders: await folderCounts(), canManage: can(user, "pool.manage") };
 }
 
-export type PoolApplicantDetail = Omit<PoolRow, "folderIds"> & {
+export type PoolApplicantDetail = Omit<PoolRow, "folderIds" | "hasVideo" | "hasResume"> & {
   sourceDetail: string | null;
   discDone: boolean;
   offerNote: string | null;

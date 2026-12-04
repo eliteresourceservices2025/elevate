@@ -16,6 +16,8 @@ export type PoolFilters = {
   consent: "valid" | "missing" | null;
   bsnRn: boolean;
   available: "yes" | "no" | "unknown" | null;
+  /** Has an active video resume, or not. */
+  vr: "yes" | "no" | null;
   /** Show the archived people instead of the live ones. */
   archived: boolean;
   sort: PoolSort;
@@ -23,7 +25,7 @@ export type PoolFilters = {
   view: "table" | "cards";
 };
 
-export const EMPTY_POOL_FILTERS: PoolFilters = { q: "", status: null, source: null, folderId: null, consent: null, bsnRn: false, available: null, archived: false, sort: "added", dir: "desc", view: "table" };
+export const EMPTY_POOL_FILTERS: PoolFilters = { q: "", status: null, source: null, folderId: null, consent: null, bsnRn: false, available: null, vr: null, archived: false, sort: "added", dir: "desc", view: "table" };
 
 export const SEARCH_MAX = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +37,7 @@ export function parsePoolFilters(raw: Record<string, unknown>): PoolFilters {
   const folder = first(raw.folder);
   const consent = first(raw.consent);
   const available = first(raw.available);
+  const vr = first(raw.vr);
   const sortRaw = first(raw.sort);
   const sort = (POOL_SORTS as readonly string[]).includes(sortRaw) ? (sortRaw as PoolSort) : "added";
   const dir = first(raw.dir);
@@ -46,6 +49,7 @@ export function parsePoolFilters(raw: Record<string, unknown>): PoolFilters {
     consent: consent === "valid" || consent === "missing" ? consent : null,
     bsnRn: first(raw.bsn) === "1",
     available: available === "yes" || available === "no" || available === "unknown" ? available : null,
+    vr: vr === "yes" || vr === "no" ? vr : null,
     archived: first(raw.archived) === "1",
     sort,
     dir: dir === "asc" || dir === "desc" ? dir : DEFAULT_DIR[sort],
@@ -63,6 +67,7 @@ export function poolFiltersToQuery(f: PoolFilters): Record<string, string | unde
     consent: f.consent ?? undefined,
     bsn: f.bsnRn ? "1" : undefined,
     available: f.available ?? undefined,
+    vr: f.vr ?? undefined,
     archived: f.archived ? "1" : undefined,
     sort: f.sort === "added" ? undefined : f.sort,
     dir: f.dir === DEFAULT_DIR[f.sort] ? undefined : f.dir,
@@ -72,5 +77,5 @@ export function poolFiltersToQuery(f: PoolFilters): Record<string, string | unde
 
 /** True when anything narrows the list (the view and the sort do not). */
 export function isFiltering(f: PoolFilters): boolean {
-  return Boolean(f.q || f.status || f.source || f.folderId || f.consent || f.bsnRn || f.available || f.archived);
+  return Boolean(f.q || f.status || f.source || f.folderId || f.consent || f.bsnRn || f.available || f.vr || f.archived);
 }

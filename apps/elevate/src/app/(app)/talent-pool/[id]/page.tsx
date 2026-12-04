@@ -9,6 +9,7 @@ import { orNotFound } from "@/lib/or-not-found";
 import { returnCrumb, safeReturnTo } from "@/lib/return-to";
 import { formatInZone } from "@/lib/time";
 import { ApplicantForm } from "@/modules/talent-pool/components/applicant-form";
+import { PoolFiles } from "@/modules/talent-pool/components/pool-files";
 import { ArchiveButton, ConsentForm, EraseForm, FolderPicker, StatusForm, WithdrawConsentButton } from "@/modules/talent-pool/components/profile-controls";
 import { ConsentBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
 import { CONSENT_METHOD_LABELS, POOL_SOURCE_LABELS, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
@@ -44,7 +45,7 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
   const back = returnCrumb(safeReturnTo((await searchParams).from)) ?? { label: "Applicant pool", href: "/talent-pool" };
   const data = await orNotFound(getPoolApplicant(id));
   if (!data) notFound();
-  const { applicant: a, history, folders, memberOf, canManage, canErase, viewerZone } = data;
+  const { applicant: a, history, files, folders, memberOf, canManage, canErase, viewerZone } = data;
   // The consent date picker stops at the viewer's own today (their time zone, CLAUDE.md rule 8).
   const today = formatInZone(new Date(), viewerZone, "yyyy-MM-dd");
 
@@ -102,6 +103,11 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
                 <p className="mt-0.5 text-sm whitespace-pre-line">{a.notes}</p>
               </div>
             ) : null}
+          </Section>
+
+          <Section title="Files">
+            {canManage && !a.archived ? <Alert variant="warning">Never upload client records or anything with patient details.</Alert> : null}
+            <PoolFiles applicantId={a.id} files={files.map((f) => ({ ...f, added: day(f.createdAt) ?? "" }))} canManage={canManage && !a.archived} />
           </Section>
 
           <Section title="Status history">

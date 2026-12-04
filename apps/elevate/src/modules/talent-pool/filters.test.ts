@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_POOL_FILTERS, parsePoolFilters, poolFiltersToQuery } from "./filters";
+import { EMPTY_POOL_FILTERS, isFiltering, parsePoolFilters, poolFiltersToQuery } from "./filters";
 
 describe("parsePoolFilters", () => {
   it("turns anything unknown into no filter", () => {
@@ -14,6 +14,15 @@ describe("parsePoolFilters", () => {
 
   it("leaves defaults out of the address", () => {
     expect(Object.values(poolFiltersToQuery(EMPTY_POOL_FILTERS)).filter(Boolean)).toEqual([]);
+  });
+
+  it("reads the video filter, round-trips it, and counts it as filtering", () => {
+    expect(parsePoolFilters({ vr: "yes" }).vr).toBe("yes");
+    expect(parsePoolFilters({ vr: "no" }).vr).toBe("no");
+    expect(parsePoolFilters({ vr: "maybe" }).vr).toBeNull();
+    const f = parsePoolFilters({ vr: "no", status: "pending_vr" });
+    expect(parsePoolFilters(poolFiltersToQuery(f))).toEqual(f);
+    expect(isFiltering(parsePoolFilters({ vr: "yes" }))).toBe(true);
   });
 
   it("takes the first value when a key repeats", () => {
