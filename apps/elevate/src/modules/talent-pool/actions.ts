@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -9,10 +9,11 @@ import { isUniqueViolation } from "@/lib/db-errors";
 import { ActionFailure, fail, runAction, type ActionResult } from "@/lib/run-action";
 import { writeAudit } from "@/modules/audit/write";
 import { POOL_MONTHS, addMonthsUtc } from "@/modules/recruiting/constants";
+import { candidateForPool } from "@/modules/recruiting/service";
 import { MAX_FOLDERS } from "./constants";
 import { poolApplicants, poolFolderMembers, poolFolders } from "./schema";
 import { NOT_FOUND, auditShape, changeStatusInTx, lockApplicant } from "./service";
-import { applicantIdSchema, applicantSchema, bulkStatusSchema, consentSchema, eraseSchema, folderIdSchema, folderMembersSchema, folderSchema, statusSchema } from "./validators";
+import { applicantIdSchema, applicantSchema, applicationIdSchema, bulkStatusSchema, consentSchema, eraseSchema, folderIdSchema, folderMembersSchema, folderSchema, statusSchema } from "./validators";
 
 // The applicant pool (docs/modules/talent-pool.md). Every export here is a public endpoint: requireUser() first, then authorize().
 // Audit rows carry ids, status values and which fields are filled, never names, contact details or notes.
@@ -179,6 +180,51 @@ async function setArchived(actor: Awaited<ReturnType<typeof requireUser>>, input
     }
     refresh(applicantId);
     return { ok: true, data: undefined };
+  });
+}
+
+/**
+ * Copy a careers applicant into the pool. If they are already there (same careers record or same email), their pool id is
+ * returned and nothing changes. A "keep my details" tick on the careers form is copied as consent, unless it has run out.
+ */
+export async function addFromApplication(input: unknown): Promise<ActionResult<{ id: string; created: boolean }>> {
+  const actor = await requireUser();
+  return runAction(async () => {
+    await authorize(actor, "pool.manage");
+    await authorize(actor, "recruiting.view");
+    const parsed = applicationIdSchema.safeParse(input);
+    if (!parsed.success) return fail(first(parsed.error));
+    const src = await candidateForPool(parsed.data.applicationId);
+    if (!src) return fail(NOT_FOUND);
+    if (src.anonymized) return fail("Their personal data was removed.");
+    const email = src.email.trim().toLowerCase();
+    const now = new Date();
+    const consent = src.poolConsentAt && (!src.poolExpiresAt || src.poolExpiresAt > now) && addMonthsUtc(src.poolConsentAt, POOL_MONTHS) > now ? src.poolConsentAt : null;
+
+    const result = await db.transaction(async (tx) => {
+      // Two clicks at once must not make two records for one person.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pool-from-candidate:${src.candidateId}`}))`);
+      const [existing] = await tx
+        .select({ id: poolApplicants.id })
+        .from(poolApplicants)
+        .where(and(isNull(poolApplicants.archivedAt), isNull(poolApplicants.anonymizedAt), or(eq(poolApplicants.candidateId, src.candidateId), sql`lower(${poolApplicants.email}) = ${email}`)))
+        .limit(1);
+      if (existing) return { id: existing.id, created: false };
+      const fields = { fullName: src.fullName, email, phone: src.phone, positions: src.position, source: "careers_page" as const, status: "pending_vr" as const };
+      const [created] = await tx
+        .insert(poolApplicants)
+        .values({
+          ...fields,
+          candidateId: src.candidateId,
+          createdBy: actor.id,
+          ...(consent ? { consentAt: consent, consentBy: actor.id, consentMethod: "careers_form", consentExpiresAt: addMonthsUtc(consent, POOL_MONTHS) } : {}),
+        })
+        .returning({ id: poolApplicants.id });
+      await writeAudit({ actor, action: "pool.create_from_application", targetType: "pool_applicant", targetId: created.id, after: { ...auditShape(fields), applicationId: parsed.data.applicationId, consent: consent ? "careers_form" : null } }, tx);
+      return { id: created.id, created: true };
+    });
+    refresh(result.id);
+    return { ok: true, data: result };
   });
 }
 

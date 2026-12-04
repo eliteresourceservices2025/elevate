@@ -33,6 +33,7 @@ const cases: { name: string; allowed: RoleSlug[]; call: () => Promise<{ ok: bool
   { name: "saveFolder", allowed: MANAGERS, call: () => actions.saveFolder({ name: "Medical VA" }) },
   { name: "archiveFolder", allowed: MANAGERS, call: () => actions.archiveFolder({ id: ID }) },
   { name: "setFolderMembers", allowed: MANAGERS, call: () => actions.setFolderMembers({ folderId: ID, add: [ID], remove: [] }) },
+  { name: "addFromApplication", allowed: MANAGERS, call: () => actions.addFromApplication({ applicationId: ID }) },
   { name: "eraseApplicant", allowed: HR, call: () => actions.eraseApplicant({ applicantId: ID, confirm: "ERASE" }) },
 ];
 

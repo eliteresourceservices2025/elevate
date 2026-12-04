@@ -16,6 +16,7 @@ import { getOfferPanel } from "@/modules/offers/queries";
 import { getApplication, getCalendarCard, listInterviewerChoices } from "@/modules/recruiting/queries";
 import { PageHeader } from "@/components/page-header";
 import { PageContainer } from "@/components/page-container";
+import { AddToPoolButton } from "@/modules/talent-pool/components/add-from-application";
 
 export const metadata: Metadata = { title: "Applicant" };
 
@@ -87,6 +88,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
             </dl>
             {app.note ? <p className="whitespace-pre-wrap rounded-md bg-muted/40 p-2 text-sm">{app.note}</p> : null}
             {candidate.hasResume ? <ResumeViewer applicationId={app.id} kind={candidate.resumeKind} /> : null}
+            {scopeFor(user, "pool.manage") ? <AddToPoolButton applicationId={app.id} /> : null}
           </>
         )}
       </section>

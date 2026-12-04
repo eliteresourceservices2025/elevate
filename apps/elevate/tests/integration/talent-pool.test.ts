@@ -255,3 +255,39 @@ describe("getPoolApplicant", () => {
     await expect(getPoolApplicant(randomUUID())).rejects.toThrow();
   });
 });
+
+describe("addFromApplication", () => {
+  async function careersApplicant(opts: { pool?: boolean; anonymized?: boolean } = {}) {
+    const [o] = await rows<{ id: string }>(sql`insert into talent.job_openings (title, slug, description, status) values ('Medical Virtual Assistant', ${uniq("med-va-")}, 'Supports a US clinic with scheduling and records.', 'open') returning id`);
+    const email = `${uniq("cand")}@example.com`;
+    const consent = opts.pool ? sql`now() - interval '2 days'` : sql`null`;
+    const expires = opts.pool ? sql`now() + interval '360 days'` : sql`null`;
+    const [c] = await rows<{ id: string }>(sql`insert into talent.candidates (email, full_name, phone, pool_consent_at, pool_expires_at, anonymized_at) values (${email}, 'Rosa Dela Cruz', '63 917 111 2222', ${consent}, ${expires}, ${opts.anonymized ? sql`now()` : sql`null`}) returning id`);
+    const [a] = await rows<{ id: string }>(sql`insert into talent.applications (opening_id, candidate_id) values (${o.id}, ${c.id}) returning id`);
+    return { applicationId: a.id, candidateId: c.id, email };
+  }
+
+  it("copies the careers applicant, with their careers-form consent", async () => {
+    const src = await careersApplicant({ pool: true });
+    as(recruiter);
+    const id = idOf(await actions.addFromApplication({ applicationId: src.applicationId }));
+    const [p] = await rows<Record<string, unknown>>(sql`select full_name, email, phone, positions, source, candidate_id, consent_method from talent.pool_applicants where id = ${id}`);
+    expect(p).toEqual({ full_name: "Rosa Dela Cruz", email: src.email, phone: "63 917 111 2222", positions: "Medical Virtual Assistant", source: "careers_page", candidate_id: src.candidateId, consent_method: "careers_form" });
+  });
+
+  it("returns the same record the second time", async () => {
+    const src = await careersApplicant();
+    as(recruiter);
+    const first = idOf(await actions.addFromApplication({ applicationId: src.applicationId }));
+    const second = idOf(await actions.addFromApplication({ applicationId: src.applicationId }));
+    expect(second).toBe(first);
+    const [p] = await rows<{ consent_at: Date | null }>(sql`select consent_at from talent.pool_applicants where id = ${first}`);
+    expect(p.consent_at).toBeNull();
+  });
+
+  it("refuses someone whose data was removed", async () => {
+    const src = await careersApplicant({ anonymized: true });
+    as(recruiter);
+    expect(await actions.addFromApplication({ applicationId: src.applicationId })).toEqual({ ok: false, error: "Their personal data was removed." });
+  });
+});

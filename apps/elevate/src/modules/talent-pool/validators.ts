@@ -35,6 +35,7 @@ export const consentSchema = z.object({
   at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date they agreed"),
 });
 export const applicantIdSchema = z.object({ applicantId: uuid });
+export const applicationIdSchema = z.object({ applicationId: uuid });
 export const eraseSchema = z.object({ applicantId: uuid, confirm: z.literal("ERASE", { error: "Type ERASE to confirm." }) });
 
 export const folderSchema = z.object({
