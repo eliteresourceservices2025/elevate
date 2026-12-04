@@ -1,0 +1,56 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ROLE_SLUGS, type RoleSlug } from "@/lib/roles";
+
+// Applicant pool actions run as each of the six roles with the database mocked to throw: a role without access is refused before
+// anything touches data. What the actions do after that is covered by tests/integration/talent-pool.test.ts.
+
+const currentUser = vi.hoisted(() => ({ value: null as unknown }));
+
+vi.mock("@/lib/auth", () => ({ requireUser: vi.fn(async () => currentUser.value) }));
+vi.mock("@/lib/db", () => ({ db: new Proxy({}, { get: () => { throw new Error("database touched"); } }) }));
+vi.mock("@/modules/audit/write", () => ({ writeAudit: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const actions = await import("@/modules/talent-pool/actions");
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const NO_ACCESS = "You do not have access to do that.";
+const MANAGERS: RoleSlug[] = ["super_admin", "hr_admin", "recruiter"];
+const HR: RoleSlug[] = ["super_admin", "hr_admin"];
+
+const as = (role: RoleSlug) => {
+  currentUser.value = { id: "33333333-3333-4333-8333-333333333333", email: "actor@example.com", roles: [role] };
+};
+
+const cases: { name: string; allowed: RoleSlug[]; call: () => Promise<{ ok: boolean; error?: string }> }[] = [
+  { name: "saveApplicant", allowed: MANAGERS, call: () => actions.saveApplicant({ fullName: "Ana Cruz" }) },
+  { name: "setApplicantStatus", allowed: MANAGERS, call: () => actions.setApplicantStatus({ applicantId: ID, status: "active_pool" }) },
+  { name: "bulkSetStatus", allowed: MANAGERS, call: () => actions.bulkSetStatus({ applicantIds: [ID], status: "active_pool" }) },
+  { name: "recordConsent", allowed: MANAGERS, call: () => actions.recordConsent({ applicantId: ID, method: "phone", at: "2026-12-01" }) },
+  { name: "withdrawConsent", allowed: MANAGERS, call: () => actions.withdrawConsent({ applicantId: ID }) },
+  { name: "archiveApplicant", allowed: MANAGERS, call: () => actions.archiveApplicant({ applicantId: ID }) },
+  { name: "restoreApplicant", allowed: MANAGERS, call: () => actions.restoreApplicant({ applicantId: ID }) },
+  { name: "saveFolder", allowed: MANAGERS, call: () => actions.saveFolder({ name: "Medical VA" }) },
+  { name: "archiveFolder", allowed: MANAGERS, call: () => actions.archiveFolder({ id: ID }) },
+  { name: "setFolderMembers", allowed: MANAGERS, call: () => actions.setFolderMembers({ folderId: ID, add: [ID], remove: [] }) },
+  { name: "eraseApplicant", allowed: HR, call: () => actions.eraseApplicant({ applicantId: ID, confirm: "ERASE" }) },
+];
+
+beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+
+describe("Applicant pool actions, every role", () => {
+  for (const c of cases) {
+    describe(c.name, () => {
+      for (const role of ROLE_SLUGS) {
+        const allowed = c.allowed.includes(role);
+        it(`${role}: ${allowed ? "passes authorize()" : "is refused"}`, async () => {
+          as(role);
+          const result = await c.call();
+          expect(result.ok).toBe(false);
+          if (allowed) expect(result.error).not.toBe(NO_ACCESS);
+          else expect(result.error).toBe(NO_ACCESS);
+        });
+      }
+    });
+  }
+});

@@ -1,0 +1,166 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { RoleSlug } from "@/lib/roles";
+
+// Real-database tests for the applicant pool: records, status history, recorded consent, folders and the privacy erase.
+
+const current = vi.hoisted(() => ({ user: null as unknown }));
+vi.mock("@/lib/auth", () => ({ requireUser: vi.fn(async () => current.user) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "198.51.100.21" }) }));
+
+const { db } = await import("@/lib/db");
+const actions = await import("@/modules/talent-pool/actions");
+
+type TestUser = { id: string; email: string; roles: RoleSlug[] };
+let counter = 0;
+const uniq = (p: string) => `${p}${Date.now().toString(36)}${counter++}`;
+const rows = async <T = Record<string, unknown>>(q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as T[];
+const as = (u: TestUser) => {
+  current.user = u;
+};
+const idOf = (r: { ok: boolean; data?: { id: string }; error?: string }) => {
+  if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+  return r.data!.id;
+};
+const ok = (r: { ok: boolean; error?: string }) => {
+  if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+};
+
+async function makeUser(label: string, roles: RoleSlug[]): Promise<TestUser> {
+  const id = randomUUID();
+  const email = `${uniq(label)}@example.com`;
+  await db.execute(sql`insert into core.users (id, email) values (${id}, ${email})`);
+  for (const r of roles) await db.execute(sql`insert into core.user_roles (user_id, role_slug) values (${id}, ${r})`);
+  return { id, email, roles };
+}
+
+let recruiter: TestUser;
+let hr: TestUser;
+beforeAll(async () => {
+  recruiter = await makeUser("tprec", ["recruiter", "employee"]);
+  hr = await makeUser("tphr", ["hr_admin", "employee"]);
+});
+
+const newApplicant = async (extra: Record<string, unknown> = {}) => {
+  as(recruiter);
+  return idOf(await actions.saveApplicant({ fullName: "Maria Santos", email: `${uniq("maria")}@example.com`, ...extra }));
+};
+
+describe("saveApplicant and statuses", () => {
+  it("starts at Pending VR and records each change once", async () => {
+    const id = await newApplicant();
+    const [a] = await rows<{ status: string; created_by: string }>(sql`select status, created_by from talent.pool_applicants where id = ${id}`);
+    expect(a).toEqual({ status: "pending_vr", created_by: recruiter.id });
+    ok(await actions.setApplicantStatus({ applicantId: id, status: "active_pool", note: "Passed the interview" }));
+    const history = await rows<{ from_status: string | null; to_status: string; by_user_id: string }>(sql`select from_status, to_status, by_user_id from talent.pool_status_history where applicant_id = ${id} order by at, id`);
+    expect(history.at(-1)).toEqual({ from_status: "pending_vr", to_status: "active_pool", by_user_id: recruiter.id });
+    const again = await actions.setApplicantStatus({ applicantId: id, status: "active_pool" });
+    expect(again).toEqual({ ok: false, error: "It already has that status." });
+  });
+
+  it("refuses a second record with the same email, in any letter case", async () => {
+    const email = `${uniq("dup")}@example.com`;
+    await newApplicant({ email });
+    const r = await actions.saveApplicant({ fullName: "Maria Again", email: email.toUpperCase() });
+    expect(r).toEqual({ ok: false, error: "Someone with this email is already in the pool." });
+  });
+
+  it("updates details without touching the status", async () => {
+    const id = await newApplicant({ status: "active_pool" });
+    ok(await actions.saveApplicant({ id, fullName: "Maria L. Santos", positions: "Medical VA", location: "Cavite" }));
+    const [a] = await rows<{ full_name: string; positions: string; status: string }>(sql`select full_name, positions, status from talent.pool_applicants where id = ${id}`);
+    expect(a).toEqual({ full_name: "Maria L. Santos", positions: "Medical VA", status: "active_pool" });
+  });
+
+  it("sets many statuses at once and writes one summary audit row", async () => {
+    const a = await newApplicant();
+    const b = await newApplicant();
+    const r = await actions.bulkSetStatus({ applicantIds: [a, b], status: "pending_system_check" });
+    expect(r).toEqual({ ok: true, data: { changed: 2 } });
+    const audit = await rows<{ metadata: { count: number } }>(sql`select metadata from ops.audit_log where action = 'pool.bulk_status' and actor_user_id = ${recruiter.id} order by id desc limit 1`);
+    expect(audit[0].metadata.count).toBe(2);
+  });
+});
+
+describe("consent", () => {
+  it("records it for 12 months and withdraws it", async () => {
+    const id = await newApplicant();
+    ok(await actions.recordConsent({ applicantId: id, method: "phone", at: "2026-11-20" }));
+    const [a] = await rows<{ consent_method: string; consent_by: string; consent_at: Date; consent_expires_at: Date }>(sql`select consent_method, consent_by, consent_at, consent_expires_at from talent.pool_applicants where id = ${id}`);
+    expect(a.consent_method).toBe("phone");
+    expect(a.consent_by).toBe(recruiter.id);
+    expect(new Date(a.consent_expires_at).toISOString().slice(0, 10)).toBe("2027-11-20");
+    ok(await actions.withdrawConsent({ applicantId: id }));
+    const [b] = await rows<{ consent_at: Date | null }>(sql`select consent_at from talent.pool_applicants where id = ${id}`);
+    expect(b.consent_at).toBeNull();
+  });
+
+  it("refuses a date more than 12 months back, or in the future", async () => {
+    const id = await newApplicant();
+    const old = new Date();
+    old.setUTCMonth(old.getUTCMonth() - 13);
+    expect((await actions.recordConsent({ applicantId: id, method: "email", at: old.toISOString().slice(0, 10) })).ok).toBe(false);
+    const future = new Date(Date.now() + 3 * 86_400_000);
+    expect((await actions.recordConsent({ applicantId: id, method: "email", at: future.toISOString().slice(0, 10) })).ok).toBe(false);
+  });
+});
+
+describe("folders", () => {
+  it("refuses a second folder with the same name in another letter case", async () => {
+    as(recruiter);
+    const name = uniq("Medical VA ");
+    idOf(await actions.saveFolder({ name }));
+    expect(await actions.saveFolder({ name: name.toUpperCase() })).toEqual({ ok: false, error: "There is already a folder with that name." });
+  });
+
+  it("adds and removes people, and archiving a folder leaves the people alone", async () => {
+    as(recruiter);
+    const folderId = idOf(await actions.saveFolder({ name: uniq("Golden Years ") }));
+    const a = await newApplicant();
+    const b = await newApplicant();
+    ok(await actions.setFolderMembers({ folderId, add: [a, b], remove: [] }));
+    ok(await actions.setFolderMembers({ folderId, add: [a], remove: [b] }));
+    const active = await rows<{ applicant_id: string }>(sql`select applicant_id from talent.pool_folder_members where folder_id = ${folderId} and removed_at is null`);
+    expect(active.map((r) => r.applicant_id)).toEqual([a]);
+    ok(await actions.archiveFolder({ id: folderId }));
+    const [m] = await rows<{ n: number }>(sql`select count(*)::int as n from talent.pool_folder_members where folder_id = ${folderId} and removed_at is null`);
+    expect(m.n).toBe(1);
+    const [p] = await rows<{ archived_at: Date | null }>(sql`select archived_at from talent.pool_applicants where id = ${a}`);
+    expect(p.archived_at).toBeNull();
+  });
+});
+
+describe("archive and erase", () => {
+  it("archives and restores", async () => {
+    const id = await newApplicant();
+    ok(await actions.archiveApplicant({ applicantId: id }));
+    ok(await actions.restoreApplicant({ applicantId: id }));
+    const [a] = await rows<{ archived_at: Date | null }>(sql`select archived_at from talent.pool_applicants where id = ${id}`);
+    expect(a.archived_at).toBeNull();
+  });
+
+  it("erases personal data but keeps the status history", async () => {
+    const id = await newApplicant({ phone: "0917 000 0000", location: "Cavite", notes: "Strong English", sourceDetail: "Ref: Nica" });
+    ok(await actions.setApplicantStatus({ applicantId: id, status: "active_pool" }));
+    as(hr);
+    ok(await actions.eraseApplicant({ applicantId: id, confirm: "ERASE" }));
+    const [a] = await rows<Record<string, unknown>>(sql`select full_name, email, phone, location, notes, source_detail, anonymized_at, archived_at from talent.pool_applicants where id = ${id}`);
+    expect(a.full_name).toBe("Removed applicant");
+    expect([a.email, a.phone, a.location, a.notes, a.source_detail]).toEqual([null, null, null, null, null]);
+    expect(a.anonymized_at).not.toBeNull();
+    expect(a.archived_at).not.toBeNull();
+    const [h] = await rows<{ n: number }>(sql`select count(*)::int as n from talent.pool_status_history where applicant_id = ${id}`);
+    expect(h.n).toBeGreaterThan(0);
+  });
+
+  it("never writes notes or contact details to the audit log", async () => {
+    const id = await newApplicant({ phone: "0917 555 0101", notes: "Private note here" });
+    const [audit] = await rows<{ before: unknown; after: unknown; metadata: unknown }>(sql`select before, after, metadata from ops.audit_log where target_id = ${id} order by id limit 1`);
+    const text = JSON.stringify(audit);
+    expect(text).not.toContain("0917 555 0101");
+    expect(text).not.toContain("Private note here");
+    expect(text).not.toContain("@example.com");
+  });
+});
