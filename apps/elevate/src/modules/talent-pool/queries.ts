@@ -6,9 +6,9 @@ import { db } from "@/lib/db";
 import { pageInfo, type PageInfo } from "@/lib/pagination";
 import { escapeLike } from "@/modules/recruiting/applicant-filters";
 import { clients } from "@/modules/people/schema";
-import { consentState, type ConsentState, type PoolSource, type PoolStatus } from "./constants";
+import { consentState, type ConsentMethod, type ConsentState, type PoolSource, type PoolStatus } from "./constants";
 import type { PoolFilters } from "./filters";
-import { poolApplicants, poolFolderMembers, poolFolders } from "./schema";
+import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 
 // Reads for the applicant pool. Every query starts with requireUser() and authorize("pool.view").
 
@@ -31,6 +31,17 @@ export type PoolRow = {
 };
 export type FolderCount = { id: string; name: string; clientId: string | null; clientName: string | null; count: number };
 export type ClientChoice = { id: string; name: string };
+
+/** Staff display names by sign-in account: the people record name, else the email. */
+async function staffNames(userIds: readonly (string | null)[]): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return new Map();
+  const rows = (await db.execute(sql`
+    select u.id::text as id, coalesce(nullif(trim(coalesce(nullif(trim(e.preferred_name), ''), e.legal_first_name) || ' ' || e.legal_last_name), ''), u.email) as name
+    from core.users u left join core.employees e on e.user_id = u.id and e.archived_at is null
+    where u.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)) as unknown as { id: string; name: string }[];
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
 
 /** Active folders with how many live (not archived) people are in each, A to Z. */
 async function folderCounts(): Promise<FolderCount[]> {
@@ -139,4 +150,79 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
   }));
 
   return { rows, info, total, folders: await folderCounts(), canManage: can(user, "pool.manage") };
+}
+
+export type PoolApplicantDetail = Omit<PoolRow, "folderIds"> & {
+  sourceDetail: string | null;
+  discDone: boolean;
+  offerNote: string | null;
+  notes: string | null;
+  availabilityCheckedAt: Date | null;
+  consentAt: Date | null;
+  consentMethod: ConsentMethod | null;
+  consentExpiresAt: Date | null;
+  consentByName: string | null;
+  createdByName: string | null;
+};
+export type StatusHistoryRow = { id: string; fromStatus: PoolStatus | null; toStatus: PoolStatus; byName: string | null; note: string | null; at: Date };
+
+/** One person in the pool, with their status history (newest first) and folders. Null for someone unknown or erased. */
+export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApplicantDetail; history: StatusHistoryRow[]; folders: FolderCount[]; memberOf: string[]; canManage: boolean; canErase: boolean } | null> {
+  const user = await requireUser();
+  await authorize(user, "pool.view");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+
+  const [a] = await db
+    .select()
+    .from(poolApplicants)
+    .where(and(eq(poolApplicants.id, id), isNull(poolApplicants.anonymizedAt)));
+  if (!a) return null;
+
+  const history = await db
+    .select({ id: poolStatusHistory.id, fromStatus: poolStatusHistory.fromStatus, toStatus: poolStatusHistory.toStatus, byUserId: poolStatusHistory.byUserId, note: poolStatusHistory.note, at: poolStatusHistory.at })
+    .from(poolStatusHistory)
+    .where(eq(poolStatusHistory.applicantId, id))
+    .orderBy(desc(poolStatusHistory.at), desc(poolStatusHistory.id));
+  const memberOf = await db
+    .select({ folderId: poolFolderMembers.folderId })
+    .from(poolFolderMembers)
+    .innerJoin(poolFolders, and(eq(poolFolders.id, poolFolderMembers.folderId), isNull(poolFolders.archivedAt)))
+    .where(and(eq(poolFolderMembers.applicantId, id), isNull(poolFolderMembers.removedAt)));
+
+  const names = await staffNames([a.consentBy, a.createdBy, ...history.map((h) => h.byUserId)]);
+  const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? null) : null);
+
+  return {
+    applicant: {
+      id: a.id,
+      fullName: a.fullName,
+      email: a.email,
+      phone: a.phone,
+      positions: a.positions,
+      location: a.location,
+      status: a.status as PoolStatus,
+      source: a.source as PoolSource | null,
+      sourceDetail: a.sourceDetail,
+      consentState: consentState(a),
+      bsnRn: a.bsnRn,
+      discDone: a.discDone,
+      offerNote: a.offerNote,
+      notes: a.notes,
+      available: a.available,
+      availabilityCheckedAt: a.availabilityCheckedAt,
+      consentAt: a.consentAt,
+      consentMethod: a.consentMethod as ConsentMethod | null,
+      consentExpiresAt: a.consentExpiresAt,
+      consentByName: nameOf(a.consentBy),
+      createdByName: nameOf(a.createdBy),
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+      archived: a.archivedAt !== null,
+    },
+    history: history.map(({ byUserId, ...h }) => ({ ...h, byName: nameOf(byUserId), fromStatus: h.fromStatus as PoolStatus | null, toStatus: h.toStatus as PoolStatus })),
+    folders: await folderCounts(),
+    memberOf: memberOf.map((m) => m.folderId),
+    canManage: can(user, "pool.manage"),
+    canErase: can(user, "pool.erase"),
+  };
 }

@@ -219,3 +219,39 @@ describe("listPoolApplicants", () => {
     expect(await actions.saveApplicant({ fullName: "Not allowed" })).toEqual({ ok: false, error: "You do not have access to do that." });
   });
 });
+
+describe("getPoolApplicant", () => {
+  it("reads one person with history newest first, folders and consent", async () => {
+    const id = await newApplicant({ positions: "Medical VA" });
+    ok(await actions.setApplicantStatus({ applicantId: id, status: "pending_system_check" }));
+    ok(await actions.setApplicantStatus({ applicantId: id, status: "active_pool" }));
+    as(recruiter);
+    const folderId = idOf(await actions.saveFolder({ name: uniq("Profile folder ") }));
+    ok(await actions.setFolderMembers({ folderId, add: [id], remove: [] }));
+    const { getPoolApplicant } = await import("@/modules/talent-pool/queries");
+    const r = await getPoolApplicant(id);
+    expect(r).not.toBeNull();
+    expect(r!.applicant.positions).toBe("Medical VA");
+    expect(r!.history.map((h) => h.toStatus)).toEqual(["active_pool", "pending_system_check"]);
+    expect(r!.memberOf).toEqual([folderId]);
+    expect(r!.applicant.consentState).toBe("missing");
+    expect(r!.canManage).toBe(true);
+    expect(r!.canErase).toBe(false);
+  });
+
+  it("returns null for an unknown or erased person", async () => {
+    const { getPoolApplicant } = await import("@/modules/talent-pool/queries");
+    expect(await getPoolApplicant(randomUUID())).toBeNull();
+    const id = await newApplicant();
+    as(hr);
+    ok(await actions.eraseApplicant({ applicantId: id, confirm: "ERASE" }));
+    expect(await getPoolApplicant(id)).toBeNull();
+  });
+
+  it("refuses roles without pool.view", async () => {
+    const lead = await makeUser("tplead", ["team_lead", "employee"]);
+    as(lead);
+    const { getPoolApplicant } = await import("@/modules/talent-pool/queries");
+    await expect(getPoolApplicant(randomUUID())).rejects.toThrow();
+  });
+});
