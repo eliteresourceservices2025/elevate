@@ -43,6 +43,7 @@ import {
   upsertSensitive,
   type SensitiveValues,
   type Tx,
+  createClientRecord,
 } from "./service";
 import {
   archiveCustomFieldSchema,
@@ -657,8 +658,7 @@ export async function createClient(input: unknown): Promise<ActionResult> {
 
     try {
       await db.transaction(async (tx) => {
-        const [c] = await tx.insert(clients).values({ ...parsed.data, createdBy: actor.id }).returning({ id: clients.id });
-        await writeAudit({ actor, action: "client.create", targetType: "client", targetId: c.id, after: parsed.data }, tx);
+        await createClientRecord(tx, actor, parsed.data);
       });
     } catch (error) {
       if (isUniqueViolation(error)) return fail("A client with that name already exists.");

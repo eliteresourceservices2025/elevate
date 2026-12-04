@@ -1387,6 +1387,20 @@
       "when": 1796404766994,
       "tag": "0197_talent_pool_shares_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1796404767994,
+      "tag": "0198_client_pipeline",
+      "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1796404768994,
+      "tag": "0199_client_prospect_vas_needed",
+      "breakpoints": true
     }
   ]
 }

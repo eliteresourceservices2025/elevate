@@ -202,6 +202,14 @@ Per-client invoices from a pay run's client payroll hours, billing rates in US d
 - `ops.client_bill_rates` and `ops.invoices` are append-only by trigger and encrypted at rest; an invoice is a snapshot (rate, hours, lines) that never changes; a second one for the same run and client is a revision (`-R2`).
 - Money is integer cents and hours integer hundredths; line = round half up(hours x rate), total = sum of lines. ELEVATE sends no invoice email. Audit rows carry ids and counts only.
 
+### Client pipeline — `docs/modules/client-pipeline.md`
+Prospective clients and VA-staffing deals for the executives (`/client-pipeline`, table or board, a page per client, the one-time sheet import).
+
+- Only Executive, HR Admin and Super Admin (`clientpipeline.view`, `.edit`, `.import`). Prospects are not `core.clients`; they link to one at Placed.
+- Status history is append-only (trigger) and the deal's status is copied from it by a trigger; any move is allowed; nothing is deleted.
+- Notes are encrypted; audit rows and notifications carry ids, status codes, field names and counts only. A client or a draft recruiting opening is made only through `createClientRecord` (people) and `createDraftOpeningFromPipeline` (recruiting); an opening's title never names the client.
+- Import rows are one encrypted payload wiped on apply, discard and after 14 days; flagged rows are fixed by a person, never guessed; VA names are never matched to People.
+
 ### Safe Voice — `docs/modules/safe-voice.md`
 The anonymous reporting app and the handler side.
 

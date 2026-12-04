@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { fieldCrypto } from "@/lib/crypto";
 import { users } from "@/modules/core/schema";
 import { SENSITIVE_FIELDS, type HistoryEvent, type SensitiveField } from "./constants";
-import { employeeSensitive, employees, employmentHistory } from "./schema";
+import { writeAudit } from "@/modules/audit/write";
+import { clients, employeeSensitive, employees, employmentHistory } from "./schema";
 import { changeRequestContext, maskFor, sensitiveContext } from "./sensitive";
 
 export { changeRequestContext, sensitiveContext };
@@ -13,6 +14,20 @@ export { changeRequestContext, sensitiveContext };
 // before calling, with authorize() (CLAUDE.md rule 4).
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type NewClientRecord = { name: string; timeZone: string; holidayCalendar?: "PH" | "US"; isActive?: boolean; handlesPhi?: boolean };
+
+/**
+ * The one way a client row is made: People > Clients (`people.manage_clients`) and the client pipeline's Placed step
+ * (`clientpipeline.edit`, owner decision 2026-12-04) both call this after their own authorize(). Writes the audit row in the
+ * caller's transaction; a duplicate name throws the database's unique violation for the caller to word.
+ */
+export async function createClientRecord(tx: Tx, actor: { id: string; email: string }, input: NewClientRecord, via: "people" | "client_pipeline" = "people"): Promise<string> {
+  const values = { name: input.name.trim(), timeZone: input.timeZone, holidayCalendar: input.holidayCalendar ?? "US", isActive: input.isActive ?? true, handlesPhi: input.handlesPhi ?? true };
+  const [c] = await tx.insert(clients).values({ ...values, createdBy: actor.id }).returning({ id: clients.id });
+  await writeAudit({ actor, action: "client.create", targetType: "client", targetId: c.id, after: via === "people" ? values : { ...values, via } }, tx);
+  return c.id;
+}
 
 
 const COLUMNS = {

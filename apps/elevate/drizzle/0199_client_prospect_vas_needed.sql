@@ -1,0 +1,2 @@
+ALTER TABLE "ops"."client_prospects" ADD COLUMN "vas_needed_halves" smallint;--> statement-breakpoint
+ALTER TABLE "ops"."client_prospects" ADD CONSTRAINT "client_prospects_vas_needed_chk" CHECK ("ops"."client_prospects"."vas_needed_halves" is null or "ops"."client_prospects"."vas_needed_halves" between 1 and 2000);
