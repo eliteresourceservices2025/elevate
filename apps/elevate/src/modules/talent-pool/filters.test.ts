@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { EMPTY_POOL_FILTERS, parsePoolFilters, poolFiltersToQuery } from "./filters";
+
+describe("parsePoolFilters", () => {
+  it("turns anything unknown into no filter", () => {
+    expect(parsePoolFilters({ status: "bogus", source: "tiktok", folder: "not-a-uuid", consent: "maybe", sort: "salary", dir: "up", view: "grid" })).toEqual(EMPTY_POOL_FILTERS);
+  });
+
+  it("round-trips through the address", () => {
+    const f = parsePoolFilters({ q: "  Maria   Santos ", status: "active_pool", sort: "name", dir: "asc", view: "cards", consent: "missing", bsn: "1", available: "yes", folder: "11111111-1111-4111-8111-111111111111" });
+    expect(f.q).toBe("Maria Santos");
+    expect(parsePoolFilters(poolFiltersToQuery(f))).toEqual(f);
+  });
+
+  it("leaves defaults out of the address", () => {
+    expect(Object.values(poolFiltersToQuery(EMPTY_POOL_FILTERS)).filter(Boolean)).toEqual([]);
+  });
+
+  it("takes the first value when a key repeats", () => {
+    expect(parsePoolFilters({ status: ["hired", "withdrew"] }).status).toBe("hired");
+  });
+});

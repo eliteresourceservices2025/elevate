@@ -24,6 +24,7 @@ import { projectsPermissions } from "@/modules/projects/permissions";
 import { demographicsPermissions } from "@/modules/demographics/permissions";
 import { peoplePermissions } from "@/modules/people/permissions";
 import { recruitingPermissions } from "@/modules/recruiting/permissions";
+import { talentPoolPermissions } from "@/modules/talent-pool/permissions";
 import { reviewsPermissions } from "@/modules/reviews/permissions";
 import { learnPermissions } from "@/modules/learn/permissions";
 import { safevoicePermissions } from "@/modules/safevoice/permissions";
@@ -56,6 +57,7 @@ export const PERMISSIONS = {
   ...importsPermissions,
   ...scheduleImportPermissions,
   ...recruitingPermissions,
+  ...talentPoolPermissions,
   ...offersPermissions,
   ...signingPermissions,
   ...onboardingPermissions,

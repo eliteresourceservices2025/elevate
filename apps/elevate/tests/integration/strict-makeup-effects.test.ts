@@ -48,9 +48,14 @@ const dayRow = async (employeeId: string, date: string) => (await rows<{ worked_
 let worked: string;
 let missed: string;
 
-beforeAll(() => {
-  worked = day(-3);
-  missed = day(-4);
+beforeAll(async () => {
+  // A worked day that is not a holiday: holidays are company-wide and other test files add some near today (a PH holiday makes the
+  // whole shift extra hours). Within the 5 days the rebuild below looks back over; the missed day is the day before.
+  const holidays = new Set((await rows<{ date: string }>(sql`select date::text as date from time.holidays where archived_at is null and date between ${day(-6)}::date and ${day(0)}::date`)).map((h) => h.date));
+  const offset = [-3, -2, -4].find((o) => !holidays.has(day(o)));
+  if (offset === undefined) throw new Error("Every candidate worked day is a holiday in the test database");
+  worked = day(offset);
+  missed = day(offset - 1);
 });
 
 /** A full scheduled shift 9 to 5 and then two more hours from 6 to 8 in the evening. */

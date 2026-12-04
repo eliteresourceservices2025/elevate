@@ -1,0 +1,53 @@
+import { z } from "zod";
+import { CONSENT_METHODS, MAX_BULK, POOL_SOURCES, POOL_STATUSES } from "./constants";
+
+const uuid = z.string().uuid("Invalid id");
+const text = (max: number) => z.string().trim().max(max);
+const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+const optionalText = (max: number) => z.preprocess(blankToUndefined, text(max).optional());
+
+/** Adding or editing someone in the pool. With an id it edits; the status is only set here when the record is new. */
+export const applicantSchema = z.object({
+  id: uuid.optional(),
+  /** When editing: the record's updatedAt as the form loaded it, so a save never silently overwrites someone else's. */
+  loadedAt: z.string().datetime({ offset: true }).optional(),
+  fullName: text(120).min(2, "Enter their full name"),
+  email: z.preprocess(blankToUndefined, z.string().trim().toLowerCase().email("Enter a valid email").max(200).optional()),
+  phone: optionalText(40),
+  location: optionalText(120),
+  positions: optionalText(200),
+  source: z.preprocess(blankToUndefined, z.enum(POOL_SOURCES, { error: "Choose where they came from" }).optional()),
+  sourceDetail: optionalText(120),
+  status: z.enum(POOL_STATUSES, { error: "Choose a status" }).optional(),
+  bsnRn: z.boolean().default(false),
+  discDone: z.boolean().default(false),
+  offerNote: optionalText(200),
+  available: z.boolean().nullable().default(null),
+  /** When editing: HR asked about availability again (the checked date moves even if the answer is the same). */
+  availabilityAsked: z.boolean().default(false),
+  notes: optionalText(4000),
+});
+export type ApplicantInput = z.input<typeof applicantSchema>;
+
+export const statusSchema = z.object({ applicantId: uuid, status: z.enum(POOL_STATUSES, { error: "Choose a status" }), note: optionalText(500) });
+export const bulkStatusSchema = z.object({ applicantIds: z.array(uuid).min(1, "Choose at least one person").max(MAX_BULK, `At most ${MAX_BULK} at a time`), status: z.enum(POOL_STATUSES, { error: "Choose a status" }) });
+
+/** HR records that the applicant agreed (by phone, email, chat, in person or on the careers form) and on which day. */
+export const consentSchema = z.object({
+  applicantId: uuid,
+  method: z.enum(CONSENT_METHODS, { error: "Choose how they agreed" }),
+  at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date they agreed"),
+});
+export const applicantIdSchema = z.object({ applicantId: uuid });
+export const applicationIdSchema = z.object({ applicationId: uuid });
+export const eraseSchema = z.object({ applicantId: uuid, confirm: z.literal("ERASE", { error: "Type ERASE to confirm." }) });
+
+export const folderSchema = z.object({
+  id: uuid.optional(),
+  name: text(60)
+    .min(1, "Name the folder")
+    .refine((v) => !/[\\/]/.test(v), "Leave out slashes"),
+  clientId: z.preprocess(blankToUndefined, uuid.optional()),
+});
+export const folderIdSchema = z.object({ id: uuid });
+export const folderMembersSchema = z.object({ folderId: uuid, add: z.array(uuid).max(MAX_BULK).default([]), remove: z.array(uuid).max(MAX_BULK).default([]) });

@@ -1310,6 +1310,27 @@
       "when": 1796324786575,
       "tag": "0186_payment_statuses",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1796377176099,
+      "tag": "0187_talent_pool",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1796377183574,
+      "tag": "0188_talent_pool_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1796381847008,
+      "tag": "0189_talent_pool_history_redact",
+      "breakpoints": true
     }
   ]
 }

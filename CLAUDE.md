@@ -170,6 +170,13 @@ Applicants, interviews, ELEVATE Sign, offers, hiring, onboarding and offboarding
 - The ATS layer (applicants list, source and tags, bulk actions, resume keyword match, talent pool, duplicate merge, reports, email wording) is in the "ATS layer" section of the module notes. The keyword match is a reading aid only: no AI, resume text never stored, nothing about the person used, nobody rejected by it. Bulk actions never hire. Only applicants who ticked "keep my details" can be in the talent pool. Name no form field `id` (it shadows `form.id`).
 - Separation is a retryable step list; assets and final hours are tracked, never computed.
 
+### Applicant pool (talent pool) — `docs/modules/talent-pool.md`
+HR's pool of people to put forward to clients (`/talent-pool`): statuses with history, consent, folders; later files, interview tracking, client share links and sheet import.
+
+- Nobody is shared with a client without valid consent (HR records how and when; 12 months); imported people get none.
+- Status history is append-only; nothing is hard-deleted (archive, removed folder membership, erase blanks the data for a privacy request); audit rows never carry names, contact details or notes.
+- The module reads recruiting only through `candidateForPool()` and never writes recruiting tables; real HR sheets never go in the repo, tests or a dev database.
+
 ### Performance reviews and goals — `docs/modules/reviews.md`
 Review cycles, calibration, visibility rules, goals.
 
