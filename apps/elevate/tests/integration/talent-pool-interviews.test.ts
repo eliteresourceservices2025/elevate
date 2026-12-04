@@ -92,6 +92,15 @@ describe("scheduleEvent and updateEvent", () => {
     expect(await interviews.updateEvent({ id, applicantId, kind: "system_check", startsAt: `${tomorrowAz()}T12:00`, minutes: 30 })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
   });
 
+  it("a finished outcome stays final: it cannot go back to scheduled or confirmed, but a mistaken result can be corrected", async () => {
+    const applicantId = await newApplicant();
+    const id = await schedule(applicantId);
+    ok(await interviews.setEventOutcome({ eventId: id, outcome: "sc_pass" }));
+    expect(await interviews.setEventOutcome({ eventId: id, outcome: "scheduled" })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
+    expect(await interviews.setEventOutcome({ eventId: id, outcome: "confirmed" })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
+    ok(await interviews.setEventOutcome({ eventId: id, outcome: "sc_needs_upgrade", remark: "Clicked the wrong result" }));
+  });
+
   it("refuses a time more than a year away", async () => {
     const applicantId = await newApplicant();
     as(recruiter);
@@ -204,6 +213,12 @@ describe("reads", () => {
     expect((await listPoolApplicants(parsePoolFilters({ q: name, sc: "mac" }), { page: 1, pageSize: 50 })).rows.map((r) => r.id)).toEqual([checked]);
     expect((await listPoolApplicants(parsePoolFilters({ q: name, sc: "pass" }), { page: 1, pageSize: 50 })).rows).toEqual([]);
     expect((await listPoolApplicants(parsePoolFilters({ q: name, sc: "none" }), { page: 1, pageSize: 50 })).rows.map((r) => r.id)).toEqual([never]);
+  });
+
+  it("a day that does not exist in the address falls back to today instead of failing", async () => {
+    as(recruiter);
+    const r = await queries.listInterviewDay({ day: "2026-13-40", kind: null });
+    expect(r.day).toBe(r.today);
   });
 
   it("the profile lists events with their history and the follow-ups, newest first", async () => {

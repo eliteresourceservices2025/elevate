@@ -16,6 +16,7 @@ import {
   POOL_EVENT_KINDS,
   POOL_EVENT_KIND_LABELS,
   POOL_OUTCOME_LABELS,
+  isOpenOutcome,
   outcomesFor,
   type FollowUpAbout,
   type FollowUpChannel,
@@ -104,7 +105,8 @@ export function EventForm({
 export function OutcomeForm({ eventId, kind, current }: { eventId: string; kind: PoolEventKind; current: PoolOutcome }) {
   const dialog = useFormDialog();
   const { run, pending } = useRun();
-  const choices = outcomesFor(kind).filter((o) => o !== current);
+  // A finished one can be corrected to another result, never reopened (the server refuses it too).
+  const choices = outcomesFor(kind).filter((o) => o !== current && (isOpenOutcome(current) || !isOpenOutcome(o)));
   const [outcome, setOutcome] = useState<PoolOutcome>(choices.find((o) => o !== "scheduled") ?? choices[0]);
   const [remark, setRemark] = useState("");
   return (

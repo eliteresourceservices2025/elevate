@@ -6,6 +6,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { SelectField, TextField } from "@/components/form-fields";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
+import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { orNotFound } from "@/lib/or-not-found";
@@ -71,6 +72,8 @@ export default async function PoolInterviewsPage({ searchParams }: PageProps<"/t
         {dayLabel}
         {data.day === data.today ? <span className="ml-2 text-sm font-normal text-muted-foreground">Today</span> : null}
       </h2>
+
+      {data.capped ? <Alert variant="warning">Showing the first {data.events.length}. Choose one kind under Show to see the rest.</Alert> : null}
 
       {data.events.length === 0 ? (
         <EmptyState icon={CalendarDays} title="Nothing on this day" description="Schedule interviews and system checks from a person's page in the applicant pool." />

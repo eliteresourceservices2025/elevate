@@ -9,13 +9,15 @@ import { clients } from "@/modules/people/schema";
 import type { FollowUpAbout, FollowUpChannel, PoolEventKind, PoolOutcome } from "./constants";
 import { interviewerChoices, viewerZone, type InterviewerChoice } from "./interviews";
 import { listClientChoices, staffNames, type ClientChoice } from "./queries";
+import { isCalendarDay } from "./time-input";
 import { poolApplicants, poolEventHistory, poolEvents, poolFollowUps } from "./schema";
 
 // Reads for interviews, system checks and follow-ups (phase 3). Every query starts with requireUser() and authorize("pool.view");
 // Executives read them, only pool.interview changes them.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Far above a real day's load; if it is ever reached the page says so rather than dropping rows silently. */
+const DAY_LIMIT = 500;
 
 export type EventHistoryRow = { id: string; fromOutcome: PoolOutcome | null; toOutcome: PoolOutcome; remark: string | null; byName: string | null; at: Date };
 export type PoolEventRow = {
@@ -99,12 +101,13 @@ export type ScheduleRow = Omit<PoolEventRow, "history" | "interviewerUserId" | "
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Everything on one day of the viewer's own calendar (their zone), earliest first. Archived and erased people are left out. */
-export async function listInterviewDay(opts: { day: string | null; kind: PoolEventKind | null }): Promise<{ day: string; today: string; prevDay: string; nextDay: string; viewerZone: string; events: ScheduleRow[]; canInterview: boolean }> {
+export async function listInterviewDay(opts: { day: string | null; kind: PoolEventKind | null }): Promise<{ day: string; today: string; prevDay: string; nextDay: string; viewerZone: string; events: ScheduleRow[]; capped: boolean; canInterview: boolean }> {
   const user = await requireUser();
   await authorize(user, "pool.view");
   const zone = await viewerZone(user.id);
   const today = formatInZone(new Date(), zone, "yyyy-MM-dd");
-  const day = opts.day && DAY.test(opts.day) && addDays(opts.day, 0) === opts.day ? opts.day : today;
+  // A hand-typed or stale day that is not a real date falls back to today, never an error.
+  const day = opts.day && isCalendarDay(opts.day) ? opts.day : today;
   const from = fromZonedTime(`${day}T00:00:00`, zone);
   const to = fromZonedTime(`${addDays(day, 1)}T00:00:00`, zone);
 
@@ -117,7 +120,9 @@ export async function listInterviewDay(opts: { day: string | null; kind: PoolEve
     .leftJoin(clients, eq(clients.id, poolEvents.clientId))
     .where(and(...conditions))
     .orderBy(asc(poolEvents.startsAt), asc(poolEvents.id))
-    .limit(500);
+    .limit(DAY_LIMIT + 1);
+  const capped = rows.length > DAY_LIMIT;
+  if (capped) rows.length = DAY_LIMIT;
   const names = await staffNames(rows.map((r) => r.event.interviewerUserId));
 
   return {
@@ -126,6 +131,7 @@ export async function listInterviewDay(opts: { day: string | null; kind: PoolEve
     prevDay: addDays(day, -1),
     nextDay: addDays(day, 1),
     viewerZone: zone,
+    capped,
     canInterview: can(user, "pool.interview"),
     events: rows.map(({ event: e, fullName, positions, clientName }) => ({
       id: e.id,

@@ -176,6 +176,14 @@ describe("interviews, system checks and follow-ups", () => {
     expect(await fails(db.execute(sql`delete from talent.pool_event_history where id = ${historyId}`))).toMatch(/append-only/);
   });
 
+  it("keeps an erase one-way: anonymized_at can be set once and never cleared or moved", async () => {
+    const applicantId = await insertApplicant(`${uniq("oneway")}@example.com`);
+    await erase(applicantId);
+    expect(await fails(db.execute(sql`update talent.pool_applicants set anonymized_at = null where id = ${applicantId}`))).toMatch(/cannot be undone/);
+    expect(await fails(db.execute(sql`update talent.pool_applicants set anonymized_at = now() - interval '1 day' where id = ${applicantId}`))).toMatch(/cannot be undone/);
+    expect(await fails(db.execute(sql`update talent.pool_applicants set notes = null where id = ${applicantId}`))).toBe("ok");
+  });
+
   it("refuses an unknown follow-up subject or channel, and a length outside 5 to 480 minutes", async () => {
     const applicantId = await insertApplicant(`${uniq("fu")}@example.com`);
     expect(await fails(db.execute(sql`insert into talent.pool_follow_ups (applicant_id, about, channel) values (${applicantId}, 'mood', 'call')`))).toMatch(/pool_follow_ups_about_chk/);

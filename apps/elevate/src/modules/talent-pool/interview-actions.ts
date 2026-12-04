@@ -1,7 +1,6 @@
 "use server";
 
 import { and, eq, isNull } from "drizzle-orm";
-import { fromZonedTime } from "date-fns-tz";
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -13,6 +12,7 @@ import { POOL_EVENT_KIND_LABELS, eventTimeProblem, followUpDayProblem, isOpenOut
 import { isInterviewer, viewerZone } from "./interviews";
 import { poolEventHistory, poolEvents, poolFollowUps } from "./schema";
 import { lockLiveApplicant, type Tx } from "./service";
+import { resolveTypedTime } from "./time-input";
 import { eventSchema, followUpSchema, outcomeSchema } from "./validators";
 
 // Interviews, system checks and follow-ups for people in the pool (docs/modules/talent-pool.md, phase 3). Every export here is a
@@ -21,6 +21,7 @@ import { eventSchema, followUpSchema, outcomeSchema } from "./validators";
 
 const first = (e: { issues: { message: string }[] }) => e.issues[0]?.message ?? "Check the form and try again.";
 const EVENT_NOT_FOUND = "That interview was not found.";
+const FINISHED = "This one is finished. Schedule a new one instead.";
 const refresh = (applicantId: string) => {
   revalidatePath("/talent-pool");
   revalidatePath("/talent-pool/interviews");
@@ -31,8 +32,9 @@ const filled = (v: unknown) => (v === undefined || v === null || v === "" ? "emp
 type EventFields = { startsAt: Date; minutes: number; interviewerUserId: string | null; clientId: string | null; location: string | null };
 
 /** Checks the people and client named on an event (inside the transaction) and turns the typed time into an instant. */
-async function eventFields(tx: Tx, actorId: string, v: { startsAt: string; minutes: number; interviewerUserId?: string; clientId?: string; location?: string }): Promise<EventFields> {
-  const startsAt = fromZonedTime(`${v.startsAt}:00`, await viewerZone(actorId));
+async function eventFields(tx: Tx, actorId: string, v: { startsAt: string; minutes: number; interviewerUserId?: string; clientId?: string; location?: string }, existing?: Date): Promise<EventFields> {
+  const startsAt = resolveTypedTime(v.startsAt, await viewerZone(actorId), existing);
+  if (!startsAt) throw new ActionFailure("That time does not exist in your time zone (the clocks change). Choose another.");
   const problem = eventTimeProblem(startsAt);
   if (problem) throw new ActionFailure(problem);
   if (v.interviewerUserId && !(await isInterviewer(tx, v.interviewerUserId))) throw new ActionFailure("Choose someone who does interviews.");
@@ -81,8 +83,9 @@ export async function updateEvent(input: unknown): Promise<ActionResult<{ id: st
     const applicantId = await db.transaction(async (tx) => {
       const e = await lockEvent(tx, eventId);
       if (e.applicantId !== v.applicantId || e.kind !== v.kind) throw new ActionFailure(EVENT_NOT_FOUND);
-      if (!isOpenOutcome(e.outcome as PoolOutcome)) throw new ActionFailure("This one is finished. Schedule a new one instead.");
-      const fields = await eventFields(tx, actor.id, v);
+      if (!isOpenOutcome(e.outcome as PoolOutcome)) throw new ActionFailure(FINISHED);
+      // The form showed the stored time in the viewer's zone; unchanged text keeps the stored instant exactly.
+      const fields = await eventFields(tx, actor.id, v, e.startsAt);
       await tx
         .update(poolEvents)
         .set({ ...fields, updatedAt: new Date() })
@@ -118,6 +121,8 @@ export async function setEventOutcome(input: unknown): Promise<ActionResult> {
       const kind = e.kind as PoolEventKind;
       if (!outcomesFor(kind).includes(v.outcome)) throw new ActionFailure(`That outcome is not for ${kind === "system_check" ? "a system check" : `an ${POOL_EVENT_KIND_LABELS[kind].toLowerCase()}`}.`);
       if (e.outcome === v.outcome) throw new ActionFailure("It already has that outcome.");
+      // A finished one stays finished (a wrong result can be corrected to another final one); HR schedules a new one instead.
+      if (!isOpenOutcome(e.outcome as PoolOutcome) && isOpenOutcome(v.outcome)) throw new ActionFailure(FINISHED);
       const remark = v.remark ?? null;
       await tx.update(poolEvents).set({ outcome: v.outcome, remarks: remark, updatedAt: new Date() }).where(eq(poolEvents.id, e.id));
       await tx.insert(poolEventHistory).values({ eventId: e.id, applicantId: e.applicantId, fromOutcome: e.outcome, toOutcome: v.outcome, remark, byUserId: actor.id });
