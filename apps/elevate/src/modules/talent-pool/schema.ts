@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "@/modules/core/schema";
 import { clients } from "@/modules/people/schema";
 // Only the schema object is shared with recruiting; this module never reads or writes recruiting's tables directly.
@@ -148,6 +148,94 @@ export const poolFiles = talent
       index("pool_files_active_idx").on(t.applicantId, t.kind).where(sql`${t.state} = 'active'`),
       check("pool_files_kind_chk", sql`${t.kind} in ('resume','portfolio','video')`),
       check("pool_files_state_chk", sql`${t.state} in ('pending','active','archived','erased')`),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * An initial interview, system check or client interview (phase 3). Never deleted; its person and kind never change (migration
+ * 0194). The time and people can be edited while it is open; each outcome change is kept in pool_event_history.
+ */
+export const poolEvents = talent
+  .table(
+    "pool_events",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      applicantId: uuid("applicant_id")
+        .notNull()
+        .references(() => poolApplicants.id),
+      kind: text("kind").notNull(),
+      startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+      minutes: integer("minutes").notNull().default(30),
+      interviewerUserId: uuid("interviewer_user_id").references(() => users.id),
+      /** Client interviews only. */
+      clientId: uuid("client_id").references(() => clients.id),
+      /** Where it happens: a meeting link or a place, as HR writes it. */
+      location: text("location"),
+      outcome: text("outcome").notNull().default("scheduled"),
+      /** The remark that came with the latest outcome. */
+      remarks: text("remarks"),
+      createdBy: uuid("created_by").references(() => users.id),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      index("pool_events_starts_idx").on(t.startsAt),
+      index("pool_events_applicant_idx").on(t.applicantId, t.startsAt),
+      check("pool_events_kind_chk", sql`${t.kind} in ('initial_interview','system_check','client_interview')`),
+      check("pool_events_minutes_chk", sql`${t.minutes} between 5 and 480`),
+      check("pool_events_client_chk", sql`${t.clientId} is null or ${t.kind} = 'client_interview'`),
+      check(
+        "pool_events_outcome_chk",
+        sql`${t.outcome} in ('scheduled','confirmed','no_show','rescheduled','cancelled') or (${t.kind} = 'system_check' and ${t.outcome} in ('sc_pass','sc_needs_upgrade','sc_mac')) or (${t.kind} <> 'system_check' and ${t.outcome} in ('pass','fail'))`,
+      ),
+    ],
+  )
+  .enableRLS();
+
+/** Every outcome change of an event, with who and the remark. Append-only (an erase may blank the remark). */
+export const poolEventHistory = talent
+  .table(
+    "pool_event_history",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      eventId: uuid("event_id")
+        .notNull()
+        .references(() => poolEvents.id),
+      applicantId: uuid("applicant_id")
+        .notNull()
+        .references(() => poolApplicants.id),
+      fromOutcome: text("from_outcome"),
+      toOutcome: text("to_outcome").notNull(),
+      remark: text("remark"),
+      byUserId: uuid("by_user_id").references(() => users.id),
+      at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("pool_event_history_event_idx").on(t.eventId, t.at), index("pool_event_history_applicant_idx").on(t.applicantId)],
+  )
+  .enableRLS();
+
+/** A follow-up HR sent (about the video resume, a system check, availability...). Append-only (an erase may blank the note). */
+export const poolFollowUps = talent
+  .table(
+    "pool_follow_ups",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      applicantId: uuid("applicant_id")
+        .notNull()
+        .references(() => poolApplicants.id),
+      about: text("about").notNull(),
+      channel: text("channel").notNull(),
+      /** When it happened (a day HR picked is stored at 12:00 UTC). */
+      at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+      note: text("note"),
+      byUserId: uuid("by_user_id").references(() => users.id),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      index("pool_follow_ups_applicant_idx").on(t.applicantId, t.at),
+      check("pool_follow_ups_about_chk", sql`${t.about} in ('vr','portfolio','system_check','availability','documents','other')`),
+      check("pool_follow_ups_channel_chk", sql`${t.channel} in ('email','sms','whatsapp','call')`),
     ],
   )
   .enableRLS();
