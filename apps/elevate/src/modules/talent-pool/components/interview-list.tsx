@@ -34,7 +34,7 @@ export function When({ at, zone, minutes }: { at: Date; zone: string; minutes: n
 }
 
 export function EventList({ applicantId, events, zone, canEdit, interviewers, clients }: { applicantId: string; events: PoolEventRow[]; zone: string; canEdit: boolean; interviewers: Choice[]; clients: Choice[] }) {
-  if (events.length === 0) return <p className="text-sm text-muted-foreground">No interviews or system checks yet.</p>;
+  if (events.length === 0) return <p className="text-sm text-muted-foreground">No interviews yet.</p>;
   return (
     <ul className="divide-y">
       {events.map((e) => (

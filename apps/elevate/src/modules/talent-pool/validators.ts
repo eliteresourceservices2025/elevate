@@ -78,7 +78,9 @@ export const eventSchema = z
     clientId: optionalUuid,
     location: optionalText(300),
   })
-  .refine((v) => !v.clientId || v.kind === "client_interview", { message: "Only a client interview has a client", path: ["clientId"] });
+  .refine((v) => !v.clientId || v.kind === "client_interview", { message: "Only a client interview has a client", path: ["clientId"] })
+  // A system check scheduled before the change (it has an id) can still be changed; a new one is refused.
+  .refine((v) => v.id || v.kind !== "system_check", { message: "System checks are not scheduled. On the profile, mark Passed initial interview and system check.", path: ["kind"] });
 
 export const outcomeSchema = z.object({ eventId: uuid, outcome: z.enum(POOL_OUTCOMES, { error: "Choose an outcome" }), remark: optionalText(500) });
 

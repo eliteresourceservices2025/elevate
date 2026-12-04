@@ -19,6 +19,25 @@ export const POOL_STATUS_LABELS: Record<PoolStatus, string> = {
 export const CLOSED_STATUSES: readonly PoolStatus[] = ["withdrew", "hired", "not_qualified"];
 export const isPoolStatus = (v: unknown): v is PoolStatus => typeof v === "string" && (POOL_STATUSES as readonly string[]).includes(v);
 
+/**
+ * HR (2026-12-04): Active pool means the person passed the initial interview and the system check. So the mark "Passed initial
+ * interview and system check" IS the move to Active pool, kept in the status history with who, when and the optional remark. Leaving
+ * Active pool later (hired, a failed client interview) does not undo it.
+ */
+export const PASSED_CHECKS_LABEL = "Passed initial interview and system check";
+export type PassedChecks = { at: Date; byName: string | null; note: string | null };
+type HistoryStep = { fromStatus: PoolStatus | null; toStatus: PoolStatus; at: Date; byName: string | null; note: string | null };
+
+/** When someone first reached Active pool (history newest first, as the profile reads it), or null if they never did. */
+export function passedChecks(status: PoolStatus, history: readonly HistoryStep[], created: { at: Date; byName: string | null }): PassedChecks | null {
+  const oldestFirst = [...history].sort((a, b) => a.at.getTime() - b.at.getTime());
+  // The status they were added with is the oldest step's starting point (or today's status when it never changed).
+  const startedAs = oldestFirst.length ? oldestFirst[0].fromStatus : status;
+  if (startedAs === "active_pool") return { at: created.at, byName: created.byName, note: null };
+  const first = oldestFirst.find((h) => h.toStatus === "active_pool");
+  return first ? { at: first.at, byName: first.byName, note: first.note } : null;
+}
+
 export const POOL_SOURCES = ["jobstreet", "facebook", "referral", "email", "careers_page", "talenthr", "indeed", "linkedin", "other"] as const;
 export type PoolSource = (typeof POOL_SOURCES)[number];
 export const POOL_SOURCE_LABELS: Record<PoolSource, string> = {
@@ -94,6 +113,8 @@ export const MAX_ACTIVE_FILES_PER_KIND = 10;
 export const POOL_EVENT_KINDS = ["initial_interview", "system_check", "client_interview"] as const;
 export type PoolEventKind = (typeof POOL_EVENT_KINDS)[number];
 export const POOL_EVENT_KIND_LABELS: Record<PoolEventKind, string> = { initial_interview: "Initial interview", system_check: "System check", client_interview: "Client interview" };
+/** What can be scheduled now. System checks are no longer scheduled (HR, 2026-12-04): HR marks PASSED_CHECKS_LABEL instead. Older ones keep working. */
+export const SCHEDULED_EVENT_KINDS = ["initial_interview", "client_interview"] as const satisfies readonly PoolEventKind[];
 
 const COMMON_OUTCOMES = ["scheduled", "confirmed", "no_show", "rescheduled", "cancelled"] as const;
 const INTERVIEW_RESULTS = ["pass", "fail"] as const;

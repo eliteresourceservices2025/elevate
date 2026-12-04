@@ -16,6 +16,7 @@ import {
   POOL_EVENT_KINDS,
   POOL_EVENT_KIND_LABELS,
   POOL_OUTCOME_LABELS,
+  SCHEDULED_EVENT_KINDS,
   isOpenOutcome,
   outcomesFor,
   type FollowUpAbout,
@@ -27,7 +28,7 @@ import {
 type Choice = { id: string; name: string };
 
 /**
- * Schedule an interview or check, or (with `initial`) change one that is still open. The time is typed in the viewer's own zone,
+ * Schedule an interview (system checks are no longer scheduled: HR marks PASSED_CHECKS_LABEL), or (with `initial`) change one that is still open. The time is typed in the viewer's own zone,
  * named under the field, and turned into an instant on the server.
  */
 export function EventForm({
@@ -64,7 +65,7 @@ export function EventForm({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <SelectField id={`${prefix}-kind`} label="What it is" value={kind} disabled={Boolean(initial)} onChange={(e) => setKind(e.target.value as PoolEventKind)}>
-          {POOL_EVENT_KINDS.map((k) => (
+          {(initial ? POOL_EVENT_KINDS : SCHEDULED_EVENT_KINDS).map((k) => (
             <option key={k} value={k}>
               {POOL_EVENT_KIND_LABELS[k]}
             </option>
