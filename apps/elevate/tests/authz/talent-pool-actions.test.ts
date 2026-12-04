@@ -44,6 +44,25 @@ const cases: { name: string; allowed: RoleSlug[]; call: () => Promise<{ ok: bool
 
 beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
 
+describe("Opening an applicant pool file, every role", () => {
+  // Anyone who may see the pool may open its files (the Executive included, read-only); everyone else is refused before the database.
+  const VIEWERS: RoleSlug[] = ["super_admin", "hr_admin", "recruiter", "executive"];
+  for (const role of ROLE_SLUGS) {
+    const allowed = VIEWERS.includes(role);
+    it(`${role}: ${allowed ? "passes authorize()" : "is refused"}`, async () => {
+      const { openPoolFile } = await import("@/modules/talent-pool/files");
+      const { ForbiddenError } = await import("@/lib/authz");
+      as(role);
+      const error = await openPoolFile(currentUser.value as never, ID, "download").then(
+        () => null,
+        (e: unknown) => e,
+      );
+      if (allowed) expect(error).not.toBeInstanceOf(ForbiddenError);
+      else expect(error).toBeInstanceOf(ForbiddenError);
+    });
+  }
+});
+
 describe("Applicant pool actions, every role", () => {
   for (const c of cases) {
     describe(c.name, () => {

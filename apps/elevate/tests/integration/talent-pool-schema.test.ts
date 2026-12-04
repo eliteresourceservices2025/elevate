@@ -102,6 +102,24 @@ describe("talent.pool_files", () => {
     expect(await fails(db.execute(sql`update talent.pool_files set state = 'archived', archived_at = now() where id = ${id}`))).toBe("ok");
   });
 
+  it("moves only forward: pending to active, active to archived, anything live to erased", async () => {
+    const pending = await insertFile("pending");
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'archived' where id = ${pending.id}`))).toMatch(/cannot go from pending to archived/);
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'active', sha256 = 'abc' where id = ${pending.id}`))).toBe("ok");
+    const archived = await insertFile("archived");
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'active' where id = ${archived.id}`))).toMatch(/cannot go from archived to active/);
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'erased', file_name = 'Removed file' where id = ${archived.id}`))).toBe("ok");
+  });
+
+  it("keeps an erased file erased and nameless; only its removal time may be recorded", async () => {
+    const { id } = await insertFile("active");
+    expect(await fails(db.execute(sql`update talent.pool_files set file_name = 'renamed.pdf' where id = ${id}`))).toMatch(/name changes only when it is erased/);
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'erased', file_name = 'Removed file' where id = ${id}`))).toBe("ok");
+    expect(await fails(db.execute(sql`update talent.pool_files set state = 'active' where id = ${id}`))).toMatch(/cannot go from erased to active/);
+    expect(await fails(db.execute(sql`update talent.pool_files set file_name = 'Maria Santos CV.pdf' where id = ${id}`))).toMatch(/erased file cannot change/);
+    expect(await fails(db.execute(sql`update talent.pool_files set storage_removed_at = now() where id = ${id}`))).toBe("ok");
+  });
+
   it("refuses an unknown kind or state", async () => {
     expect(await fails(insertFile("active", { kind: "selfie" }))).toMatch(/pool_files_kind_chk/);
     expect(await fails(insertFile("lost"))).toMatch(/pool_files_state_chk/);

@@ -12,7 +12,7 @@ import { safeFileName } from "@/modules/announcements/content-files";
 import { MAX_FILE_BYTES, VIDEO_HEAD_BYTES, VIDEO_TYPES, extensionOf, kindFromMime, mimeOf, sniffFileKind, sniffVideoKind, videoKindFromMime } from "@/modules/documents/files";
 import { getDocumentStorage, type Bucket } from "@/modules/documents/storage";
 import { MAX_POOL_VIDEO_BYTES } from "./constants";
-import { bucketForKind, discardPending, pathFor, tooManyActive } from "./files";
+import { bucketForKind, discardPending, pathFor, removeErasedUpload, tooManyActive } from "./files";
 import { poolFiles } from "./schema";
 import { lockLiveApplicant } from "./service";
 import { poolFileIdSchema, requestPoolFileSchema } from "./validators";
@@ -62,7 +62,7 @@ export async function requestPoolFileUpload(input: unknown): Promise<ActionResul
       await lockLiveApplicant(tx, v.applicantId);
       const tooMany = await tooManyActive(tx, v.applicantId, v.kind);
       if (tooMany) throw new ActionFailure(tooMany);
-      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(poolFiles).where(and(eq(poolFiles.uploadedBy, actor.id), eq(poolFiles.state, "pending")));
+      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(poolFiles).where(and(eq(poolFiles.uploadedBy, actor.id), eq(poolFiles.state, "pending"), sql`${poolFiles.createdAt} > now() - interval '1 day'`));
       if (n >= PENDING_LIMIT) throw new ActionFailure("Too many uploads are unfinished. Wait for them, or try again tomorrow.");
       const fileName = safeFileName(v.fileName, `${v.kind}.${ext}`);
       await tx.insert(poolFiles).values({ id, applicantId: v.applicantId, kind: v.kind, bucket, path, fileName, mimeType: mime, sizeBytes: v.sizeBytes, uploadedBy: actor.id });
@@ -72,10 +72,15 @@ export async function requestPoolFileUpload(input: unknown): Promise<ActionResul
   });
 }
 
-/** A pending upload that belongs to the person asking. Anyone else's, or a finished one, reads as not found. */
+/**
+ * A pending upload that belongs to the person asking. Anyone else's, or a finished one, reads as not found. One of their own whose
+ * person was erased meanwhile also reads as not found, after whatever arrived in storage is removed.
+ */
 async function ownPending(actorId: string, id: string) {
   const [row] = await db.select().from(poolFiles).where(eq(poolFiles.id, id)).limit(1);
-  return row && row.state === "pending" && row.uploadedBy === actorId ? row : null;
+  if (!row || row.uploadedBy !== actorId) return null;
+  if (row.state === "erased" && row.storageRemovedAt === null) await removeErasedUpload(row);
+  return row.state === "pending" ? row : null;
 }
 
 /** Step 3: checks what the stored file really is. A failing file is removed with its row. */

@@ -67,6 +67,9 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
   - Viewing goes through `/api/talent-pool/files/[id]?mode=preview|download|play` (`pool.view`): a PDF in the page, a Word file rebuilt as safe plain HTML (`docxToPreviewBody`, `PREVIEW_HTML_CSP`), a 60-second download link, or a 300-second playback link. Every view writes `pool.file_view` (a video only at the start of a viewing). Never a storage link in the page, never cached.
   - Archiving a file hides it; the stored file stays. Audit rows (`pool.file_add`, `pool.file_archive`, `pool.file_view`) carry ids, kind, size and mode, never the file name.
   - The profile shows the warning "Never upload client records or anything with patient details."
+  - Unfinished uploads count toward a limit of 20 per person per day (only the last 24 hours count, so old ones never lock anyone out).
+  - A video's `sha256` covers only its first 64 bytes (a video is never read whole); never use it as a whole-file checksum, for example to spot duplicates.
+  - **For the daily job (phase 6):** an upload token outlives its row (about 2 hours), so a rejected or cancelled upload can still put an object at its path. The job must also list the `pool/` prefix of `recruiting-docs` and the `applicant-videos` bucket and remove objects with no row, and remove again the paths of erased rows whose `storage_removed_at` is empty (an upload that was on its way when the person was erased).
   - Erase marks every file of the person `erased` and renames it "Removed file" in its transaction, then removes the stored objects after the commit and sets `storage_removed_at`. If storage fails, the erase still stands and the removal waits for the daily job (phase 6), which also clears pending uploads older than a day.
 - **Email** is optional, stored lower-case, and unique among live people (not archived, not erased).
 - **Recruiting is read, never written.**

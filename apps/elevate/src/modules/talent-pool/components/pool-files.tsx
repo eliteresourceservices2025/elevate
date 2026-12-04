@@ -79,7 +79,7 @@ function UploadButton({ applicantId, kind }: { applicantId: string; kind: PoolFi
   }
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <input ref={input} type="file" accept={ACCEPT[kind]} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void onPick(e.target.files?.[0])} />
+      <input ref={input} type="file" accept={ACCEPT[kind]} className="sr-only" tabIndex={-1} aria-hidden aria-label={UPLOAD_LABELS[kind]} onChange={(e) => void onPick(e.target.files?.[0])} />
       <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>
         <Upload aria-hidden />
         {busy ? "Uploading…" : UPLOAD_LABELS[kind]}
@@ -144,7 +144,7 @@ function KindGroup({ applicantId, kind, files, canManage }: { applicantId: strin
                 {canManage ? <ArchiveFileButton id={f.id} /> : null}
               </div>
               {kind === "video" ? (
-                <video controls preload="metadata" className="aspect-video w-full rounded-md bg-black" src={fileUrl(f.id, "play")} aria-label={`Video resume: ${f.fileName}`}>
+                <video controls preload="none" className="aspect-video w-full rounded-md bg-black" src={fileUrl(f.id, "play")} aria-label={`Video resume: ${f.fileName}`}>
                   Your browser cannot play this video. Download it instead.
                 </video>
               ) : (

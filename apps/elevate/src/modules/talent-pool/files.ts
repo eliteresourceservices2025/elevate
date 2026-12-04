@@ -65,18 +65,24 @@ export async function openPoolFile(viewer: AuthUser, id: string, mode: PoolFileM
   return null;
 }
 
-type Placed = { id: string; bucket: string; path: string };
+type Placed = { id: string; bucket: string; path: string; wasPending: boolean };
 
-/** For the privacy erase, inside its transaction: every file of the person becomes "erased" and loses its name. Returns what to remove. */
+/** For the privacy erase, inside its transaction (the person locked): every file of the person becomes "erased" and loses its name. Returns what to remove. */
 export async function eraseFilesInTx(tx: Tx, applicantId: string): Promise<Placed[]> {
-  return tx
-    .update(poolFiles)
-    .set({ state: "erased", fileName: "Removed file" })
+  const live = await tx
+    .select({ id: poolFiles.id, bucket: poolFiles.bucket, path: poolFiles.path, state: poolFiles.state })
+    .from(poolFiles)
     .where(and(eq(poolFiles.applicantId, applicantId), ne(poolFiles.state, "erased")))
-    .returning({ id: poolFiles.id, bucket: poolFiles.bucket, path: poolFiles.path });
+    .for("update");
+  if (live.length) await tx.update(poolFiles).set({ state: "erased", fileName: "Removed file" }).where(inArray(poolFiles.id, live.map((f) => f.id)));
+  return live.map((f) => ({ id: f.id, bucket: f.bucket, path: f.path, wasPending: f.state === "pending" }));
 }
 
-/** After the erase commits: removes the stored objects, bucket by bucket, and records when. A failure is left for the daily job. */
+/**
+ * After the erase commits: removes the stored objects, bucket by bucket, and records when. A failure is left for the daily job. An
+ * upload that was still pending is removed too, but not recorded as done: the browser may still finish it while its upload token
+ * lasts, so the daily job removes it again once the token has expired (and finalize removes it at once, see removeErasedUpload).
+ */
 export async function removeStoredFiles(placed: Placed[]): Promise<void> {
   const buckets = [...new Set(placed.map((p) => p.bucket))];
   for (const bucket of buckets) {
@@ -86,8 +92,16 @@ export async function removeStoredFiles(placed: Placed[]): Promise<void> {
     } catch {
       continue;
     }
-    await db.update(poolFiles).set({ storageRemovedAt: new Date() }).where(inArray(poolFiles.id, batch.map((p) => p.id)));
+    const done = batch.filter((p) => !p.wasPending).map((p) => p.id);
+    if (done.length) await db.update(poolFiles).set({ storageRemovedAt: new Date() }).where(inArray(poolFiles.id, done));
   }
+}
+
+/** An upload whose person was erased while it was on its way: whatever arrived is removed (best effort; the daily job retries). */
+export async function removeErasedUpload(row: { bucket: string; path: string }): Promise<void> {
+  await getDocumentStorage()
+    .remove(row.bucket as Bucket, [row.path])
+    .catch(() => {});
 }
 
 /**

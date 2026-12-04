@@ -147,6 +147,22 @@ describe("uploading files", () => {
   });
 });
 
+describe("unfinished uploads", () => {
+  it("limits unfinished uploads from the last day only, so old ones never lock someone out", async () => {
+    const uploader = await makeUser("tpfpend", ["recruiter", "employee"]);
+    as(uploader);
+    const applicantId = data<{ id: string }>(await actions.saveApplicant({ fullName: "Ana Cruz", email: `${uniq("ana")}@example.com` })).id;
+    const addPending = (age: string) =>
+      db.execute(
+        sql`insert into talent.pool_files (applicant_id, kind, bucket, path, file_name, mime_type, size_bytes, state, uploaded_by, created_at) values (${applicantId}, 'portfolio', 'recruiting-docs', ${`pool/${applicantId}/${randomUUID()}.pdf`}, 'p.pdf', 'application/pdf', 10, 'pending', ${uploader.id}, now() - ${age}::interval)`,
+      );
+    for (let i = 0; i < 20; i++) await addPending("2 days");
+    expect((await files.requestPoolFileUpload({ applicantId, ...PDF, sizeBytes: 1000 })).ok).toBe(true);
+    for (let i = 0; i < 19; i++) await addPending("1 hour");
+    expect(await files.requestPoolFileUpload({ applicantId, ...PDF, sizeBytes: 1000 })).toEqual({ ok: false, error: "Too many uploads are unfinished. Wait for them, or try again tomorrow." });
+  });
+});
+
 describe("archiving a file", () => {
   it("sets it archived and writes an audit row", async () => {
     const applicantId = await newApplicant();
@@ -202,15 +218,31 @@ describe("erasing removes the files", () => {
     as(hr);
     data(await actions.eraseApplicant({ applicantId, confirm: "ERASE" }));
 
-    const after = await rows<{ state: string; file_name: string; storage_removed_at: Date | null }>(sql`select state, file_name, storage_removed_at from talent.pool_files where applicant_id = ${applicantId}`);
+    const after = await rows<{ id: string; state: string; file_name: string; storage_removed_at: Date | null }>(sql`select id, state, file_name, storage_removed_at from talent.pool_files where applicant_id = ${applicantId}`);
     expect(after).toHaveLength(3);
     for (const f of after) {
       expect(f.state).toBe("erased");
       expect(f.file_name).not.toContain("Joy");
-      expect(f.storage_removed_at).not.toBeNull();
+      // The unfinished upload is removed too but not recorded as done: the browser could still finish it, so the daily job looks again.
+      if (f.id === pending.id) expect(f.storage_removed_at).toBeNull();
+      else expect(f.storage_removed_at).not.toBeNull();
     }
     for (const t of [pdf, video, pending]) expect(storage.objects.has(storage.key(t.bucket, t.path))).toBe(false);
     expect(await openPoolFile(hr, pdf.id, "download")).toBeNull();
+  });
+
+  it("removes a file that finished uploading after the person was erased", async () => {
+    const applicantId = await newApplicant();
+    const pending = data<{ id: string; bucket: string; path: string }>(await files.requestPoolFileUpload({ applicantId, ...PDF, sizeBytes: PDF_BYTES.length }));
+    as(hr);
+    data(await actions.eraseApplicant({ applicantId, confirm: "ERASE" }));
+    // The upload was still on its way: its removal is not recorded as done, so the daily job tries again after the token expires.
+    const [row] = await rows<{ storage_removed_at: Date | null }>(sql`select storage_removed_at from talent.pool_files where id = ${pending.id}`);
+    expect(row.storage_removed_at).toBeNull();
+    storage.put(pending.bucket, pending.path, PDF_BYTES);
+    as(recruiter);
+    expect(await files.finalizePoolFileUpload({ id: pending.id })).toEqual({ ok: false, error: "That upload was not found." });
+    expect(storage.objects.has(storage.key(pending.bucket, pending.path))).toBe(false);
   });
 
   it("still erases when storage is down, leaving the removal for the daily job", async () => {
