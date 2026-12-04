@@ -1,9 +1,11 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import type { AuthUser } from "@/lib/auth";
+import { authorize } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { BUCKETS, getDocumentStorage, type Bucket } from "@/modules/documents/storage";
 import { MAX_ACTIVE_FILES_PER_KIND, POOL_FILE_KIND_LABELS, type PoolFileKind } from "./constants";
-import { poolFiles } from "./schema";
+import { poolApplicants, poolFiles } from "./schema";
 import type { Tx } from "./service";
 
 // Storage helpers for applicant pool files (file-actions.ts). Not a "use server" file, so nothing here is a public endpoint.
@@ -24,6 +26,68 @@ export async function tooManyActive(tx: Tx, applicantId: string, kind: PoolFileK
     .from(poolFiles)
     .where(and(eq(poolFiles.applicantId, applicantId), eq(poolFiles.kind, kind), eq(poolFiles.state, "active")));
   return n >= MAX_ACTIVE_FILES_PER_KIND ? `Archive an older ${POOL_FILE_KIND_LABELS[kind].toLowerCase()} first (${MAX_ACTIVE_FILES_PER_KIND} at most).` : null;
+}
+
+const PLAYBACK_SECONDS = 300;
+const DOWNLOAD_SECONDS = 60;
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type PoolFileMode = "preview" | "download" | "play";
+type Ids = { id: string; applicantId: string };
+export type OpenedPoolFile = (Ids & { kind: "download"; url: string }) | (Ids & { kind: "play"; url: string }) | (Ids & { kind: "pdf"; bytes: Uint8Array }) | (Ids & { kind: "docx"; bytes: Uint8Array });
+
+/**
+ * An active file of someone still in the pool (archived people included), for people who may see the pool. A preview is the bytes of a
+ * PDF or Word file; a download or play is a short storage link. Anything else (a pending, archived or erased file, a video asked for as a
+ * preview, a document asked to play, a bad id) is null, which the route shows as not found.
+ */
+export async function openPoolFile(viewer: AuthUser, id: string, mode: PoolFileMode): Promise<OpenedPoolFile | null> {
+  await authorize(viewer, "pool.view");
+  if (!UUID.test(id)) return null;
+  const [f] = await db
+    .select({ id: poolFiles.id, applicantId: poolFiles.applicantId, kind: poolFiles.kind, bucket: poolFiles.bucket, path: poolFiles.path, fileName: poolFiles.fileName, mimeType: poolFiles.mimeType, state: poolFiles.state })
+    .from(poolFiles)
+    .innerJoin(poolApplicants, and(eq(poolApplicants.id, poolFiles.applicantId), isNull(poolApplicants.anonymizedAt)))
+    .where(eq(poolFiles.id, id))
+    .limit(1);
+  if (!f || f.state !== "active") return null;
+  const bucket = f.bucket as Bucket;
+  const ids = { id: f.id, applicantId: f.applicantId };
+  const storage = getDocumentStorage();
+  if (mode === "download") return { ...ids, kind: "download", url: await storage.createSignedDownload(bucket, f.path, DOWNLOAD_SECONDS, f.fileName) };
+  if (mode === "play") return f.kind === "video" ? { ...ids, kind: "play", url: await storage.createSignedPlayback(bucket, f.path, PLAYBACK_SECONDS) } : null;
+  if (f.kind === "video") return null;
+  const bytes = await storage.read(bucket, f.path);
+  if (!bytes) return null;
+  if (f.mimeType === "application/pdf") return { ...ids, kind: "pdf", bytes };
+  if (f.mimeType === DOCX_MIME) return { ...ids, kind: "docx", bytes };
+  return null;
+}
+
+type Placed = { id: string; bucket: string; path: string };
+
+/** For the privacy erase, inside its transaction: every file of the person becomes "erased" and loses its name. Returns what to remove. */
+export async function eraseFilesInTx(tx: Tx, applicantId: string): Promise<Placed[]> {
+  return tx
+    .update(poolFiles)
+    .set({ state: "erased", fileName: "Removed file" })
+    .where(and(eq(poolFiles.applicantId, applicantId), ne(poolFiles.state, "erased")))
+    .returning({ id: poolFiles.id, bucket: poolFiles.bucket, path: poolFiles.path });
+}
+
+/** After the erase commits: removes the stored objects, bucket by bucket, and records when. A failure is left for the daily job. */
+export async function removeStoredFiles(placed: Placed[]): Promise<void> {
+  const buckets = [...new Set(placed.map((p) => p.bucket))];
+  for (const bucket of buckets) {
+    const batch = placed.filter((p) => p.bucket === bucket);
+    try {
+      await getDocumentStorage().remove(bucket as Bucket, batch.map((p) => p.path));
+    } catch {
+      continue;
+    }
+    await db.update(poolFiles).set({ storageRemovedAt: new Date() }).where(inArray(poolFiles.id, batch.map((p) => p.id)));
+  }
 }
 
 /**

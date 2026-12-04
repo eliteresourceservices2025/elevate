@@ -7,9 +7,9 @@ import { pageInfo, type PageInfo } from "@/lib/pagination";
 import { escapeLike } from "@/modules/recruiting/applicant-filters";
 import { clients } from "@/modules/people/schema";
 import { resolveTimeZone } from "@/lib/time";
-import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolSource, type PoolStatus } from "./constants";
+import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolFileKind, type PoolSource, type PoolStatus } from "./constants";
 import type { PoolFilters } from "./filters";
-import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
+import { poolApplicants, poolFiles, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 
 // Reads for the applicant pool. Every query starts with requireUser() and authorize("pool.view").
 
@@ -181,10 +181,11 @@ export type PoolApplicantDetail = Omit<PoolRow, "folderIds"> & {
   consentByName: string | null;
   createdByName: string | null;
 };
+export type PoolFileRow = { id: string; kind: PoolFileKind; fileName: string; sizeBytes: number; createdAt: Date; uploadedByName: string | null };
 export type StatusHistoryRow = { id: string; fromStatus: PoolStatus | null; toStatus: PoolStatus; byName: string | null; note: string | null; at: Date };
 
 /** One person in the pool, with their status history (newest first) and folders. Null for someone unknown or erased. */
-export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApplicantDetail; history: StatusHistoryRow[]; folders: FolderCount[]; memberOf: string[]; canManage: boolean; canErase: boolean; viewerZone: string } | null> {
+export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApplicantDetail; history: StatusHistoryRow[]; files: PoolFileRow[]; folders: FolderCount[]; memberOf: string[]; canManage: boolean; canErase: boolean; viewerZone: string } | null> {
   const user = await requireUser();
   await authorize(user, "pool.view");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
@@ -206,7 +207,13 @@ export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApp
     .innerJoin(poolFolders, and(eq(poolFolders.id, poolFolderMembers.folderId), isNull(poolFolders.archivedAt)))
     .where(and(eq(poolFolderMembers.applicantId, id), isNull(poolFolderMembers.removedAt)));
 
-  const names = await staffNames([a.consentBy, a.createdBy, ...history.map((h) => h.byUserId)]);
+  const fileRows = await db
+    .select({ id: poolFiles.id, kind: poolFiles.kind, fileName: poolFiles.fileName, sizeBytes: poolFiles.sizeBytes, createdAt: poolFiles.createdAt, uploadedBy: poolFiles.uploadedBy })
+    .from(poolFiles)
+    .where(and(eq(poolFiles.applicantId, id), eq(poolFiles.state, "active")))
+    .orderBy(desc(poolFiles.createdAt), desc(poolFiles.id));
+
+  const names = await staffNames([a.consentBy, a.createdBy, ...history.map((h) => h.byUserId), ...fileRows.map((f) => f.uploadedBy)]);
   const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? null) : null);
 
   return {
@@ -237,6 +244,7 @@ export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApp
       archived: a.archivedAt !== null,
     },
     history: history.map(({ byUserId, ...h }) => ({ ...h, byName: nameOf(byUserId), fromStatus: h.fromStatus as PoolStatus | null, toStatus: h.toStatus as PoolStatus })),
+    files: fileRows.map(({ uploadedBy, ...f }) => ({ ...f, kind: f.kind as PoolFileKind, uploadedByName: nameOf(uploadedBy) })),
     folders: await folderCounts(),
     memberOf: memberOf.map((m) => m.folderId),
     canManage: can(user, "pool.manage"),

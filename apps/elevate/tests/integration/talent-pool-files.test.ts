@@ -159,3 +159,70 @@ describe("archiving a file", () => {
     expect(await files.archivePoolFile({ id: ticket.id })).toEqual({ ok: false, error: "That file was not found." });
   });
 });
+
+describe("opening files", () => {
+  it("opens an active file in each mode it supports, and lists it on the profile", async () => {
+    const { openPoolFile } = await import("@/modules/talent-pool/files");
+    const { getPoolApplicant } = await import("@/modules/talent-pool/queries");
+    const applicantId = await newApplicant();
+    const pdf = (await upload(applicantId, PDF, PDF_BYTES)).ticket;
+    const video = (await upload(applicantId, { kind: "video", fileName: "intro.mp4", mimeType: "video/mp4" }, MP4_BYTES)).ticket;
+
+    expect(await openPoolFile(recruiter, pdf.id, "preview")).toMatchObject({ kind: "pdf", applicantId });
+    expect(await openPoolFile(recruiter, pdf.id, "download")).toMatchObject({ kind: "download", url: expect.stringContaining("expires=60") });
+    expect(await openPoolFile(recruiter, video.id, "play")).toMatchObject({ kind: "play", url: expect.stringContaining("expires=300") });
+    expect(await openPoolFile(recruiter, video.id, "preview")).toBeNull();
+    expect(await openPoolFile(recruiter, pdf.id, "play")).toBeNull();
+    expect(await openPoolFile(recruiter, "not-an-id", "download")).toBeNull();
+
+    const detail = await getPoolApplicant(applicantId);
+    expect(detail!.files.map((f) => f.id)).toEqual([video.id, pdf.id]);
+    expect(detail!.files[0]).toMatchObject({ kind: "video", fileName: "intro.mp4", sizeBytes: MP4_BYTES.length });
+  });
+
+  it("does not open pending or archived files", async () => {
+    const { openPoolFile } = await import("@/modules/talent-pool/files");
+    const applicantId = await newApplicant();
+    const pending = data<{ id: string }>(await files.requestPoolFileUpload({ applicantId, ...PDF, sizeBytes: 1000 }));
+    expect(await openPoolFile(recruiter, pending.id, "download")).toBeNull();
+    const { ticket } = await upload(applicantId, PDF, PDF_BYTES);
+    data(await files.archivePoolFile({ id: ticket.id }));
+    expect(await openPoolFile(recruiter, ticket.id, "download")).toBeNull();
+  });
+});
+
+describe("erasing removes the files", () => {
+  it("marks every file erased, removes the stored objects and records when", async () => {
+    const { openPoolFile } = await import("@/modules/talent-pool/files");
+    const applicantId = await newApplicant();
+    const pdf = (await upload(applicantId, PDF, PDF_BYTES)).ticket;
+    const video = (await upload(applicantId, { kind: "video", fileName: "intro.mp4", mimeType: "video/mp4" }, MP4_BYTES)).ticket;
+    const pending = data<{ id: string; bucket: string; path: string }>(await files.requestPoolFileUpload({ applicantId, ...PDF, sizeBytes: PDF_BYTES.length }));
+    storage.put(pending.bucket, pending.path, PDF_BYTES);
+    as(hr);
+    data(await actions.eraseApplicant({ applicantId, confirm: "ERASE" }));
+
+    const after = await rows<{ state: string; file_name: string; storage_removed_at: Date | null }>(sql`select state, file_name, storage_removed_at from talent.pool_files where applicant_id = ${applicantId}`);
+    expect(after).toHaveLength(3);
+    for (const f of after) {
+      expect(f.state).toBe("erased");
+      expect(f.file_name).not.toContain("Joy");
+      expect(f.storage_removed_at).not.toBeNull();
+    }
+    for (const t of [pdf, video, pending]) expect(storage.objects.has(storage.key(t.bucket, t.path))).toBe(false);
+    expect(await openPoolFile(hr, pdf.id, "download")).toBeNull();
+  });
+
+  it("still erases when storage is down, leaving the removal for the daily job", async () => {
+    const applicantId = await newApplicant();
+    const pdf = (await upload(applicantId, PDF, PDF_BYTES)).ticket;
+    as(hr);
+    storage.failRemovals = 1;
+    data(await actions.eraseApplicant({ applicantId, confirm: "ERASE" }));
+    const [f] = await rows<{ state: string; storage_removed_at: Date | null }>(sql`select state, storage_removed_at from talent.pool_files where id = ${pdf.id}`);
+    expect(f).toEqual({ state: "erased", storage_removed_at: null });
+    const [a] = await rows<{ anonymized_at: Date | null }>(sql`select anonymized_at from talent.pool_applicants where id = ${applicantId}`);
+    expect(a.anonymized_at).not.toBeNull();
+    storage.failRemovals = 0;
+  });
+});

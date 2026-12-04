@@ -11,6 +11,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { POOL_MONTHS, addMonthsUtc } from "@/modules/recruiting/constants";
 import { candidateForPool } from "@/modules/recruiting/service";
 import { MAX_FOLDERS, consentDateProblem } from "./constants";
+import { eraseFilesInTx, removeStoredFiles } from "./files";
 import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 import { NOT_FOUND, auditShape, changeStatusInTx, lockApplicant, lockLiveApplicant } from "./service";
 import { applicantIdSchema, applicantSchema, applicationIdSchema, bulkStatusSchema, consentSchema, eraseSchema, folderIdSchema, folderMembersSchema, folderSchema, statusSchema } from "./validators";
@@ -249,7 +250,7 @@ export async function eraseApplicant(input: unknown): Promise<ActionResult> {
     const parsed = eraseSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const { applicantId } = parsed.data;
-    await db.transaction(async (tx) => {
+    const stored = await db.transaction(async (tx) => {
       const a = await lockApplicant(tx, applicantId);
       const now = new Date();
       await tx
@@ -276,8 +277,12 @@ export async function eraseApplicant(input: unknown): Promise<ActionResult> {
       await tx.update(poolFolderMembers).set({ removedAt: now }).where(and(eq(poolFolderMembers.applicantId, a.id), isNull(poolFolderMembers.removedAt)));
       // Free-text notes in the history could name or describe them; the trigger allows blanking them only once they are erased.
       await tx.update(poolStatusHistory).set({ note: null }).where(and(eq(poolStatusHistory.applicantId, a.id), isNotNull(poolStatusHistory.note)));
-      await writeAudit({ actor, action: "pool.erase", targetType: "pool_applicant", targetId: a.id }, tx);
+      const files = await eraseFilesInTx(tx, a.id);
+      await writeAudit({ actor, action: "pool.erase", targetType: "pool_applicant", targetId: a.id, metadata: { files: files.length } }, tx);
+      return files;
     });
+    // Stored files go after the commit; a storage failure leaves storage_removed_at empty for the daily job to retry.
+    await removeStoredFiles(stored);
     refresh(applicantId);
     return { ok: true, data: undefined };
   });
