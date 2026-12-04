@@ -302,7 +302,7 @@ export async function getProspect(prospectId: string) {
 export type PickOption = { id: string; label: string; detail?: string };
 
 /** Choices for the forms: active people (for Placed) and live clients in People (to link). Names only. */
-export async function getPipelineOptions(): Promise<{ people: PickOption[]; clients: PickOption[]; canOpenRecruiting: boolean }> {
+export async function getPipelineOptions(): Promise<{ people: PickOption[]; clients: PickOption[]; canOpenRecruiting: boolean; canOpenPeople: boolean; canAssignClients: boolean }> {
   const actor = await requireUser();
   await authorize(actor, "clientpipeline.edit");
   const people = await db
@@ -317,5 +317,8 @@ export async function getPipelineOptions(): Promise<{ people: PickOption[]; clie
     clients: clientRows.map((c) => ({ id: c.id, label: c.name })),
     // Executives may create a draft opening here but cannot open Recruiting: the deal card shows the opening as text for them.
     canOpenRecruiting: can(actor, "recruiting.manage_openings"),
+    // Executives don't open profiles or assign clients: placed VAs show as names for them, and HR gets the Employment tab link.
+    canOpenPeople: can(actor, "people.view_profile"),
+    canAssignClients: can(actor, "people.manage_assignments"),
   };
 }

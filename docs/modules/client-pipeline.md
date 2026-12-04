@@ -45,6 +45,15 @@ Prospective and current clients, and where each VA-staffing deal stands. Replace
 - `client-pipeline-follow-ups`: daily 6:45 AM company time (`runPipelineFollowUps`). One notice per follow-up date
   (`follow_up_notified_for`) and one per waiting status (`stuck_notified_at`, cleared by every status change).
 
+## Screens and access details
+
+- The follow-up date is set on the deal card or from the list's **Follow-up** column (`FollowUpQuick`, open deals only).
+- Placed VAs link to their profile only for people with `people.view_profile`; Executives see the name as text. People with
+  `people.manage_assignments` (HR, Super Admin) also get **Assign to client**, the person's Employment tab, once the client is in People.
+- A recruiting opening links to Recruiting only for people who can open it; Executives see its title and status as text.
+- Help guides: `content/help/clients/` (topic "Clients and VA requests"), audience `executive, hr_admin, super_admin`, pinned per role in
+  `src/modules/help/content.test.ts`. No pictures yet: add them to `tests/help/shots.ts` on a clean local database.
+
 ## Tests
 
 - Unit: `client-pipeline.test.ts` (VA counts, validators, follow-up rule, filters, sheet parsing), `boundaries.test.ts`.

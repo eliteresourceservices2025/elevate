@@ -14,9 +14,10 @@ import { orNotFound } from "@/lib/or-not-found";
 import { parsePaging } from "@/lib/pagination";
 import { formatDateOnly } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { DEAL_STATUSES, STATUS_LABELS } from "@/modules/client-pipeline/constants";
+import { DEAL_STATUSES, STATUS_LABELS, isOpenStatus } from "@/modules/client-pipeline/constants";
 import { DealStatusChip } from "@/modules/client-pipeline/components/deal-status-chip";
 import { DealsBoard } from "@/modules/client-pipeline/components/deals-board";
+import { FollowUpQuick } from "@/modules/client-pipeline/components/follow-up-quick";
 import { NewProspectDialog } from "@/modules/client-pipeline/components/pipeline-forms";
 import { PIPELINE_SORTS, PIPELINE_SORT_LABELS, filtersToQuery, parsePipelineFilters } from "@/modules/client-pipeline/filters";
 import { getPipeline, getPipelineOptions } from "@/modules/client-pipeline/queries";
@@ -144,7 +145,12 @@ export default async function ClientPipelinePage({ searchParams }: PageProps<"/c
         />
       ) : filters.view === "board" ? (
         <>
-          <p className="text-sm text-muted-foreground">Placed and no longer interested show the last 90 days. Older ones are in the table with Status: all.</p>
+          <p className="text-sm text-muted-foreground">
+            Placed and no longer interested show the last 90 days.{" "}
+            <Link href={href({ ...query, view: undefined, status: "all", page: undefined })} className="text-primary underline-offset-4 hover:underline">
+              See every deal, older ones too, in the table
+            </Link>
+          </p>
           <DealsBoard deals={data.rows} canEdit options={options} today={data.today} />
         </>
       ) : (
@@ -158,6 +164,7 @@ export default async function ClientPipelinePage({ searchParams }: PageProps<"/c
                 <TableHead>Status</TableHead>
                 <TableHead>Since</TableHead>
                 <TableHead>VA placed or next step</TableHead>
+                <TableHead>Follow-up</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -184,11 +191,12 @@ export default async function ClientPipelinePage({ searchParams }: PageProps<"/c
                         <BellRing className="size-3" aria-hidden />
                         {r.followUp === "due" ? "Follow-up due" : "Waiting too long"}
                       </Badge>
-                    ) : r.nextFollowUpDate && r.placedNames.length === 0 ? (
-                      <span className="text-sm text-muted-foreground">Follow up {formatDateOnly(r.nextFollowUpDate)}</span>
                     ) : r.placedNames.length === 0 ? (
                       <span className="text-muted-foreground">-</span>
                     ) : null}
+                  </TableCell>
+                  <TableCell label="Follow-up">
+                    {isOpenStatus(r.status) ? <FollowUpQuick dealId={r.dealId} label={`${r.businessName}, ${r.roleTitle}`} date={r.nextFollowUpDate} /> : <span className="text-muted-foreground">-</span>}
                   </TableCell>
                 </TableRow>
               ))}

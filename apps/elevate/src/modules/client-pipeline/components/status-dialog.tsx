@@ -23,7 +23,7 @@ export type StatusDealInfo = {
   hasTimeZone: boolean;
 };
 
-export type PipelineOptions = { people: PickerOption[]; clients: PickerOption[]; canOpenRecruiting: boolean };
+export type PipelineOptions = { people: PickerOption[]; clients: PickerOption[]; canOpenRecruiting: boolean; canOpenPeople: boolean; canAssignClients: boolean };
 
 function StatusForm({ deal, initialStatus, options, today }: { deal: StatusDealInfo; initialStatus: DealStatus; options: PipelineOptions; today: string }) {
   const dialog = useFormDialog();
@@ -96,7 +96,11 @@ function StatusForm({ deal, initialStatus, options, today }: { deal: StatusDealI
               ))}
             </ul>
           ) : null}
-          <p className="text-xs text-muted-foreground">Placing does not assign the VA to the client in People: HR does that on the person&apos;s Employment tab.</p>
+          <p className="text-xs text-muted-foreground">
+            {options.canAssignClients
+              ? "Placing does not assign the VA to the client in People. After you save, use Assign to client next to their name on the deal."
+              : "Placing does not assign the VA to the client in People: HR does that on the person's Employment tab."}
+          </p>
         </fieldset>
       ) : null}
 

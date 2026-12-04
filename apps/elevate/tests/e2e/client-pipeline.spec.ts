@@ -10,7 +10,7 @@ test("a client deal moves from first meeting to placed", async ({ browser }) => 
   const slow = { timeout: 30_000 };
   const stamp = Date.now();
   const business = `E2E Clinic ${stamp}`;
-  await createEmployeeAccount("Ari", `Pipeline${stamp}`);
+  const va = await createEmployeeAccount("Ari", `Pipeline${stamp}`);
 
   const page = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(page, await createHrAccount());
@@ -44,10 +44,18 @@ test("a client deal moves from first meeting to placed", async ({ browser }) => 
   await (await hydrated(row.getByRole("button", { name: /Waiting for contract\. Show the note/ }))).hover();
   await expect(page.getByText("Their lawyer is reading it")).toBeVisible(slow);
 
-  // The board shows the deal in its column.
+  // A follow-up date set straight from the list.
+  const later = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  await (await hydrated(row.getByRole("button", { name: /Set a follow-up date for/ }))).click();
+  await page.getByLabel("Next follow-up").fill(later);
+  await page.getByRole("button", { name: "Save date" }).click();
+  await expect(row.getByRole("button", { name: /Follow-up date for .*Change it/ })).toBeVisible(slow);
+
+  // The board shows the deal in its column, and links to every deal in the table.
   await page.getByRole("link", { name: "Board" }).click();
   await page.waitForURL(/view=board/, slow);
   await expect(page.getByText(business).first()).toBeVisible(slow);
+  await expect(page.getByRole("link", { name: "See every deal, older ones too, in the table" })).toHaveAttribute("href", /status=all/);
 
   // Placed: a VA from People, and the client created in People.
   await page.getByText(business).first().click();
@@ -66,4 +74,14 @@ test("a client deal moves from first meeting to placed", async ({ browser }) => 
   await expect(page.getByText(`Pipeline${stamp}`).first()).toBeVisible(slow);
   await expect(page.getByText("Not linked yet")).toHaveCount(0);
   await expect(page.getByText(business).first()).toBeVisible();
+  // HR assigns the client on the person's Employment tab.
+  await expect(page.getByRole("link", { name: /Assign to client/ })).toHaveAttribute("href", /\?tab=employment$/);
+
+  // The guide is for the pipeline's roles only: HR reads it, a VA gets a not-found page.
+  await page.goto("/help/clients/use-the-client-pipeline");
+  await expect(page.getByRole("heading", { name: "Track clients and VA requests", level: 1 })).toBeVisible(slow);
+  const vaPage = await (await browser.newContext()).newPage();
+  await signInEnrollingMfa(vaPage, va);
+  await vaPage.goto("/help/clients/use-the-client-pipeline");
+  await expect(vaPage.getByRole("heading", { name: "Page not found" })).toBeVisible(slow);
 });

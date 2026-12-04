@@ -124,15 +124,22 @@ export function DealCard({ deal, prospectId, hasClient, hasTimeZone, options, to
               <ul className="space-y-1">
                 {deal.placements.map((p) => (
                   <li key={p.id} className="flex items-center gap-2">
-                    {p.employeeId ? (
+                    {p.employeeId && options.canOpenPeople ? (
                       <Link href={`/people/${p.employeeId}`} className="text-primary underline-offset-4 hover:underline">
                         {p.name ?? "Someone"}
                       </Link>
+                    ) : p.employeeId ? (
+                      <span>{p.name ?? "Someone"}</span>
                     ) : (
                       <span>
                         {p.note} <span className="text-xs text-muted-foreground">(from the spreadsheet; add them from People with Change status)</span>
                       </span>
                     )}
+                    {p.employeeId && options.canAssignClients && hasClient ? (
+                      <Link href={`/people/${p.employeeId}?tab=employment`} className="text-xs text-primary underline-offset-4 hover:underline">
+                        Assign to client<span className="sr-only"> ({p.name ?? "this VA"}, Employment tab)</span>
+                      </Link>
+                    ) : null}
                     <button
                       type="button"
                       className={buttonVariants({ variant: "ghost", size: "icon-sm" })}

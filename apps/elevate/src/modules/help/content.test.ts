@@ -63,6 +63,21 @@ describe("who sees which real article", () => {
     }
   });
 
+  it("only Executives, HR Admins and Super Admins see the client pipeline guides, their topic and their search results", () => {
+    const pipelineRoles: RoleSlug[] = ["executive", "hr_admin", "super_admin"];
+    for (const role of ROLE_SLUGS) {
+      const allowed = pipelineRoles.includes(role);
+      for (const slug of ["use-the-client-pipeline", "import-the-client-spreadsheet"]) {
+        expect(getHelpArticle(asRoles(role), "clients", slug) !== null, `${role}: ${slug}`).toBe(allowed);
+      }
+      expect(visibleCategories(asRoles(role)).some((c) => c.slug === "clients"), `${role}: topic`).toBe(allowed);
+      expect(searchHelp(asRoles(role), "pipeline").some((a) => a.category === "clients"), `${role}: search`).toBe(allowed);
+      expect(mayOpenHelpFile(asRoles(role), "assets", "use-the-client-pipeline/01.png"), `${role}: picture`).toBe(allowed);
+    }
+    // A payroll level adds nothing here.
+    expect(getHelpArticle(withPayroll("approver"), "clients", "use-the-client-pipeline")).toBeNull();
+  });
+
   it("an unknown category or slug is not found", () => {
     expect(getHelpArticle(asRoles("super_admin"), "nope", "invite-a-person")).toBeNull();
     expect(getHelpArticle(asRoles("super_admin"), "people", "../x")).toBeNull();
