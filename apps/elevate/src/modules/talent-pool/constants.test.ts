@@ -32,3 +32,35 @@ describe("hasValidConsent", () => {
     expect(hasValidConsent({ consentAt: new Date("2025-12-04T10:00:00Z"), consentExpiresAt: new Date(now.getTime() + 1) }, now)).toBe(true);
   });
 });
+
+describe("consentDateProblem", () => {
+  const at = (iso: string) => new Date(iso);
+  it("refuses a day that does not exist", async () => {
+    const { consentDateProblem } = await import("./constants");
+    expect(consentDateProblem("2026-02-31", at("2026-03-05T10:00:00Z"))).toBe("Choose the date they agreed");
+    expect(consentDateProblem("2026-13-01", at("2026-03-05T10:00:00Z"))).toBe("Choose the date they agreed");
+  });
+  it("allows today and one day ahead (Manila is ahead of Arizona), but not further", async () => {
+    const { consentDateProblem } = await import("./constants");
+    const now = at("2026-12-04T22:00:00Z");
+    expect(consentDateProblem("2026-12-04", now)).toBeNull();
+    expect(consentDateProblem("2026-12-05", now)).toBeNull();
+    expect(consentDateProblem("2026-12-06", now)).toBe("The date they agreed cannot be in the future.");
+  });
+  it("judges an old agreement by whether it would still be valid, the same at any time of day", async () => {
+    const { consentDateProblem } = await import("./constants");
+    // Agreed on 2025-12-05: valid until 2026-12-05 12:00 UTC.
+    expect(consentDateProblem("2025-12-05", at("2026-12-04T01:00:00Z"))).toBeNull();
+    expect(consentDateProblem("2025-12-05", at("2026-12-04T23:00:00Z"))).toBeNull();
+    expect(consentDateProblem("2025-12-04", at("2026-12-04T01:00:00Z"))).toBe("That agreement has already run out (it lasts 12 months). Ask them again.");
+    expect(consentDateProblem("2025-12-04", at("2026-12-04T23:00:00Z"))).toBe("That agreement has already run out (it lasts 12 months). Ask them again.");
+  });
+});
+
+describe("statusSortOrder", () => {
+  it("follows the order HR works in", async () => {
+    const { statusSortOrder } = await import("./constants");
+    expect(statusSortOrder("active_pool")).toBeLessThan(statusSortOrder("pending_vr"));
+    expect(statusSortOrder("pending_vr")).toBeLessThan(statusSortOrder("pending_system_check"));
+  });
+});

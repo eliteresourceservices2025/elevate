@@ -23,6 +23,8 @@ export const applicantSchema = z.object({
   discDone: z.boolean().default(false),
   offerNote: optionalText(200),
   available: z.boolean().nullable().default(null),
+  /** When editing: HR asked about availability again (the checked date moves even if the answer is the same). */
+  availabilityAsked: z.boolean().default(false),
   notes: optionalText(4000),
 });
 export type ApplicantInput = z.input<typeof applicantSchema>;

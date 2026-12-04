@@ -10,9 +10,9 @@ import { ActionFailure, fail, runAction, type ActionResult } from "@/lib/run-act
 import { writeAudit } from "@/modules/audit/write";
 import { POOL_MONTHS, addMonthsUtc } from "@/modules/recruiting/constants";
 import { candidateForPool } from "@/modules/recruiting/service";
-import { MAX_FOLDERS } from "./constants";
+import { MAX_FOLDERS, consentDateProblem } from "./constants";
 import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
-import { NOT_FOUND, auditShape, changeStatusInTx, lockApplicant } from "./service";
+import { NOT_FOUND, auditShape, changeStatusInTx, lockApplicant, lockLiveApplicant } from "./service";
 import { applicantIdSchema, applicantSchema, applicationIdSchema, bulkStatusSchema, consentSchema, eraseSchema, folderIdSchema, folderMembersSchema, folderSchema, statusSchema } from "./validators";
 
 // The applicant pool (docs/modules/talent-pool.md). Every export here is a public endpoint: requireUser() first, then authorize().
@@ -33,7 +33,7 @@ export async function saveApplicant(input: unknown): Promise<ActionResult<{ id: 
     await authorize(actor, "pool.manage");
     const parsed = applicantSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
-    const { id: editId, status, loadedAt, ...v } = parsed.data;
+    const { id: editId, status, loadedAt, availabilityAsked, ...v } = parsed.data;
     const fields = {
       fullName: v.fullName,
       email: v.email ?? null,
@@ -51,12 +51,13 @@ export async function saveApplicant(input: unknown): Promise<ActionResult<{ id: 
     try {
       const id = await db.transaction(async (tx) => {
         if (editId) {
-          const before = await lockApplicant(tx, editId);
+          const before = await lockLiveApplicant(tx, editId);
           if (loadedAt && before.updatedAt.getTime() !== new Date(loadedAt).getTime()) throw new ActionFailure("Someone changed this record. Reload and try again.");
-          const availabilityChanged = before.available !== fields.available;
+          // The checked date moves when the answer changes, or when HR says they asked again and got the same answer.
+          const availabilityChecked = before.available !== fields.available || (availabilityAsked && fields.available !== null);
           await tx
             .update(poolApplicants)
-            .set({ ...fields, ...(availabilityChanged ? { availabilityCheckedAt: new Date() } : {}), updatedAt: new Date() })
+            .set({ ...fields, ...(availabilityChecked ? { availabilityCheckedAt: fields.available === null ? null : new Date() } : {}), updatedAt: new Date() })
             .where(eq(poolApplicants.id, editId));
           await writeAudit({ actor, action: "pool.update", targetType: "pool_applicant", targetId: editId, after: auditShape(fields) }, tx);
           return editId;
@@ -123,14 +124,12 @@ export async function recordConsent(input: unknown): Promise<ActionResult> {
     const parsed = consentSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const v = parsed.data;
+    const problem = consentDateProblem(v.at);
+    if (problem) return fail(problem);
     // Midday UTC keeps the day the same in Arizona and Manila.
     const at = new Date(`${v.at}T12:00:00Z`);
-    const now = new Date();
-    if (Number.isNaN(at.getTime())) return fail("Choose the date they agreed");
-    if (at.getTime() > now.getTime() + 86_400_000) return fail("The date they agreed cannot be in the future.");
-    if (at.getTime() < addMonthsUtc(now, -POOL_MONTHS).getTime()) return fail(`That agreement is more than ${POOL_MONTHS} months old. Ask them again.`);
     await db.transaction(async (tx) => {
-      const a = await lockApplicant(tx, v.applicantId);
+      const a = await lockLiveApplicant(tx, v.applicantId);
       await tx
         .update(poolApplicants)
         .set({ consentAt: at, consentBy: actor.id, consentMethod: v.method, consentExpiresAt: addMonthsUtc(at, POOL_MONTHS), updatedAt: new Date() })
@@ -150,7 +149,8 @@ export async function withdrawConsent(input: unknown): Promise<ActionResult> {
     if (!parsed.success) return fail(first(parsed.error));
     const { applicantId } = parsed.data;
     await db.transaction(async (tx) => {
-      const a = await lockApplicant(tx, applicantId);
+      const a = await lockLiveApplicant(tx, applicantId);
+      if (!a.consentAt) throw new ActionFailure("There is no consent to withdraw.");
       await tx.update(poolApplicants).set({ consentAt: null, consentBy: null, consentMethod: null, consentExpiresAt: null, updatedAt: new Date() }).where(eq(poolApplicants.id, a.id));
       await writeAudit({ actor, action: "pool.consent_withdrawn", targetType: "pool_applicant", targetId: a.id }, tx);
     });
@@ -335,7 +335,8 @@ export async function archiveFolder(input: unknown): Promise<ActionResult> {
   });
 }
 
-export async function setFolderMembers(input: unknown): Promise<ActionResult<{ added: number; removed: number }>> {
+/** Adds people to a folder and takes others out. Someone archived or erased meanwhile is skipped and counted, not an error. */
+export async function setFolderMembers(input: unknown): Promise<ActionResult<{ added: number; removed: number; skipped: number }>> {
   const actor = await requireUser();
   return runAction(async () => {
     await authorize(actor, "pool.manage");
@@ -348,18 +349,23 @@ export async function setFolderMembers(input: unknown): Promise<ActionResult<{ a
       const [f] = await tx.select().from(poolFolders).where(and(eq(poolFolders.id, folderId), isNull(poolFolders.archivedAt))).for("update");
       if (!f) throw new ActionFailure("That folder was not found.");
       let added = 0;
+      let skipped = 0;
       if (add.length) {
+        // FOR SHARE: an archive or erase of these people waits until this finishes, so nobody erased is left in a folder.
         const live = await tx
           .select({ id: poolApplicants.id })
           .from(poolApplicants)
-          .where(and(inArray(poolApplicants.id, add), isNull(poolApplicants.archivedAt), isNull(poolApplicants.anonymizedAt)));
-        if (live.length !== add.length) throw new ActionFailure(NOT_FOUND);
-        const inserted = await tx
-          .insert(poolFolderMembers)
-          .values(live.map((a) => ({ folderId, applicantId: a.id, addedBy: actor.id })))
-          .onConflictDoNothing()
-          .returning({ id: poolFolderMembers.id });
-        added = inserted.length;
+          .where(and(inArray(poolApplicants.id, add), isNull(poolApplicants.archivedAt), isNull(poolApplicants.anonymizedAt)))
+          .for("share");
+        skipped = add.length - live.length;
+        if (live.length) {
+          const inserted = await tx
+            .insert(poolFolderMembers)
+            .values(live.map((a) => ({ folderId, applicantId: a.id, addedBy: actor.id })))
+            .onConflictDoNothing()
+            .returning({ id: poolFolderMembers.id });
+          added = inserted.length;
+        }
       }
       let removed = 0;
       if (remove.length) {
@@ -370,8 +376,8 @@ export async function setFolderMembers(input: unknown): Promise<ActionResult<{ a
           .returning({ id: poolFolderMembers.id });
         removed = out.length;
       }
-      await writeAudit({ actor, action: "pool.folder_members", targetType: "pool_folder", targetId: folderId, metadata: { added, removed } }, tx);
-      return { added, removed };
+      await writeAudit({ actor, action: "pool.folder_members", targetType: "pool_folder", targetId: folderId, metadata: { added, removed, skipped } }, tx);
+      return { added, removed, skipped };
     });
     refresh();
     for (const id of [...add, ...remove]) revalidatePath(`/talent-pool/${id}`);

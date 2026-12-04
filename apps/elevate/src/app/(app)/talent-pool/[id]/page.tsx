@@ -44,8 +44,9 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
   const back = returnCrumb(safeReturnTo((await searchParams).from)) ?? { label: "Applicant pool", href: "/talent-pool" };
   const data = await orNotFound(getPoolApplicant(id));
   if (!data) notFound();
-  const { applicant: a, history, folders, memberOf, canManage, canErase } = data;
-  const today = formatInZone(new Date(), undefined, "yyyy-MM-dd");
+  const { applicant: a, history, folders, memberOf, canManage, canErase, viewerZone } = data;
+  // The consent date picker stops at the viewer's own today (their time zone, CLAUDE.md rule 8).
+  const today = formatInZone(new Date(), viewerZone, "yyyy-MM-dd");
 
   return (
     <PageContainer width="wide">

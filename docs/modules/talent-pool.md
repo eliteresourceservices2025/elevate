@@ -38,12 +38,14 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
 ## Rules
 
 - **Consent before sharing.**
-  - HR ticks that the person agreed, and picks how (phone, email, chat, in person, careers form) and the day. That day must be no more than 1 day ahead and no more than 12 months back. It is stored at 12:00 UTC so the day reads the same in Arizona and Manila.
+  - HR ticks that the person agreed, and picks how (phone, email, chat, in person, careers form) and the day. The day must be a real calendar day, no more than 1 day ahead, and the agreement must still last past today (`consentDateProblem()`, judged in whole UTC days so the time of day never changes the answer). The date picker stops at the viewer's own today, in their time zone. It is stored at 12:00 UTC so the day reads the same in Arizona and Manila.
   - Consent lasts `POOL_MONTHS` (12) months. Counsel is to confirm the length.
   - A database check keeps the consent columns all filled or all empty.
   - Nobody can be shared with a client without valid consent (enforced from phase 4). Imported people get no consent.
 - **Edits never overwrite each other.** The edit form sends the `updatedAt` it loaded; a save after someone else changed the record is refused with "Someone changed this record. Reload and try again."
 - **Statuses.** HR's six are Active pool, Pending VR, Pending portfolio, Pending system check, Application withdrew and Failed client interview. Hired and Not qualified are added for the old sheets' tabs. Every change writes a `pool_status_history` row, which is append-only. A bulk change skips people who already have the status, and audits each person it changes in that person's own transaction.
+- **Archived people are read-only** until restored: editing, status, consent and withdrawal all say "Restore them first." Withdrawing consent that was never recorded is refused.
+- **Availability:** the checked date moves when the answer changes, or when HR ticks "Asked about availability again today".
 - **Nothing is hard-deleted.**
   - Archive hides a person and restore brings them back.
   - Removing a folder archives it.
@@ -68,9 +70,9 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
 
 - Folder rail, with a count per folder and a client if one is set.
 - Filters in a GET form, so the address holds them: search (name, email, phone, positions), status, consent, source, BSN/RN, available, and archived.
-- Sort by date added, updated, name or status. The page sizes come from `PagerLinks`.
+- Sort by date added, updated, name or status (status sorts in HR's working order, the order of `POOL_STATUSES`). A link to an archived folder shows nobody. The page sizes come from `PagerLinks`.
 - A table, or cards with `?view=cards`. Below tablet width the table stacks.
-- A bulk bar for status and folder add or remove, at most 100 people at a time.
+- A bulk bar for status and folder add or remove, at most 100 people at a time. Adding to a folder skips (and counts) anyone archived meanwhile; the people being added are locked `FOR SHARE` so an erase cannot slip in between.
 
 ## Tests
 

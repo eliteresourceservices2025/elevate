@@ -57,7 +57,7 @@ export function PoolBulkBar({ formId, folders }: { formId: string; folders: Fold
     const folder = folders.find((f) => f.id === folderId);
     if (!folder) return;
     const adding = action === "folder_add";
-    run(() => setFolderMembers({ folderId, add: adding ? ids : [], remove: adding ? [] : ids }), adding ? `Added to ${folder.name}` : `Taken out of ${folder.name}`, clear);
+    run(() => setFolderMembers({ folderId, add: adding ? ids : [], remove: adding ? [] : ids }), (d) => (adding ? `Added to ${folder.name}${d?.skipped ? ` (${d.skipped} archived, skipped)` : ""}` : `Taken out of ${folder.name}`), clear);
   }
 
   return (

@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { pageInfo, type PageInfo } from "@/lib/pagination";
 import { escapeLike } from "@/modules/recruiting/applicant-filters";
 import { clients } from "@/modules/people/schema";
-import { consentState, type ConsentMethod, type ConsentState, type PoolSource, type PoolStatus } from "./constants";
+import { resolveTimeZone } from "@/lib/time";
+import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolSource, type PoolStatus } from "./constants";
 import type { PoolFilters } from "./filters";
 import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 
@@ -41,6 +42,20 @@ async function staffNames(userIds: readonly (string | null)[]): Promise<Map<stri
     from core.users u left join core.employees e on e.user_id = u.id and e.archived_at is null
     where u.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)) as unknown as { id: string; name: string }[];
   return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/** Sorting by status follows HR's working order (POOL_STATUSES), not the codes' alphabetical order. */
+const statusOrder = sql`case ${poolApplicants.status} ${sql.join(
+  POOL_STATUSES.map((s) => sql`when ${s} then ${statusSortOrder(s)}`),
+  sql` `,
+)} else ${POOL_STATUSES.length} end`;
+
+/** The signed-in person's own time zone (their clock setting), else the company's. */
+async function viewerZone(userId: string): Promise<string> {
+  const [row] = (await db.execute(sql`
+    select cp.time_zone from time.clock_prefs cp join core.employees e on e.id = cp.employee_id
+    where e.user_id = ${userId} and e.archived_at is null limit 1`)) as unknown as { time_zone: string | null }[];
+  return resolveTimeZone(row?.time_zone);
 }
 
 /** Active folders with how many live (not archived) people are in each, A to Z. */
@@ -84,6 +99,8 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
         db
           .select({ id: poolFolderMembers.applicantId })
           .from(poolFolderMembers)
+          // A removed (archived) folder's old link shows nobody, as the folder is gone everywhere else.
+          .innerJoin(poolFolders, and(eq(poolFolders.id, poolFolderMembers.folderId), isNull(poolFolders.archivedAt)))
           .where(and(eq(poolFolderMembers.folderId, filters.folderId), isNull(poolFolderMembers.removedAt))),
       ),
     );
@@ -106,7 +123,7 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
     filters.sort === "name"
       ? [by(sql`lower(${poolApplicants.fullName})`)]
       : filters.sort === "status"
-        ? [by(poolApplicants.status), asc(sql`lower(${poolApplicants.fullName})`)]
+        ? [by(statusOrder), asc(sql`lower(${poolApplicants.fullName})`)]
         : filters.sort === "updated"
           ? [by(poolApplicants.updatedAt)]
           : [by(poolApplicants.createdAt)];
@@ -167,7 +184,7 @@ export type PoolApplicantDetail = Omit<PoolRow, "folderIds"> & {
 export type StatusHistoryRow = { id: string; fromStatus: PoolStatus | null; toStatus: PoolStatus; byName: string | null; note: string | null; at: Date };
 
 /** One person in the pool, with their status history (newest first) and folders. Null for someone unknown or erased. */
-export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApplicantDetail; history: StatusHistoryRow[]; folders: FolderCount[]; memberOf: string[]; canManage: boolean; canErase: boolean } | null> {
+export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApplicantDetail; history: StatusHistoryRow[]; folders: FolderCount[]; memberOf: string[]; canManage: boolean; canErase: boolean; viewerZone: string } | null> {
   const user = await requireUser();
   await authorize(user, "pool.view");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
@@ -224,5 +241,6 @@ export async function getPoolApplicant(id: string): Promise<{ applicant: PoolApp
     memberOf: memberOf.map((m) => m.folderId),
     canManage: can(user, "pool.manage"),
     canErase: can(user, "pool.erase"),
+    viewerZone: await viewerZone(user.id),
   };
 }

@@ -341,3 +341,74 @@ describe("review fixes", () => {
     expect(r).toEqual({ ok: true, data: { id: existing, created: false } });
   });
 });
+
+describe("small review items", () => {
+  const queries = () => import("@/modules/talent-pool/queries");
+  const filtersFor = async (raw: Record<string, string>) => (await import("@/modules/talent-pool/filters")).parsePoolFilters(raw);
+  const paging = { page: 1, pageSize: 100 };
+
+  it("sorts by status in HR's working order, not alphabetically", async () => {
+    const tag = uniq("Sort");
+    await newApplicant({ fullName: `A ${tag}`, status: "pending_system_check" });
+    await newApplicant({ fullName: `B ${tag}`, status: "pending_vr" });
+    await newApplicant({ fullName: `C ${tag}`, status: "active_pool" });
+    const { listPoolApplicants } = await queries();
+    const r = await listPoolApplicants(await filtersFor({ q: tag, sort: "status", dir: "asc" }), paging);
+    expect(r.rows.map((x) => x.status)).toEqual(["active_pool", "pending_vr", "pending_system_check"]);
+  });
+
+  it("an archived folder's old link shows nobody", async () => {
+    as(recruiter);
+    const folderId = idOf(await actions.saveFolder({ name: uniq("Old ") }));
+    const id = await newApplicant();
+    ok(await actions.setFolderMembers({ folderId, add: [id], remove: [] }));
+    ok(await actions.archiveFolder({ id: folderId }));
+    const { listPoolApplicants } = await queries();
+    const r = await listPoolApplicants(await filtersFor({ folder: folderId }), paging);
+    expect(r.total).toBe(0);
+  });
+
+  it("adding to a folder skips someone archived instead of failing the whole batch", async () => {
+    as(recruiter);
+    const folderId = idOf(await actions.saveFolder({ name: uniq("Batch ") }));
+    const live = await newApplicant();
+    const gone = await newApplicant();
+    ok(await actions.archiveApplicant({ applicantId: gone }));
+    expect(await actions.setFolderMembers({ folderId, add: [live, gone], remove: [] })).toEqual({ ok: true, data: { added: 1, removed: 0, skipped: 1 } });
+  });
+
+  it("refuses edits and consent changes on someone archived", async () => {
+    const id = await newApplicant();
+    ok(await actions.recordConsent({ applicantId: id, method: "phone", at: new Date().toISOString().slice(0, 10) }));
+    ok(await actions.archiveApplicant({ applicantId: id }));
+    const restore = { ok: false, error: "Restore them first." };
+    expect(await actions.saveApplicant({ id, fullName: "Maria Santos" })).toEqual(restore);
+    expect(await actions.recordConsent({ applicantId: id, method: "email", at: new Date().toISOString().slice(0, 10) })).toEqual(restore);
+    expect(await actions.withdrawConsent({ applicantId: id })).toEqual(restore);
+  });
+
+  it("refuses to withdraw consent that was never recorded", async () => {
+    const id = await newApplicant();
+    expect(await actions.withdrawConsent({ applicantId: id })).toEqual({ ok: false, error: "There is no consent to withdraw." });
+  });
+
+  it("asking again about availability with the same answer updates the date it was checked", async () => {
+    const id = await newApplicant({ available: true });
+    await db.execute(sql`update talent.pool_applicants set availability_checked_at = now() - interval '30 days' where id = ${id}`);
+    ok(await actions.saveApplicant({ id, fullName: "Maria Santos", available: true, availabilityAsked: true }));
+    const [a] = await rows<{ fresh: boolean }>(sql`select availability_checked_at > now() - interval '1 minute' as fresh from talent.pool_applicants where id = ${id}`);
+    expect(a.fresh).toBe(true);
+  });
+
+  it("gives the profile the viewer's own time zone", async () => {
+    const id = await newApplicant();
+    const viewer = await makeUser("tpzone", ["hr_admin", "employee"]);
+    const [e] = await rows<{ id: string }>(sql`insert into core.employees (legal_first_name, legal_last_name, work_email, status, user_id) values ('Lea', 'Torres', ${viewer.email}, 'active', ${viewer.id}) returning id`);
+    await db.execute(sql`insert into time.clock_prefs (employee_id, time_zone) values (${e.id}, 'Asia/Manila')`);
+    as(viewer);
+    const { getPoolApplicant } = await queries();
+    expect((await getPoolApplicant(id))?.viewerZone).toBe("Asia/Manila");
+    as(hr);
+    expect((await getPoolApplicant(id))?.viewerZone).toBe("America/Phoenix");
+  });
+});

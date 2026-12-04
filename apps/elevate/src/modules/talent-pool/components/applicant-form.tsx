@@ -57,6 +57,7 @@ export function ApplicantForm({ initial, onSaved }: { initial?: ApplicantDraft; 
       discDone: f.get("discDone") === "on",
       offerNote: s("offerNote"),
       available: avail === "yes" ? true : avail === "no" ? false : null,
+      availabilityAsked: f.get("availabilityAsked") === "on",
       notes: s("notes"),
       ...(editing ? {} : { status }),
     };
@@ -113,6 +114,12 @@ export function ApplicantForm({ initial, onSaved }: { initial?: ApplicantDraft; 
           <input id={`${p}-disc`} name="discDone" type="checkbox" defaultChecked={start.discDone} className="size-4 accent-primary" />
           DISC done
         </label>
+        {editing && start.available !== null ? (
+          <label htmlFor={`${p}-asked`} className="flex items-center gap-2 text-sm">
+            <input id={`${p}-asked`} name="availabilityAsked" type="checkbox" className="size-4 accent-primary" />
+            Asked about availability again today
+          </label>
+        ) : null}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={`${p}-notes`}>Notes</Label>

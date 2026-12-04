@@ -1,6 +1,8 @@
 // The applicant pool: people HR keeps on hand to put forward to clients (from Jobstreet, Facebook, referrals, email or the careers page).
 // Statuses are the ones HR asked for (2026-12-04), plus "hired" and "not qualified" for the people their sheets already keep apart.
 
+import { POOL_MONTHS, addMonthsUtc } from "@/modules/recruiting/constants";
+
 export const POOL_STATUSES = ["active_pool", "pending_vr", "pending_portfolio", "pending_system_check", "withdrew", "failed_client_interview", "hired", "not_qualified"] as const;
 export type PoolStatus = (typeof POOL_STATUSES)[number];
 export const POOL_STATUS_LABELS: Record<PoolStatus, string> = {
@@ -56,4 +58,23 @@ export function consentState(row: { consentAt: Date | null; consentExpiresAt: Da
 /** Only someone whose recorded agreement still lasts may be shown to a client. */
 export function hasValidConsent(row: { consentAt: Date | null; consentExpiresAt: Date | null }, now = new Date()): boolean {
   return consentState(row, now) === "valid";
+}
+
+/** Where a status falls in HR's working order (the order of POOL_STATUSES), for sorting by status. */
+export function statusSortOrder(status: PoolStatus): number {
+  return POOL_STATUSES.indexOf(status);
+}
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * Why a consent date (YYYY-MM-DD) cannot be recorded, or null when it can. Judged in whole UTC days so the answer is the same
+ * at any time of day: up to one day ahead (Manila is ahead of Arizona), and only while the agreement would still last past today.
+ */
+export function consentDateProblem(at: string, now = new Date()): string | null {
+  const day = new Date(`${at}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(at) || Number.isNaN(day.getTime()) || ymd(day) !== at) return "Choose the date they agreed";
+  if (at > ymd(new Date(now.getTime() + 86_400_000))) return "The date they agreed cannot be in the future.";
+  if (ymd(addMonthsUtc(day, POOL_MONTHS)) <= ymd(now)) return `That agreement has already run out (it lasts ${POOL_MONTHS} months). Ask them again.`;
+  return null;
 }

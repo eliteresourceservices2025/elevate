@@ -26,10 +26,19 @@ export async function lockApplicant(tx: Tx, applicantId: string) {
   return a;
 }
 
+export const RESTORE_FIRST = "Restore them first.";
+
+/** Like lockApplicant, for changes that need them in the pool: an archived person must be restored first. */
+export async function lockLiveApplicant(tx: Tx, applicantId: string) {
+  const a = await lockApplicant(tx, applicantId);
+  if (a.archivedAt) throw new ActionFailure(RESTORE_FIRST);
+  return a;
+}
+
 /** Changes the status and writes the history row and an audit row (status values only). */
 export async function changeStatusInTx(tx: Tx, actor: Actor, v: { applicantId: string; to: PoolStatus; note?: string | null }, opts: { audit?: boolean } = {}) {
   const a = await lockApplicant(tx, v.applicantId);
-  if (a.archivedAt) throw new ActionFailure("Restore them first.");
+  if (a.archivedAt) throw new ActionFailure(RESTORE_FIRST);
   if (a.status === v.to) throw new ActionFailure(SAME_STATUS);
   await tx.update(poolApplicants).set({ status: v.to, updatedAt: new Date() }).where(eq(poolApplicants.id, a.id));
   await tx.insert(poolStatusHistory).values({ applicantId: a.id, fromStatus: a.status, toStatus: v.to, byUserId: actor.id, note: v.note ?? null });
