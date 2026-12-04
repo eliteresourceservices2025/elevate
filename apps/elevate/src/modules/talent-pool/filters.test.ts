@@ -25,6 +25,16 @@ describe("parsePoolFilters", () => {
     expect(isFiltering(parsePoolFilters({ vr: "yes" }))).toBe(true);
   });
 
+  it("reads the system check filter and the follow-up sort (oldest follow-up first by default)", () => {
+    expect(parsePoolFilters({ sc: "needs_upgrade" }).sc).toBe("needs_upgrade");
+    expect(parsePoolFilters({ sc: "none" }).sc).toBe("none");
+    expect(parsePoolFilters({ sc: "great" }).sc).toBeNull();
+    const f = parsePoolFilters({ sc: "mac", sort: "followup" });
+    expect(f.dir).toBe("asc");
+    expect(parsePoolFilters(poolFiltersToQuery(f))).toEqual(f);
+    expect(isFiltering(parsePoolFilters({ sc: "pass" }))).toBe(true);
+  });
+
   it("takes the first value when a key repeats", () => {
     expect(parsePoolFilters({ status: ["hired", "withdrew"] }).status).toBe("hired");
   });

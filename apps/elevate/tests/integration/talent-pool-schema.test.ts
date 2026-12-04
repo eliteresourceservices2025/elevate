@@ -125,3 +125,69 @@ describe("talent.pool_files", () => {
     expect(await fails(insertFile("lost"))).toMatch(/pool_files_state_chk/);
   });
 });
+
+describe("interviews, system checks and follow-ups", () => {
+  async function insertEvent(kind: string, outcome = "scheduled", extra: { applicantId?: string; clientSql?: ReturnType<typeof sql> } = {}) {
+    const applicantId = extra.applicantId ?? (await insertApplicant(`${uniq("ev")}@example.com`));
+    const id = randomUUID();
+    await db.execute(sql`insert into talent.pool_events (id, applicant_id, kind, starts_at, outcome, remarks, location, client_id) values (${id}, ${applicantId}, ${kind}, now(), ${outcome}, 'Spoke well', 'https://meet.example.com/abc', ${extra.clientSql ?? sql`null`})`);
+    return { id, applicantId };
+  }
+  const erase = (applicantId: string) => db.execute(sql`update talent.pool_applicants set anonymized_at = now() where id = ${applicantId}`);
+
+  it("keeps each outcome on its own kind", async () => {
+    expect(await fails(insertEvent("system_check", "pass"))).toMatch(/pool_events_outcome_chk/);
+    expect(await fails(insertEvent("initial_interview", "sc_mac"))).toMatch(/pool_events_outcome_chk/);
+    expect(await fails(insertEvent("system_check", "sc_needs_upgrade"))).toBe("ok");
+    expect(await fails(insertEvent("client_interview", "fail"))).toBe("ok");
+  });
+
+  it("has a client only on a client interview", async () => {
+    const [client] = (await db.execute(sql`insert into core.clients (name) values (${uniq("Client ")}) returning id`)) as unknown as { id: string }[];
+    expect(await fails(insertEvent("initial_interview", "scheduled", { clientSql: sql`${client.id}::uuid` }))).toMatch(/pool_events_client_chk/);
+    expect(await fails(insertEvent("client_interview", "scheduled", { clientSql: sql`${client.id}::uuid` }))).toBe("ok");
+  });
+
+  it("never deletes an event or moves it to another person or kind", async () => {
+    const { id } = await insertEvent("initial_interview");
+    const other = await insertApplicant(`${uniq("ev2")}@example.com`);
+    expect(await fails(db.execute(sql`delete from talent.pool_events where id = ${id}`))).toMatch(/cannot be deleted/);
+    expect(await fails(db.execute(sql`update talent.pool_events set applicant_id = ${other} where id = ${id}`))).toMatch(/cannot change/);
+    expect(await fails(db.execute(sql`update talent.pool_events set kind = 'client_interview' where id = ${id}`))).toMatch(/cannot change/);
+    expect(await fails(db.execute(sql`update talent.pool_events set outcome = 'confirmed', starts_at = now() + interval '1 day' where id = ${id}`))).toBe("ok");
+  });
+
+  it("keeps outcome history and follow-ups append-only, except blanking their text once the person is erased", async () => {
+    const { id, applicantId } = await insertEvent("system_check");
+    const historyId = randomUUID();
+    const followUpId = randomUUID();
+    await db.execute(sql`insert into talent.pool_event_history (id, event_id, applicant_id, from_outcome, to_outcome, remark) values (${historyId}, ${id}, ${applicantId}, 'scheduled', 'confirmed', 'Will join on time')`);
+    await db.execute(sql`insert into talent.pool_follow_ups (id, applicant_id, about, channel, note) values (${followUpId}, ${applicantId}, 'vr', 'whatsapp', 'Sent the link again')`);
+
+    expect(await fails(db.execute(sql`update talent.pool_event_history set remark = null where id = ${historyId}`))).toMatch(/append-only/);
+    expect(await fails(db.execute(sql`update talent.pool_follow_ups set note = null where id = ${followUpId}`))).toMatch(/append-only/);
+    expect(await fails(db.execute(sql`delete from talent.pool_follow_ups where id = ${followUpId}`))).toMatch(/append-only/);
+
+    await erase(applicantId);
+    expect(await fails(db.execute(sql`update talent.pool_event_history set to_outcome = 'sc_pass', remark = null where id = ${historyId}`))).toMatch(/append-only/);
+    expect(await fails(db.execute(sql`update talent.pool_follow_ups set note = 'Something else' where id = ${followUpId}`))).toMatch(/append-only/);
+    expect(await fails(db.execute(sql`update talent.pool_event_history set remark = null where id = ${historyId}`))).toBe("ok");
+    expect(await fails(db.execute(sql`update talent.pool_follow_ups set note = null where id = ${followUpId}`))).toBe("ok");
+    expect(await fails(db.execute(sql`delete from talent.pool_event_history where id = ${historyId}`))).toMatch(/append-only/);
+  });
+
+  it("keeps an erase one-way: anonymized_at can be set once and never cleared or moved", async () => {
+    const applicantId = await insertApplicant(`${uniq("oneway")}@example.com`);
+    await erase(applicantId);
+    expect(await fails(db.execute(sql`update talent.pool_applicants set anonymized_at = null where id = ${applicantId}`))).toMatch(/cannot be undone/);
+    expect(await fails(db.execute(sql`update talent.pool_applicants set anonymized_at = now() - interval '1 day' where id = ${applicantId}`))).toMatch(/cannot be undone/);
+    expect(await fails(db.execute(sql`update talent.pool_applicants set notes = null where id = ${applicantId}`))).toBe("ok");
+  });
+
+  it("refuses an unknown follow-up subject or channel, and a length outside 5 to 480 minutes", async () => {
+    const applicantId = await insertApplicant(`${uniq("fu")}@example.com`);
+    expect(await fails(db.execute(sql`insert into talent.pool_follow_ups (applicant_id, about, channel) values (${applicantId}, 'mood', 'call')`))).toMatch(/pool_follow_ups_about_chk/);
+    expect(await fails(db.execute(sql`insert into talent.pool_follow_ups (applicant_id, about, channel) values (${applicantId}, 'vr', 'pigeon')`))).toMatch(/pool_follow_ups_channel_chk/);
+    expect(await fails(db.execute(sql`insert into talent.pool_events (applicant_id, kind, starts_at, minutes) values (${applicantId}, 'system_check', now(), 500)`))).toMatch(/pool_events_minutes_chk/);
+  });
+});

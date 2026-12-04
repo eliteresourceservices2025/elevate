@@ -1,5 +1,5 @@
 import { StatusChip, type StatusTone } from "@/components/status-chip";
-import { POOL_STATUS_LABELS, type ConsentState, type PoolStatus } from "../constants";
+import { POOL_OUTCOME_LABELS, POOL_STATUS_LABELS, type ConsentState, type PoolOutcome, type PoolStatus } from "../constants";
 
 const TONE: Record<PoolStatus, StatusTone> = {
   active_pool: "success",
@@ -25,4 +25,21 @@ const CONSENT: Record<ConsentState, { tone: StatusTone; label: string }> = {
 export function ConsentBadge({ state }: { state: ConsentState }) {
   const c = CONSENT[state];
   return <StatusChip tone={c.tone}>{c.label}</StatusChip>;
+}
+
+const OUTCOME_TONE: Record<PoolOutcome, StatusTone> = {
+  scheduled: "info",
+  confirmed: "info",
+  no_show: "danger",
+  rescheduled: "warning",
+  cancelled: "neutral",
+  pass: "success",
+  fail: "danger",
+  sc_pass: "success",
+  sc_needs_upgrade: "warning",
+  sc_mac: "warning",
+};
+
+export function OutcomeBadge({ outcome }: { outcome: PoolOutcome }) {
+  return <StatusChip tone={OUTCOME_TONE[outcome]}>{POOL_OUTCOME_LABELS[outcome]}</StatusChip>;
 }

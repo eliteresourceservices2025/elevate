@@ -88,3 +88,64 @@ export const POOL_FILE_KIND_LABELS: Record<PoolFileKind, string> = { resume: "Re
 export const MAX_POOL_VIDEO_BYTES = 200 * 1024 * 1024;
 /** Active files of one kind per person; older ones are archived to make room. */
 export const MAX_ACTIVE_FILES_PER_KIND = 10;
+
+// ---- Interviews, system checks and follow-ups (phase 3) ---------------------------------------------------------------------
+
+export const POOL_EVENT_KINDS = ["initial_interview", "system_check", "client_interview"] as const;
+export type PoolEventKind = (typeof POOL_EVENT_KINDS)[number];
+export const POOL_EVENT_KIND_LABELS: Record<PoolEventKind, string> = { initial_interview: "Initial interview", system_check: "System check", client_interview: "Client interview" };
+
+const COMMON_OUTCOMES = ["scheduled", "confirmed", "no_show", "rescheduled", "cancelled"] as const;
+const INTERVIEW_RESULTS = ["pass", "fail"] as const;
+/** What HR's sheets wrote in the SC column: passed, needs a better computer or internet, or uses a Mac. */
+export const SC_RESULTS = ["sc_pass", "sc_needs_upgrade", "sc_mac"] as const;
+export type ScResult = (typeof SC_RESULTS)[number];
+export const POOL_OUTCOMES = [...COMMON_OUTCOMES, ...INTERVIEW_RESULTS, ...SC_RESULTS] as const;
+export type PoolOutcome = (typeof POOL_OUTCOMES)[number];
+export const POOL_OUTCOME_LABELS: Record<PoolOutcome, string> = {
+  scheduled: "Scheduled",
+  confirmed: "Confirmed",
+  no_show: "No show",
+  rescheduled: "Rescheduled",
+  cancelled: "Cancelled",
+  pass: "Passed",
+  fail: "Failed",
+  sc_pass: "System check passed",
+  sc_needs_upgrade: "Needs an upgrade",
+  sc_mac: "Uses a Mac",
+};
+
+/** The outcomes an event of this kind can have (a database check holds the same rule). */
+export function outcomesFor(kind: PoolEventKind): PoolOutcome[] {
+  return [...COMMON_OUTCOMES, ...(kind === "system_check" ? SC_RESULTS : INTERVIEW_RESULTS)];
+}
+/** Still to happen: its time and people can be changed. Any other outcome is final for that event (HR schedules a new one). */
+export const isOpenOutcome = (o: PoolOutcome): boolean => o === "scheduled" || o === "confirmed";
+
+export const MIN_EVENT_MINUTES = 5;
+export const MAX_EVENT_MINUTES = 480;
+
+export const FOLLOW_UP_ABOUT = ["vr", "portfolio", "system_check", "availability", "documents", "other"] as const;
+export type FollowUpAbout = (typeof FOLLOW_UP_ABOUT)[number];
+export const FOLLOW_UP_ABOUT_LABELS: Record<FollowUpAbout, string> = { vr: "Video resume", portfolio: "Portfolio", system_check: "System check", availability: "Availability", documents: "Documents", other: "Something else" };
+export const FOLLOW_UP_CHANNELS = ["email", "sms", "whatsapp", "call"] as const;
+export type FollowUpChannel = (typeof FOLLOW_UP_CHANNELS)[number];
+export const FOLLOW_UP_CHANNEL_LABELS: Record<FollowUpChannel, string> = { email: "Email", sms: "Text (SMS)", whatsapp: "WhatsApp", call: "Call" };
+
+const YEAR_MS = 366 * 86_400_000;
+
+/** Why an interview or check cannot be at this time, or null: at most about a year back (logging an old one) or ahead. */
+export function eventTimeProblem(at: Date, now = new Date()): string | null {
+  if (Number.isNaN(at.getTime())) return "Choose the date and time";
+  if (Math.abs(at.getTime() - now.getTime()) > YEAR_MS) return "Choose a time within a year of today.";
+  return null;
+}
+
+/** Why a follow-up day (YYYY-MM-DD) cannot be recorded, or null: never ahead (one day of slack, Manila is ahead), at most a year back. */
+export function followUpDayProblem(on: string, now = new Date()): string | null {
+  const day = new Date(`${on}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || Number.isNaN(day.getTime()) || ymd(day) !== on) return "Choose the day you followed up";
+  if (on > ymd(new Date(now.getTime() + 86_400_000))) return "The day cannot be in the future.";
+  if (now.getTime() - day.getTime() > YEAR_MS) return "Choose a day within the past year.";
+  return null;
+}

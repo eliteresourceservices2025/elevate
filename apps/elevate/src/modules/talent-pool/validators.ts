@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONSENT_METHODS, MAX_BULK, POOL_FILE_KINDS, POOL_SOURCES, POOL_STATUSES } from "./constants";
+import { CONSENT_METHODS, FOLLOW_UP_ABOUT, FOLLOW_UP_CHANNELS, MAX_BULK, MAX_EVENT_MINUTES, MIN_EVENT_MINUTES, POOL_EVENT_KINDS, POOL_FILE_KINDS, POOL_OUTCOMES, POOL_SOURCES, POOL_STATUSES } from "./constants";
 
 const uuid = z.string().uuid("Invalid id");
 const text = (max: number) => z.string().trim().max(max);
@@ -61,3 +61,32 @@ export const requestPoolFileSchema = z.object({
   sizeBytes: z.number().int().positive("The file is empty"),
 });
 export const poolFileIdSchema = z.object({ id: uuid });
+
+// ---- Interviews, system checks and follow-ups (phase 3) ---------------------------------------------------------------------
+
+const optionalUuid = z.preprocess(blankToUndefined, uuid.optional());
+
+/** Scheduling (or, with an id, changing) an interview or check. The time is typed in the viewer's own zone. */
+export const eventSchema = z
+  .object({
+    id: uuid.optional(),
+    applicantId: uuid,
+    kind: z.enum(POOL_EVENT_KINDS, { error: "Choose what it is" }),
+    startsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Choose the date and time"),
+    minutes: z.coerce.number().int().min(MIN_EVENT_MINUTES, `At least ${MIN_EVENT_MINUTES} minutes`).max(MAX_EVENT_MINUTES, `At most ${MAX_EVENT_MINUTES} minutes`),
+    interviewerUserId: optionalUuid,
+    clientId: optionalUuid,
+    location: optionalText(300),
+  })
+  .refine((v) => !v.clientId || v.kind === "client_interview", { message: "Only a client interview has a client", path: ["clientId"] });
+
+export const outcomeSchema = z.object({ eventId: uuid, outcome: z.enum(POOL_OUTCOMES, { error: "Choose an outcome" }), remark: optionalText(500) });
+
+export const followUpSchema = z.object({
+  applicantId: uuid,
+  about: z.enum(FOLLOW_UP_ABOUT, { error: "Choose what it was about" }),
+  channel: z.enum(FOLLOW_UP_CHANNELS, { error: "Choose how you reached them" }),
+  /** The day it happened (YYYY-MM-DD); blank means now. */
+  on: z.preprocess(blankToUndefined, z.string().optional()),
+  note: optionalText(500),
+});

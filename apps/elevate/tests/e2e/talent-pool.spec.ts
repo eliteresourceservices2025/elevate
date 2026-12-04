@@ -130,3 +130,69 @@ test("HR uploads a resume and a video resume, previews them and archives the res
   await hr.getByRole("alertdialog").getByRole("button", { name: /Archive/ }).click();
   await expect(hr.getByRole("region", { name: "Files" }).getByText("No resume yet.")).toBeVisible(slow);
 });
+
+test("HR schedules a system check, records the result and a follow-up, and finds it on the interviews page", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const slow = { timeout: 30_000 };
+  const stamp = Date.now();
+  const name = `Lea Bautista ${stamp}`;
+  // Tomorrow in Arizona: a new HR account has no clock setting, so it sees the company's zone.
+  const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Phoenix" }).format(new Date(Date.now() + 86_400_000));
+
+  const hr = await (await browser.newContext()).newPage();
+  await signInEnrollingMfa(hr, await createHrAccount());
+  await hr.goto("/talent-pool");
+  await hr.getByRole("button", { name: "Add applicant" }).click();
+  await waitForHydration(hr, "input[name=fullName]");
+  await hr.getByRole("dialog").getByLabel("Full name").fill(name);
+  await hr.getByRole("dialog").getByRole("button", { name: "Add to the pool" }).click();
+  await expect(hr.getByRole("dialog")).toBeHidden(slow);
+  await hr.getByRole("link", { name }).first().click();
+  await hr.waitForURL(/\/talent-pool\/[0-9a-f-]{36}/, slow);
+
+  // Schedule a system check
+  const checks = hr.getByRole("region", { name: "Interviews and system checks" });
+  await expect(checks.getByText("No interviews or system checks yet.")).toBeVisible(slow);
+  await checks.getByRole("button", { name: "Schedule" }).click();
+  await waitForHydration(hr, "#event-new-kind");
+  const dialog = hr.getByRole("dialog");
+  await dialog.getByLabel("What it is").selectOption("system_check");
+  await dialog.getByLabel("Date and time").fill(`${tomorrow}T09:30`);
+  await dialog.getByLabel("Meeting link or place (optional)").fill("https://meet.example.com/lea-check");
+  await dialog.getByRole("button", { name: "Schedule" }).click();
+  await expect(dialog).toBeHidden(slow);
+  await expect(checks.getByText(/9:30 AM/)).toBeVisible(slow);
+  await expect(checks.getByText("Scheduled", { exact: true })).toBeVisible(slow);
+
+  // Its result
+  await checks.getByRole("button", { name: "Record outcome" }).click();
+  await hr.getByRole("dialog").getByLabel("Outcome").selectOption("sc_needs_upgrade");
+  await hr.getByRole("dialog").getByLabel("Remark (optional)").fill("Internet 3 Mbps");
+  await hr.getByRole("dialog").getByRole("button", { name: "Save outcome" }).click();
+  await expect(checks.getByText("Needs an upgrade", { exact: true })).toBeVisible(slow);
+  await expect(checks.getByText("Internet 3 Mbps", { exact: true })).toBeVisible(slow);
+  // A finished check can no longer be moved
+  await expect(checks.getByRole("button", { name: "Change" })).toHaveCount(0);
+
+  // A follow-up
+  await hr.getByRole("button", { name: "Log a follow-up" }).click();
+  await waitForHydration(hr, "#follow-up-about");
+  await hr.getByRole("dialog").getByLabel("About").selectOption("system_check");
+  await hr.getByRole("dialog").getByLabel("How").selectOption("whatsapp");
+  await hr.getByRole("dialog").getByRole("button", { name: "Log follow-up" }).click();
+  await expect(hr.getByRole("region", { name: /^Follow-ups/ }).getByText(/WhatsApp/)).toBeVisible(slow);
+
+  // The list shows the result
+  await hr.goto(`/talent-pool?q=${stamp}`);
+  await expect(hr.getByRole("row").filter({ hasText: name }).getByText("Needs an upgrade")).toBeVisible(slow);
+
+  // The interviews page, its own menu item, on tomorrow
+  await (await openMenu(hr, "Pool interviews")).click();
+  await hr.waitForURL("**/talent-pool/interviews", slow);
+  await expect(hr.getByRole("heading", { level: 1, name: "Pool interviews" })).toBeVisible(slow);
+  await hr.getByRole("link", { name: "Next day" }).click();
+  await hr.waitForURL(`**/talent-pool/interviews?day=${tomorrow}`, slow);
+  const entry = hr.getByRole("row").filter({ hasText: name });
+  await expect(entry.getByText("9:30 AM")).toBeVisible(slow);
+  await expect(entry.getByText("Needs an upgrade", { exact: true })).toBeVisible(slow);
+});

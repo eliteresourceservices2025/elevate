@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Pencil, ShieldCheck } from "lucide-react";
+import { CalendarPlus, MessageSquarePlus, Pencil, ShieldCheck } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
@@ -9,7 +9,10 @@ import { orNotFound } from "@/lib/or-not-found";
 import { returnCrumb, safeReturnTo } from "@/lib/return-to";
 import { formatInZone } from "@/lib/time";
 import { ApplicantForm } from "@/modules/talent-pool/components/applicant-form";
+import { EventForm, FollowUpForm } from "@/modules/talent-pool/components/interview-forms";
+import { EventList, FollowUpList } from "@/modules/talent-pool/components/interview-list";
 import { PoolFiles } from "@/modules/talent-pool/components/pool-files";
+import { listApplicantInterviews } from "@/modules/talent-pool/interview-queries";
 import { ArchiveButton, ConsentForm, EraseForm, FolderPicker, StatusForm, WithdrawConsentButton } from "@/modules/talent-pool/components/profile-controls";
 import { ConsentBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
 import { CONSENT_METHOD_LABELS, POOL_SOURCE_LABELS, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
@@ -46,6 +49,9 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
   const data = await orNotFound(getPoolApplicant(id));
   if (!data) notFound();
   const { applicant: a, history, files, folders, memberOf, canManage, canErase, viewerZone } = data;
+  const tracking = await orNotFound(listApplicantInterviews(id));
+  if (!tracking) notFound();
+  const canTrack = tracking.canInterview && !a.archived;
   // The consent date picker stops at the viewer's own today (their time zone, CLAUDE.md rule 8).
   const today = formatInZone(new Date(), viewerZone, "yyyy-MM-dd");
 
@@ -108,6 +114,32 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
           <Section title="Files">
             {canManage && !a.archived ? <Alert variant="warning">Never upload client records or anything with patient details.</Alert> : null}
             <PoolFiles applicantId={a.id} files={files.map((f) => ({ ...f, added: day(f.createdAt) ?? "" }))} canManage={canManage && !a.archived} />
+          </Section>
+
+          <Section
+            title="Interviews and system checks"
+            actions={
+              canTrack ? (
+                <FormDialog label="Schedule" icon={<CalendarPlus aria-hidden />} triggerSize="sm" title="Schedule an interview or system check" size="lg">
+                  <EventForm applicantId={a.id} interviewers={tracking.interviewers} clients={tracking.clients} zoneLabel={viewerZone} />
+                </FormDialog>
+              ) : null
+            }
+          >
+            <EventList applicantId={a.id} events={tracking.events} zone={viewerZone} canEdit={canTrack} interviewers={tracking.interviewers} clients={tracking.clients} />
+          </Section>
+
+          <Section
+            title={`Follow-ups${tracking.followUps.length ? ` (${tracking.followUps.length})` : ""}`}
+            actions={
+              canTrack ? (
+                <FormDialog label="Log a follow-up" icon={<MessageSquarePlus aria-hidden />} variant="outline" triggerSize="sm" title="Log a follow-up">
+                  <FollowUpForm applicantId={a.id} today={today} />
+                </FormDialog>
+              ) : null
+            }
+          >
+            <FollowUpList followUps={tracking.followUps} zone={viewerZone} />
           </Section>
 
           <Section title="Status history">

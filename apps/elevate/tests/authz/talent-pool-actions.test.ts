@@ -13,6 +13,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const actions = await import("@/modules/talent-pool/actions");
 const fileActions = await import("@/modules/talent-pool/file-actions");
+const interviewActions = await import("@/modules/talent-pool/interview-actions");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const NO_ACCESS = "You do not have access to do that.";
@@ -39,6 +40,10 @@ const cases: { name: string; allowed: RoleSlug[]; call: () => Promise<{ ok: bool
   { name: "finalizePoolFileUpload", allowed: MANAGERS, call: () => fileActions.finalizePoolFileUpload({ id: ID }) },
   { name: "cancelPoolFileUpload", allowed: MANAGERS, call: () => fileActions.cancelPoolFileUpload({ id: ID }) },
   { name: "archivePoolFile", allowed: MANAGERS, call: () => fileActions.archivePoolFile({ id: ID }) },
+  { name: "scheduleEvent", allowed: MANAGERS, call: () => interviewActions.scheduleEvent({ applicantId: ID, kind: "system_check", startsAt: "2026-12-05T09:30", minutes: 30 }) },
+  { name: "updateEvent", allowed: MANAGERS, call: () => interviewActions.updateEvent({ id: ID, applicantId: ID, kind: "system_check", startsAt: "2026-12-05T09:30", minutes: 30 }) },
+  { name: "setEventOutcome", allowed: MANAGERS, call: () => interviewActions.setEventOutcome({ eventId: ID, outcome: "confirmed" }) },
+  { name: "logFollowUp", allowed: MANAGERS, call: () => interviewActions.logFollowUp({ applicantId: ID, about: "vr", channel: "call" }) },
   { name: "eraseApplicant", allowed: HR, call: () => actions.eraseApplicant({ applicantId: ID, confirm: "ERASE" }) },
 ];
 
