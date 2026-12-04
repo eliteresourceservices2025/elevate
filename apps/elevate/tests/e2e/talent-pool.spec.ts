@@ -196,3 +196,82 @@ test("HR schedules a system check, records the result and a follow-up, and finds
   await expect(entry.getByText("9:30 AM")).toBeVisible(slow);
   await expect(entry.getByText("Needs an upgrade", { exact: true })).toBeVisible(slow);
 });
+
+test("HR shares an applicant with a client by link; the client, signed out, asks to interview them and HR sees it", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const slow = { timeout: 30_000 };
+  const stamp = Date.now();
+  const name = `Lorna Bautista ${stamp}`;
+  const linkName = `Prior auth VA ${stamp}`;
+
+  const hr = await (await browser.newContext()).newPage();
+  await signInEnrollingMfa(hr, await createHrAccount());
+  await hr.goto("/talent-pool");
+  await hr.getByRole("button", { name: "Add applicant" }).click();
+  await waitForHydration(hr, "input[name=fullName]");
+  await hr.getByRole("dialog").getByLabel("Full name").fill(name);
+  await hr.getByRole("dialog").getByLabel("Email").fill(`lorna.${stamp}.e2e@example.com`);
+  await hr.getByRole("dialog").getByRole("button", { name: "Add to the pool" }).click();
+  await expect(hr.getByRole("dialog")).toBeHidden(slow);
+  await hr.getByRole("link", { name }).first().click();
+  await hr.waitForURL(/\/talent-pool\/[0-9a-f-]{36}/, slow);
+  await hr.getByRole("button", { name: "Record consent" }).click();
+  await waitForHydration(hr, "#consent-agreed");
+  await hr.getByRole("dialog").getByLabel(/The applicant agreed/).check();
+  await hr.getByRole("dialog").getByLabel("How they agreed").selectOption("email");
+  await hr.getByRole("dialog").getByRole("button", { name: "Record consent" }).click();
+  await expect(hr.getByText("Lasts until")).toBeVisible(slow);
+  await expect(hr.getByRole("region", { name: "Client links" }).getByText("Not on a client link.")).toBeVisible();
+
+  // Tick her in the list and make a link
+  await hr.goto(`/talent-pool?q=${stamp}`);
+  await waitForHydration(hr, "#pool-bulk-action");
+  await hr.getByLabel(`Select ${name}`).first().check();
+  await hr.getByLabel("Do this").selectOption("share_new");
+  const form = hr.getByRole("form", { name: "New client link" });
+  await form.getByLabel("Link name").fill(linkName);
+  await form.getByLabel("Message to the client (optional)").fill("Here is the applicant we talked about.");
+  await form.getByRole("button", { name: "Make the link" }).click();
+  const linkBox = hr.getByLabel("Client link", { exact: true });
+  await expect(linkBox).toHaveValue(/\/shared\/[A-Za-z0-9_-]{43}$/, slow);
+  const url = new URL(await linkBox.inputValue());
+
+  // The client, with no account and a fresh browser
+  const clientContext = await browser.newContext();
+  const client = await clientContext.newPage();
+  const response = await client.goto(url.pathname);
+  expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(response?.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  await expect(client.getByRole("heading", { level: 1, name: linkName })).toBeVisible(slow);
+  await expect(client.getByText("Here is the applicant we talked about.")).toBeVisible();
+  await expect(client.getByRole("heading", { level: 2, name })).toBeVisible();
+  await expect(client.getByRole("link", { name: `lorna.${stamp}.e2e@example.com` })).toBeVisible();
+  await waitForHydration(client, "textarea");
+  await client.getByLabel("Note (optional)").fill("Please set up a call on Tuesday.");
+  await client.getByLabel("Your name (optional)").fill("Dana");
+  await client.getByRole("button", { name: "Interview this person" }).click();
+  await expect(client.getByText("You answered: Interview this person.")).toBeVisible(slow);
+  expect(await clientContext.cookies()).toEqual([]);
+  const stored = await client.evaluate(() => [localStorage.length, sessionStorage.length]);
+  expect(stored[1]).toBe(0);
+
+  // A wrong link shows the same neutral page
+  await client.goto(`/shared/${"A".repeat(43)}`);
+  await expect(client.getByRole("heading", { level: 1, name: "This link is no longer available" })).toBeVisible(slow);
+
+  // HR sees the answer on the link's page and on her profile
+  await hr.goto("/talent-pool/shares");
+  await hr.getByRole("link", { name: linkName }).click();
+  await hr.waitForURL(/\/talent-pool\/shares\/[0-9a-f-]{36}/, slow);
+  const people = hr.getByRole("region", { name: /People on the link/ });
+  await expect(people.getByText("Interview this person")).toBeVisible(slow);
+  await expect(people.getByText("Please set up a call on Tuesday.")).toBeVisible();
+  await expect(hr.getByText("Opened once")).toBeVisible();
+
+  // Turned off, the client's link shows nothing
+  await hr.getByRole("button", { name: "Turn off" }).click();
+  await hr.getByRole("alertdialog").getByRole("button", { name: /Turn/ }).click();
+  await expect(hr.getByText(/^Turned off/).first()).toBeVisible(slow);
+  await client.goto(url.pathname);
+  await expect(client.getByRole("heading", { level: 1, name: "This link is no longer available" })).toBeVisible(slow);
+});

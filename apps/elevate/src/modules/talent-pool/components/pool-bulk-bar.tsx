@@ -8,17 +8,24 @@ import { useRun } from "@/modules/recruiting/components/use-run";
 import { bulkSetStatus, setFolderMembers } from "../actions";
 import { POOL_STATUSES, POOL_STATUS_LABELS, type PoolStatus } from "../constants";
 import type { FolderCount } from "../queries";
+import { addShareItems } from "../share-actions";
+import { LinkReveal, NewShareForm } from "./share-forms";
 
-type Action = "" | "status" | "folder_add" | "folder_remove";
+type Action = "" | "status" | "folder_add" | "folder_remove" | "share_new" | "share_add";
+type Choice = { id: string; name: string };
 
 /** The checkboxes live in the list (`form={formId}`, name="applicant"); this reads which are ticked and acts on all of them. */
-export function PoolBulkBar({ formId, folders }: { formId: string; folders: FolderCount[] }) {
+export function PoolBulkBar({ formId, folders, clients = [], shares = [] }: { formId: string; folders: FolderCount[]; clients?: Choice[]; shares?: { id: string; title: string }[] }) {
   const { run, pending } = useRun();
   const ask = useAsk();
   const [selected, setSelected] = useState(0);
   const [action, setAction] = useState<Action>("");
   const [status, setStatus] = useState<PoolStatus>("active_pool");
   const [folderId, setFolderId] = useState(folders[0]?.id ?? "");
+  const [shareId, setShareId] = useState(shares[0]?.id ?? "");
+  // The people ticked when "Share with a client" was chosen, and the link once it is made (shown once, never stored).
+  const [shareIds, setShareIds] = useState<string[]>([]);
+  const [madeUrl, setMadeUrl] = useState<string | null>(null);
 
   const boxes = () => Array.from(document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"][form="${formId}"][name="applicant"]`));
   const checkedIds = () => [...new Set(boxes().filter((b) => b.checked).map((b) => b.value))];
@@ -49,6 +56,13 @@ export function PoolBulkBar({ formId, folders }: { formId: string; folders: Fold
     event.preventDefault();
     const ids = checkedIds();
     if (ids.length === 0 || action === "") return;
+    if (action === "share_new") return;
+    if (action === "share_add") {
+      const share = shares.find((x) => x.id === shareId);
+      if (!share) return;
+      run<{ added: number; skipped: number }>(() => addShareItems({ shareId, applicantIds: ids }), (d) => `Added ${d?.added ?? 0} to ${share.title}${d?.skipped ? ` (${d.skipped} already on it)` : ""}`, clear);
+      return;
+    }
     if (action === "status") {
       if (!(await ask(`Set ${ids.length} to ${POOL_STATUS_LABELS[status]}? Each change is kept in their history.`))) return;
       run<{ changed: number }>(() => bulkSetStatus({ applicantIds: ids, status }), (d) => `${d?.changed ?? 0} of ${ids.length} changed.`, clear);
@@ -71,11 +85,23 @@ export function PoolBulkBar({ formId, folders }: { formId: string; folders: Fold
         </p>
       </div>
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SelectField id="pool-bulk-action" label="Do this" value={action} onChange={(e) => setAction(e.target.value as Action)}>
+        <SelectField
+          id="pool-bulk-action"
+          label="Do this"
+          value={action}
+          onChange={(e) => {
+            const next = e.target.value as Action;
+            setAction(next);
+            setMadeUrl(null);
+            if (next === "share_new") setShareIds(checkedIds());
+          }}
+        >
           <option value="">Choose an action</option>
           <option value="status">Set the status</option>
           {folders.length ? <option value="folder_add">Add to a folder</option> : null}
           {folders.length ? <option value="folder_remove">Take out of a folder</option> : null}
+          <option value="share_new">Share with a client (new link)</option>
+          {shares.length ? <option value="share_add">Add to a client link</option> : null}
         </SelectField>
         {action === "status" ? (
           <SelectField id="pool-bulk-status" label="Status" value={status} onChange={(e) => setStatus(e.target.value as PoolStatus)}>
@@ -95,12 +121,40 @@ export function PoolBulkBar({ formId, folders }: { formId: string; folders: Fold
             ))}
           </SelectField>
         ) : null}
-        <div className="flex items-end">
+        {action === "share_add" ? (
+          <SelectField id="pool-bulk-share" label="Client link" value={shareId} onChange={(e) => setShareId(e.target.value)}>
+            {shares.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.title}
+              </option>
+            ))}
+          </SelectField>
+        ) : null}
+        <div className={action === "share_new" ? "hidden" : "flex items-end"}>
           <Button type="submit" disabled={pending || selected === 0 || action === ""}>
             Apply to selected
           </Button>
         </div>
       </form>
+      {action === "share_new" ? (
+        madeUrl ? (
+          <LinkReveal url={madeUrl} onDone={() => setAction("")} />
+        ) : (
+          <div className="space-y-3 border-t pt-3">
+            <p className="text-sm text-muted-foreground">
+              {shareIds.length === 0 ? "Tick people in the list first, then choose this again." : `A new link for the ${shareIds.length === 1 ? "person" : `${shareIds.length} people`} ticked. Everyone needs valid consent.`}
+            </p>
+            <NewShareForm
+              applicantIds={shareIds}
+              clients={clients}
+              onMade={(url) => {
+                setMadeUrl(url);
+                clear();
+              }}
+            />
+          </div>
+        )
+      ) : null}
     </section>
   );
 }

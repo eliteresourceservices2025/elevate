@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONSENT_METHODS, FOLLOW_UP_ABOUT, FOLLOW_UP_CHANNELS, MAX_BULK, MAX_EVENT_MINUTES, MIN_EVENT_MINUTES, POOL_EVENT_KINDS, POOL_FILE_KINDS, POOL_OUTCOMES, POOL_SOURCES, POOL_STATUSES } from "./constants";
+import { CONSENT_METHODS, FOLLOW_UP_ABOUT, FOLLOW_UP_CHANNELS, MAX_BULK, MAX_EVENT_MINUTES, MIN_EVENT_MINUTES, POOL_EVENT_KINDS, POOL_FILE_KINDS, POOL_OUTCOMES, POOL_SOURCES, POOL_STATUSES, MAX_SHARE_PEOPLE, SHARE_DECISIONS, SHARE_MAX_DAYS, SHARE_MIN_DAYS, SHARE_NOTE_MAX } from "./constants";
 
 const uuid = z.string().uuid("Invalid id");
 const text = (max: number) => z.string().trim().max(max);
@@ -89,4 +89,35 @@ export const followUpSchema = z.object({
   /** The day it happened (YYYY-MM-DD); blank means now. */
   on: z.preprocess(blankToUndefined, z.string().optional()),
   note: optionalText(500),
+});
+
+// ---- Client links (phase 4) -----------------------------------------------------------------------------------------------
+
+const shareDays = z.coerce.number().int("Whole days only").min(SHARE_MIN_DAYS, `At least ${SHARE_MIN_DAYS} day`).max(SHARE_MAX_DAYS, `At most ${SHARE_MAX_DAYS} days`);
+const sharePeople = z.array(uuid).min(1, "Choose at least one person").max(MAX_SHARE_PEOPLE, `At most ${MAX_SHARE_PEOPLE} people on one link`);
+const shareFields = {
+  title: text(120).min(1, "Name the link"),
+  clientId: z.preprocess(blankToUndefined, uuid.optional()),
+  /** A client not in ELEVATE's list, as HR writes it. */
+  clientLabel: optionalText(120),
+  /** Shown at the top of the link. */
+  message: optionalText(1000),
+  showContact: z.boolean(),
+};
+
+/** A new client link with the people on it. */
+export const shareSchema = z.object({ ...shareFields, days: shareDays, applicantIds: sharePeople });
+/** Changing a link's wording or the contact switch. */
+export const shareEditSchema = z.object({ id: uuid, ...shareFields });
+export const shareIdSchema = z.object({ id: uuid });
+export const extendShareSchema = z.object({ id: uuid, days: shareDays });
+export const shareItemsSchema = z.object({ shareId: uuid, applicantIds: sharePeople });
+export const shareItemSchema = z.object({ shareId: uuid, applicantId: uuid });
+
+/** A client's answer on the public link. */
+export const shareResponseSchema = z.object({
+  applicantId: uuid,
+  decision: z.enum(SHARE_DECISIONS, { error: "Choose an answer" }),
+  note: optionalText(SHARE_NOTE_MAX),
+  name: optionalText(120),
 });

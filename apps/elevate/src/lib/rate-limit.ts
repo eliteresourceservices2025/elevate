@@ -38,6 +38,11 @@ export const POLICIES = {
   signCode: { requests: 5, window: "1 h" },
   signVerify: { requests: 20, window: "10 m" },
   signPublic: { requests: 120, window: "10 m" },
+  /** A client opening an applicant pool link, its resumes and videos (per address), and answering on one link (per link). */
+  sharePublic: { requests: 300, window: "10 m" },
+  /** The same, per link (keyed by the token's hash), so a forwarded link opened from many addresses still has a ceiling. */
+  sharePublicLink: { requests: 600, window: "10 m" },
+  shareRespond: { requests: 60, window: "10 m" },
   /** Support tickets: a few an hour per person. */
   support: { requests: 5, window: "1 h" },
   /** Privacy incident reports and replies: a few an hour per person (a real incident is rare; this stops a flood). */

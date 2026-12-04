@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, CalendarClock, FolderOpen, FolderPlus, LayoutGrid, Plus, Table2, Users, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Link2, FolderOpen, FolderPlus, LayoutGrid, Plus, Table2, Users, Video } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { FormDialog } from "@/components/form-dialog";
 import { SelectField, TextField } from "@/components/form-fields";
@@ -21,6 +21,7 @@ import { ConsentBadge, OutcomeBadge, PoolStatusBadge } from "@/modules/talent-po
 import { POOL_SOURCES, POOL_SOURCE_LABELS, POOL_STATUSES, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
 import { DEFAULT_DIR, isFiltering, parsePoolFilters, poolFiltersToQuery, type PoolFilters, type PoolSort } from "@/modules/talent-pool/filters";
 import { listClientChoices, listPoolApplicants, type PoolRow } from "@/modules/talent-pool/queries";
+import { activeShareChoices } from "@/modules/talent-pool/share-queries";
 
 export const metadata: Metadata = { title: "Applicant pool" };
 
@@ -55,6 +56,8 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
   const paging = parsePaging({ page: sp.page, size: sp.size });
   const data = await orNotFound(listPoolApplicants(filters, paging));
   const clients = data.canManage ? await listClientChoices() : [];
+  // pool.share is given to the same roles as pool.manage.
+  const shares = data.canManage ? await activeShareChoices() : [];
   const query = poolFiltersToQuery(filters);
   const here = listAddress(BASE, { ...query, page: data.info.page > 1 ? data.info.page : undefined, size: paging.pageSize !== DEFAULT_PAGE_SIZE ? paging.pageSize : undefined });
   const filtering = isFiltering(filters);
@@ -71,6 +74,9 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
           <>
             <Link href="/talent-pool/interviews" className={buttonVariants({ variant: "outline" })}>
               <CalendarClock aria-hidden /> Interviews
+            </Link>
+            <Link href="/talent-pool/shares" className={buttonVariants({ variant: "outline" })}>
+              <Link2 aria-hidden /> Client links
             </Link>
             {data.canManage ? (
               <FormDialog label="Add applicant" icon={<Plus aria-hidden />} title="Add an applicant" description="They start in the pool with the status you choose. Record their consent before sharing them with a client." size="lg">
@@ -205,7 +211,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
           {data.canManage && data.rows.length > 0 && !filters.archived ? (
             <>
               <form id={BULK_FORM} />
-              <PoolBulkBar formId={BULK_FORM} folders={data.folders} />
+              <PoolBulkBar formId={BULK_FORM} folders={data.folders} clients={clients} shares={shares} />
             </>
           ) : null}
 
