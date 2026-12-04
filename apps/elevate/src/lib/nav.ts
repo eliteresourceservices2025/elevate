@@ -25,6 +25,7 @@ import {
   Sparkles,
   Star,
   UserPlus,
+  FolderSearch,
   Users,
   Camera,
   CheckCheck,
@@ -93,6 +94,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/recruiting", label: "Recruiting", icon: UserPlus, description: "Job openings, pipeline and interviews.", access: { action: "recruiting.summary", scopes: ["all", "team"] } },
       { href: "/recruiting/applicants", label: "Applicants", icon: Users, description: "Everyone who applied, across all jobs, with search and filters.", access: { action: "recruiting.view", scopes: ["all", "team"] } },
+      { href: "/talent-pool", label: "Applicant pool", icon: FolderSearch, description: "People ready to put forward to clients, sorted into folders.", access: { action: "pool.view", scopes: ["all"] } },
+      { href: "/talent-pool/interviews", label: "Pool interviews", icon: CalendarClock, description: "The day's interviews and system checks for people in the applicant pool.", access: { action: "pool.view", scopes: ["all"] } },
       { href: "/onboarding", label: "Onboarding", icon: ClipboardCheck, description: "New-hire checklists and tasks." },
       { href: "/offboarding", label: "Offboarding", icon: LogOut, description: "Clearance, asset return and access removal." },
       { href: "/signing", label: "Signing", icon: PenLine, description: "ELEVATE Sign: contracts and policy signatures." },

@@ -20,5 +20,5 @@ and simple reporting.
 Layout: the owner picked option C of three (A table only, B board only, C summary cards + table with a board toggle + a page per client).
 
 ## Decisions (owner)
-See `docs/modules/client-pipeline.md`, "Decisions made with the owner". Calls made by the builder: one migration (0187) instead of two (0188 later added the client's typed VAs needed, the owner's
+See `docs/modules/client-pipeline.md`, "Decisions made with the owner". Calls made by the builder: one migration (0198) instead of two (0199 later added the client's typed VAs needed, the owner's
 choice over a computed total); an opening's title is the role only; sheet rows dated by start date when placed.

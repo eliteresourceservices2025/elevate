@@ -129,6 +129,13 @@ const EXPECTED: Record<string, string> = {
   "recruiting.download_resume": "A A T A - -",
   "recruiting.connect_calendar": "O O - O - -", // your own Google Calendar only
   "recruiting.manage_retention": "A A - - - -",
+  // Applicant pool: HR, Recruiter and Super Admin keep it; Executives read it. Import and erasing personal data are HR only.
+  "pool.view": "A A - A A -",
+  "pool.manage": "A A - A - -",
+  "pool.interview": "A A - A - -",
+  "pool.share": "A A - A - -",
+  "pool.import": "A A - - - -",
+  "pool.erase": "A A - - - -",
   "recruiting.delete_opening": "A A - - - -",
   "recruiting.delete_application": "A - - - - -", // Super Admin only: erases an application for good
   "people.manage_retention": "A A - - - -",

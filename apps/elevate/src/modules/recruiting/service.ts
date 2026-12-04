@@ -266,3 +266,25 @@ export async function importApplication(tx: Executor, actor: { id: string; email
   await writeAudit({ actor, action: "recruiting.import_application", targetType: "application", targetId: app.id, after: { openingId: input.openingId, stage: input.stage, candidateCreated } }, tx);
   return { applicationId: app.id, candidateCreated };
 }
+
+/** What the applicant pool copies from a careers application (read only; the pool module never writes recruiting tables). Null when the application is unknown or the person's data was removed. The caller has already checked recruiting.view. */
+export async function candidateForPool(applicationId: string): Promise<{ candidateId: string; fullName: string; email: string; phone: string | null; position: string; poolConsentAt: Date | null; poolExpiresAt: Date | null; anonymized: boolean } | null> {
+  const [row] = await db
+    .select({
+      candidateId: candidates.id,
+      fullName: candidates.fullName,
+      email: candidates.email,
+      phone: candidates.phone,
+      position: jobOpenings.title,
+      poolConsentAt: candidates.poolConsentAt,
+      poolExpiresAt: candidates.poolExpiresAt,
+      anonymizedAt: candidates.anonymizedAt,
+    })
+    .from(applications)
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
+    .innerJoin(jobOpenings, eq(jobOpenings.id, applications.openingId))
+    .where(eq(applications.id, applicationId));
+  if (!row) return null;
+  const { anonymizedAt, ...rest } = row;
+  return { ...rest, anonymized: anonymizedAt !== null };
+}

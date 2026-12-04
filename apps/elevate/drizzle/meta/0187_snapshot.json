@@ -1,5 +1,5 @@
 {
-  "id": "91880844-31b1-4790-826a-631a9f6624ab",
+  "id": "6765447d-5471-4d5b-bd75-ec3a0d70207b",
   "prevId": "d037bbb8-38f4-46aa-83d3-3527652c4c1f",
   "version": "7",
   "dialect": "postgresql",
@@ -7773,901 +7773,6 @@
           "value": "\"chat\".\"access_requests\".\"status\" <> 'approved' or (\"chat\".\"access_requests\".\"decided_by\" is not null and \"chat\".\"access_requests\".\"access_expires_at\" is not null)"
         }
       },
-      "isRLSEnabled": true
-    },
-    "ops.client_deal_placements": {
-      "name": "client_deal_placements",
-      "schema": "ops",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "deal_id": {
-          "name": "deal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "history_id": {
-          "name": "history_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "employee_id": {
-          "name": "employee_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "placed_note_enc": {
-          "name": "placed_note_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removed_by": {
-          "name": "removed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "client_deal_placements_deal_idx": {
-          "name": "client_deal_placements_deal_idx",
-          "columns": [
-            {
-              "expression": "deal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "client_deal_placements_person_idx": {
-          "name": "client_deal_placements_person_idx",
-          "columns": [
-            {
-              "expression": "deal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "employee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ops\".\"client_deal_placements\".\"removed_at\" is null and \"ops\".\"client_deal_placements\".\"employee_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "client_deal_placements_deal_id_client_deals_id_fk": {
-          "name": "client_deal_placements_deal_id_client_deals_id_fk",
-          "tableFrom": "client_deal_placements",
-          "tableTo": "client_deals",
-          "schemaTo": "ops",
-          "columnsFrom": [
-            "deal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deal_placements_history_id_client_deal_status_history_id_fk": {
-          "name": "client_deal_placements_history_id_client_deal_status_history_id_fk",
-          "tableFrom": "client_deal_placements",
-          "tableTo": "client_deal_status_history",
-          "schemaTo": "ops",
-          "columnsFrom": [
-            "history_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deal_placements_employee_id_employees_id_fk": {
-          "name": "client_deal_placements_employee_id_employees_id_fk",
-          "tableFrom": "client_deal_placements",
-          "tableTo": "employees",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "employee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deal_placements_created_by_users_id_fk": {
-          "name": "client_deal_placements_created_by_users_id_fk",
-          "tableFrom": "client_deal_placements",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deal_placements_removed_by_users_id_fk": {
-          "name": "client_deal_placements_removed_by_users_id_fk",
-          "tableFrom": "client_deal_placements",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "removed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "client_deal_placements_who_chk": {
-          "name": "client_deal_placements_who_chk",
-          "value": "\"ops\".\"client_deal_placements\".\"employee_id\" is not null or \"ops\".\"client_deal_placements\".\"placed_note_enc\" is not null"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "ops.client_deal_status_history": {
-      "name": "client_deal_status_history",
-      "schema": "ops",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "deal_id": {
-          "name": "deal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "happened_on": {
-          "name": "happened_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note_enc": {
-          "name": "note_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        }
-      },
-      "indexes": {
-        "client_deal_status_history_deal_idx": {
-          "name": "client_deal_status_history_deal_idx",
-          "columns": [
-            {
-              "expression": "deal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "client_deal_status_history_deal_id_client_deals_id_fk": {
-          "name": "client_deal_status_history_deal_id_client_deals_id_fk",
-          "tableFrom": "client_deal_status_history",
-          "tableTo": "client_deals",
-          "schemaTo": "ops",
-          "columnsFrom": [
-            "deal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deal_status_history_recorded_by_users_id_fk": {
-          "name": "client_deal_status_history_recorded_by_users_id_fk",
-          "tableFrom": "client_deal_status_history",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "recorded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "client_deal_status_history_status_chk": {
-          "name": "client_deal_status_history_status_chk",
-          "value": "\"ops\".\"client_deal_status_history\".\"status\" in ('initial_meeting','contract_sent','waiting_for_contract','contract_signed','interviewing','placed','no_longer_interested')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "ops.client_deals": {
-      "name": "client_deals",
-      "schema": "ops",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "prospect_id": {
-          "name": "prospect_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role_title": {
-          "name": "role_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role_notes_enc": {
-          "name": "role_notes_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "va_halves": {
-          "name": "va_halves",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expected_start_date": {
-          "name": "expected_start_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_follow_up_date": {
-          "name": "next_follow_up_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "follow_up_set_by": {
-          "name": "follow_up_set_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "follow_up_notified_for": {
-          "name": "follow_up_notified_for",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stuck_notified_at": {
-          "name": "stuck_notified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recruiting_opening_id": {
-          "name": "recruiting_opening_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status_on": {
-          "name": "status_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status_at": {
-          "name": "status_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "import_batch_id": {
-          "name": "import_batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        }
-      },
-      "indexes": {
-        "client_deals_prospect_idx": {
-          "name": "client_deals_prospect_idx",
-          "columns": [
-            {
-              "expression": "prospect_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "client_deals_status_idx": {
-          "name": "client_deals_status_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"ops\".\"client_deals\".\"archived_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "client_deals_follow_up_idx": {
-          "name": "client_deals_follow_up_idx",
-          "columns": [
-            {
-              "expression": "next_follow_up_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"ops\".\"client_deals\".\"archived_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "client_deals_prospect_id_client_prospects_id_fk": {
-          "name": "client_deals_prospect_id_client_prospects_id_fk",
-          "tableFrom": "client_deals",
-          "tableTo": "client_prospects",
-          "schemaTo": "ops",
-          "columnsFrom": [
-            "prospect_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deals_follow_up_set_by_users_id_fk": {
-          "name": "client_deals_follow_up_set_by_users_id_fk",
-          "tableFrom": "client_deals",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "follow_up_set_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deals_created_by_users_id_fk": {
-          "name": "client_deals_created_by_users_id_fk",
-          "tableFrom": "client_deals",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_deals_updated_by_users_id_fk": {
-          "name": "client_deals_updated_by_users_id_fk",
-          "tableFrom": "client_deals",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "client_deals_status_chk": {
-          "name": "client_deals_status_chk",
-          "value": "\"ops\".\"client_deals\".\"status\" in ('initial_meeting','contract_sent','waiting_for_contract','contract_signed','interviewing','placed','no_longer_interested')"
-        },
-        "client_deals_va_chk": {
-          "name": "client_deals_va_chk",
-          "value": "\"ops\".\"client_deals\".\"va_halves\" between 1 and 2000"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "ops.client_pipeline_import_batches": {
-      "name": "client_pipeline_import_batches",
-      "schema": "ops",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "file_name": {
-          "name": "file_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_sha256": {
-          "name": "source_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "row_count": {
-          "name": "row_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "flagged_count": {
-          "name": "flagged_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload_enc": {
-          "name": "payload_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'preview'"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "discarded_at": {
-          "name": "discarded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "applied_at": {
-          "name": "applied_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "applied_by": {
-          "name": "applied_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "client_pipeline_import_batches_created_idx": {
-          "name": "client_pipeline_import_batches_created_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "client_pipeline_import_batches_created_by_users_id_fk": {
-          "name": "client_pipeline_import_batches_created_by_users_id_fk",
-          "tableFrom": "client_pipeline_import_batches",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_pipeline_import_batches_applied_by_users_id_fk": {
-          "name": "client_pipeline_import_batches_applied_by_users_id_fk",
-          "tableFrom": "client_pipeline_import_batches",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "applied_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "client_pipeline_import_batches_status_chk": {
-          "name": "client_pipeline_import_batches_status_chk",
-          "value": "\"ops\".\"client_pipeline_import_batches\".\"status\" in ('preview','discarded','applied','undone')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "ops.client_prospects": {
-      "name": "client_prospects",
-      "schema": "ops",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "business_name": {
-          "name": "business_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_name": {
-          "name": "contact_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "website": {
-          "name": "website",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "industry": {
-          "name": "industry",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "time_zone": {
-          "name": "time_zone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes_enc": {
-          "name": "notes_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "import_batch_id": {
-          "name": "import_batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        }
-      },
-      "indexes": {
-        "client_prospects_name_idx": {
-          "name": "client_prospects_name_idx",
-          "columns": [
-            {
-              "expression": "lower(\"business_name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ops\".\"client_prospects\".\"archived_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "client_prospects_client_idx": {
-          "name": "client_prospects_client_idx",
-          "columns": [
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ops\".\"client_prospects\".\"archived_at\" is null and \"ops\".\"client_prospects\".\"client_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "client_prospects_industry_idx": {
-          "name": "client_prospects_industry_idx",
-          "columns": [
-            {
-              "expression": "industry",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "client_prospects_client_id_clients_id_fk": {
-          "name": "client_prospects_client_id_clients_id_fk",
-          "tableFrom": "client_prospects",
-          "tableTo": "clients",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "client_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_prospects_created_by_users_id_fk": {
-          "name": "client_prospects_created_by_users_id_fk",
-          "tableFrom": "client_prospects",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_prospects_updated_by_users_id_fk": {
-          "name": "client_prospects_updated_by_users_id_fk",
-          "tableFrom": "client_prospects",
-          "tableTo": "users",
-          "schemaTo": "core",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "core.invitations": {
@@ -30752,6 +29857,607 @@
           "value": "(\"ops\".\"support_tickets\".\"closed_at\" is not null) = (\"ops\".\"support_tickets\".\"status\" = 'closed')"
         }
       },
+      "isRLSEnabled": true
+    },
+    "talent.pool_applicants": {
+      "name": "pool_applicants",
+      "schema": "talent",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "full_name": {
+          "name": "full_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "positions": {
+          "name": "positions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_detail": {
+          "name": "source_detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending_vr'"
+        },
+        "bsn_rn": {
+          "name": "bsn_rn",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "disc_done": {
+          "name": "disc_done",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "offer_note": {
+          "name": "offer_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "available": {
+          "name": "available",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "availability_checked_at": {
+          "name": "availability_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consent_at": {
+          "name": "consent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consent_by": {
+          "name": "consent_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consent_method": {
+          "name": "consent_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consent_expires_at": {
+          "name": "consent_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "candidate_id": {
+          "name": "candidate_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anonymized_at": {
+          "name": "anonymized_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "pool_applicants_email_idx": {
+          "name": "pool_applicants_email_idx",
+          "columns": [
+            {
+              "expression": "lower(\"email\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"talent\".\"pool_applicants\".\"archived_at\" is null and \"talent\".\"pool_applicants\".\"anonymized_at\" is null and \"talent\".\"pool_applicants\".\"email\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "pool_applicants_status_idx": {
+          "name": "pool_applicants_status_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "pool_applicants_name_idx": {
+          "name": "pool_applicants_name_idx",
+          "columns": [
+            {
+              "expression": "lower(\"full_name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pool_applicants_consent_by_users_id_fk": {
+          "name": "pool_applicants_consent_by_users_id_fk",
+          "tableFrom": "pool_applicants",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "consent_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pool_applicants_created_by_users_id_fk": {
+          "name": "pool_applicants_created_by_users_id_fk",
+          "tableFrom": "pool_applicants",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pool_applicants_status_chk": {
+          "name": "pool_applicants_status_chk",
+          "value": "\"talent\".\"pool_applicants\".\"status\" in ('active_pool','pending_vr','pending_portfolio','pending_system_check','withdrew','failed_client_interview','hired','not_qualified')"
+        },
+        "pool_applicants_source_chk": {
+          "name": "pool_applicants_source_chk",
+          "value": "\"talent\".\"pool_applicants\".\"source\" is null or \"talent\".\"pool_applicants\".\"source\" in ('jobstreet','facebook','referral','email','careers_page','talenthr','indeed','linkedin','other')"
+        },
+        "pool_applicants_consent_chk": {
+          "name": "pool_applicants_consent_chk",
+          "value": "(\"talent\".\"pool_applicants\".\"consent_at\" is null and \"talent\".\"pool_applicants\".\"consent_by\" is null and \"talent\".\"pool_applicants\".\"consent_method\" is null and \"talent\".\"pool_applicants\".\"consent_expires_at\" is null) or (\"talent\".\"pool_applicants\".\"consent_at\" is not null and \"talent\".\"pool_applicants\".\"consent_method\" is not null and \"talent\".\"pool_applicants\".\"consent_method\" in ('phone','email','chat','in_person','careers_form') and \"talent\".\"pool_applicants\".\"consent_expires_at\" is not null)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "talent.pool_folder_members": {
+      "name": "pool_folder_members",
+      "schema": "talent",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "folder_id": {
+          "name": "folder_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "applicant_id": {
+          "name": "applicant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_by": {
+          "name": "added_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "pool_folder_members_active_idx": {
+          "name": "pool_folder_members_active_idx",
+          "columns": [
+            {
+              "expression": "folder_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "applicant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"talent\".\"pool_folder_members\".\"removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "pool_folder_members_applicant_idx": {
+          "name": "pool_folder_members_applicant_idx",
+          "columns": [
+            {
+              "expression": "applicant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pool_folder_members_folder_id_pool_folders_id_fk": {
+          "name": "pool_folder_members_folder_id_pool_folders_id_fk",
+          "tableFrom": "pool_folder_members",
+          "tableTo": "pool_folders",
+          "schemaTo": "talent",
+          "columnsFrom": [
+            "folder_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pool_folder_members_applicant_id_pool_applicants_id_fk": {
+          "name": "pool_folder_members_applicant_id_pool_applicants_id_fk",
+          "tableFrom": "pool_folder_members",
+          "tableTo": "pool_applicants",
+          "schemaTo": "talent",
+          "columnsFrom": [
+            "applicant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pool_folder_members_added_by_users_id_fk": {
+          "name": "pool_folder_members_added_by_users_id_fk",
+          "tableFrom": "pool_folder_members",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "added_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "talent.pool_folders": {
+      "name": "pool_folders",
+      "schema": "talent",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "pool_folders_name_idx": {
+          "name": "pool_folders_name_idx",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"talent\".\"pool_folders\".\"archived_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pool_folders_client_id_clients_id_fk": {
+          "name": "pool_folders_client_id_clients_id_fk",
+          "tableFrom": "pool_folders",
+          "tableTo": "clients",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "client_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pool_folders_created_by_users_id_fk": {
+          "name": "pool_folders_created_by_users_id_fk",
+          "tableFrom": "pool_folders",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "talent.pool_status_history": {
+      "name": "pool_status_history",
+      "schema": "talent",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "applicant_id": {
+          "name": "applicant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_status": {
+          "name": "from_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_status": {
+          "name": "to_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "by_user_id": {
+          "name": "by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pool_status_history_applicant_idx": {
+          "name": "pool_status_history_applicant_idx",
+          "columns": [
+            {
+              "expression": "applicant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pool_status_history_applicant_id_pool_applicants_id_fk": {
+          "name": "pool_status_history_applicant_id_pool_applicants_id_fk",
+          "tableFrom": "pool_status_history",
+          "tableTo": "pool_applicants",
+          "schemaTo": "talent",
+          "columnsFrom": [
+            "applicant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pool_status_history_by_user_id_users_id_fk": {
+          "name": "pool_status_history_by_user_id_users_id_fk",
+          "tableFrom": "pool_status_history",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "time.holidays": {
