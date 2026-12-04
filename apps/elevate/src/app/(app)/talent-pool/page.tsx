@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, FolderOpen, FolderPlus, LayoutGrid, Plus, Table2, Users, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, FolderOpen, FolderPlus, LayoutGrid, Plus, Table2, Users, Video } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { FormDialog } from "@/components/form-dialog";
 import { SelectField, TextField } from "@/components/form-fields";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { ApplicantForm } from "@/modules/talent-pool/components/applicant-form";
 import { ArchiveFolderButton, FolderForm } from "@/modules/talent-pool/components/folder-forms";
 import { PoolBulkBar } from "@/modules/talent-pool/components/pool-bulk-bar";
-import { ConsentBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
+import { ConsentBadge, OutcomeBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
 import { POOL_SOURCES, POOL_SOURCE_LABELS, POOL_STATUSES, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
 import { DEFAULT_DIR, isFiltering, parsePoolFilters, poolFiltersToQuery, type PoolFilters, type PoolSort } from "@/modules/talent-pool/filters";
 import { listClientChoices, listPoolApplicants, type PoolRow } from "@/modules/talent-pool/queries";
@@ -68,11 +68,16 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
         title="Applicant pool"
         description="People ready to put forward to clients, with their status, consent and folders."
         actions={
-          data.canManage ? (
-            <FormDialog label="Add applicant" icon={<Plus aria-hidden />} title="Add an applicant" description="They start in the pool with the status you choose. Record their consent before sharing them with a client." size="lg">
-              <ApplicantForm />
-            </FormDialog>
-          ) : null
+          <>
+            <Link href="/talent-pool/interviews" className={buttonVariants({ variant: "outline" })}>
+              <CalendarClock aria-hidden /> Interviews
+            </Link>
+            {data.canManage ? (
+              <FormDialog label="Add applicant" icon={<Plus aria-hidden />} title="Add an applicant" description="They start in the pool with the status you choose. Record their consent before sharing them with a client." size="lg">
+                <ApplicantForm />
+              </FormDialog>
+            ) : null}
+          </>
         }
       />
 
@@ -141,7 +146,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                 ) : null}
               </div>
             </div>
-            <details open={Boolean(filters.source || filters.bsnRn || filters.available || filters.vr || filters.archived)} className="group">
+            <details open={Boolean(filters.source || filters.bsnRn || filters.available || filters.vr || filters.sc || filters.archived)} className="group">
               <summary className="cursor-pointer text-sm font-medium text-primary">More filters</summary>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <SelectField id="tp-source" name="source" label="Where they came from" defaultValue={filters.source ?? ""}>
@@ -162,6 +167,13 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                   <option value="">Any</option>
                   <option value="yes">Has a video</option>
                   <option value="no">No video yet</option>
+                </SelectField>
+                <SelectField id="tp-sc" name="sc" label="System check" defaultValue={filters.sc ?? ""}>
+                  <option value="">Any</option>
+                  <option value="pass">Passed</option>
+                  <option value="needs_upgrade">Needs an upgrade</option>
+                  <option value="mac">Uses a Mac</option>
+                  <option value="none">No result yet</option>
                 </SelectField>
                 <label htmlFor="tp-bsn" className="flex items-center gap-2 self-end pb-2 text-sm">
                   <input id="tp-bsn" name="bsn" type="checkbox" value="1" defaultChecked={filters.bsnRn} className="size-4 accent-primary" />
@@ -257,6 +269,10 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                     Status
                   </SortHead>
                   <TableHead>Video</TableHead>
+                  <TableHead>System check</TableHead>
+                  <SortHead filters={filters} sort="followup">
+                    Follow-ups
+                  </SortHead>
                   <TableHead>Consent</TableHead>
                   <TableHead>Available</TableHead>
                   <TableHead>Folders</TableHead>
@@ -287,6 +303,17 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                       <PoolStatusBadge status={r.status} />
                     </TableCell>
                     <TableCell label="Video">{r.hasVideo ? "Yes" : <span className="text-muted-foreground">No</span>}</TableCell>
+                    <TableCell label="System check">{r.scResult ? <OutcomeBadge outcome={r.scResult} /> : <span className="text-muted-foreground">-</span>}</TableCell>
+                    <TableCell label="Follow-ups" className="whitespace-nowrap">
+                      {r.followUpCount ? (
+                        <>
+                          {r.followUpCount}
+                          <span className="block text-xs text-muted-foreground">Last {formatInZone(r.lastFollowUpAt!, undefined, "MMM d")}</span>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">None</span>
+                      )}
+                    </TableCell>
                     <TableCell label="Consent">
                       <ConsentBadge state={r.consentState} />
                     </TableCell>

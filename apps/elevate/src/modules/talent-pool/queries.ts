@@ -6,8 +6,8 @@ import { db } from "@/lib/db";
 import { pageInfo, type PageInfo } from "@/lib/pagination";
 import { escapeLike } from "@/modules/recruiting/applicant-filters";
 import { clients } from "@/modules/people/schema";
-import { resolveTimeZone } from "@/lib/time";
-import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolFileKind, type PoolSource, type PoolStatus } from "./constants";
+import { viewerZone } from "./interviews";
+import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolFileKind, type PoolSource, type PoolStatus, type ScResult } from "./constants";
 import type { PoolFilters } from "./filters";
 import { poolApplicants, poolFiles, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 
@@ -32,12 +32,16 @@ export type PoolRow = {
   /** Has an active video resume (the sheets' "VR" column). */
   hasVideo: boolean;
   hasResume: boolean;
+  /** The latest system check result (by when the check was), or null when none has a result yet. */
+  scResult: ScResult | null;
+  followUpCount: number;
+  lastFollowUpAt: Date | null;
 };
 export type FolderCount = { id: string; name: string; clientId: string | null; clientName: string | null; count: number };
 export type ClientChoice = { id: string; name: string };
 
 /** Staff display names by sign-in account: the people record name, else the email. */
-async function staffNames(userIds: readonly (string | null)[]): Promise<Map<string, string>> {
+export async function staffNames(userIds: readonly (string | null)[]): Promise<Map<string, string>> {
   const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return new Map();
   const rows = (await db.execute(sql`
@@ -53,13 +57,13 @@ const statusOrder = sql`case ${poolApplicants.status} ${sql.join(
   sql` `,
 )} else ${POOL_STATUSES.length} end`;
 
-/** The signed-in person's own time zone (their clock setting), else the company's. */
-async function viewerZone(userId: string): Promise<string> {
-  const [row] = (await db.execute(sql`
-    select cp.time_zone from time.clock_prefs cp join core.employees e on e.id = cp.employee_id
-    where e.user_id = ${userId} and e.archived_at is null limit 1`)) as unknown as { time_zone: string | null }[];
-  return resolveTimeZone(row?.time_zone);
-}
+/**
+ * The latest system check that has a result, and the last follow-up, as SQL for the list filter, sort and columns. The outer column is
+ * written out in full: in a select list drizzle prints a bare "id", which inside the subquery would mean the subquery's own id.
+ */
+const applicantIdCol = sql`"talent"."pool_applicants"."id"`;
+const latestSc = sql<string | null>`(select e.outcome from talent.pool_events e where e.applicant_id = ${applicantIdCol} and e.kind = 'system_check' and e.outcome in ('sc_pass', 'sc_needs_upgrade', 'sc_mac') order by e.starts_at desc, e.id desc limit 1)`;
+const lastFollowUp = sql`(select max(f.at) from talent.pool_follow_ups f where f.applicant_id = ${applicantIdCol})`;
 
 /** Active folders with how many live (not archived) people are in each, A to Z. */
 async function folderCounts(): Promise<FolderCount[]> {
@@ -116,6 +120,8 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
   const activeFile = (kind: string) => sql`exists (select 1 from talent.pool_files pf where pf.applicant_id = ${poolApplicants.id} and pf.kind = ${kind} and pf.state = 'active')`;
   if (filters.vr === "yes") conditions.push(activeFile("video"));
   if (filters.vr === "no") conditions.push(sql`not ${activeFile("video")}`);
+  if (filters.sc === "none") conditions.push(sql`${latestSc} is null`);
+  else if (filters.sc) conditions.push(sql`${latestSc} = ${`sc_${filters.sc}`}`);
   if (filters.q) {
     const like = `%${escapeLike(filters.q.toLowerCase())}%`;
     conditions.push(or(sql`lower(${poolApplicants.fullName}) like ${like}`, sql`lower(coalesce(${poolApplicants.email}, '')) like ${like}`, sql`lower(coalesce(${poolApplicants.phone}, '')) like ${like}`, sql`lower(coalesce(${poolApplicants.positions}, '')) like ${like}`));
@@ -130,7 +136,9 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
       ? [by(sql`lower(${poolApplicants.fullName})`)]
       : filters.sort === "status"
         ? [by(statusOrder), asc(sql`lower(${poolApplicants.fullName})`)]
-        : filters.sort === "updated"
+        : filters.sort === "followup"
+          ? [filters.dir === "asc" ? sql`${lastFollowUp} asc nulls first` : sql`${lastFollowUp} desc nulls last`]
+          : filters.sort === "updated"
           ? [by(poolApplicants.updatedAt)]
           : [by(poolApplicants.createdAt)];
 
@@ -161,6 +169,14 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
     : [];
   const has = new Set(fileKinds.map((f) => `${f.applicantId}:${f.kind}`));
 
+  const tracking = ids.length
+    ? await db
+        .select({ id: poolApplicants.id, sc: latestSc, followUps: sql<number>`(select count(*)::int from talent.pool_follow_ups f where f.applicant_id = ${applicantIdCol})`, last: sql<string | null>`${lastFollowUp}::text` })
+        .from(poolApplicants)
+        .where(inArray(poolApplicants.id, ids))
+    : [];
+  const trackingOf = new Map(tracking.map((t) => [t.id, t]));
+
   const now = new Date();
   const rows: PoolRow[] = raw.map((r) => ({
     id: r.id,
@@ -180,12 +196,15 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
     folderIds: foldersOf.get(r.id) ?? [],
     hasVideo: has.has(`${r.id}:video`),
     hasResume: has.has(`${r.id}:resume`),
+    scResult: (trackingOf.get(r.id)?.sc ?? null) as ScResult | null,
+    followUpCount: trackingOf.get(r.id)?.followUps ?? 0,
+    lastFollowUpAt: trackingOf.get(r.id)?.last ? new Date(trackingOf.get(r.id)!.last!) : null,
   }));
 
   return { rows, info, total, folders: await folderCounts(), canManage: can(user, "pool.manage") };
 }
 
-export type PoolApplicantDetail = Omit<PoolRow, "folderIds" | "hasVideo" | "hasResume"> & {
+export type PoolApplicantDetail = Omit<PoolRow, "folderIds" | "hasVideo" | "hasResume" | "scResult" | "followUpCount" | "lastFollowUpAt"> & {
   sourceDetail: string | null;
   discDone: boolean;
   offerNote: string | null;

@@ -12,6 +12,7 @@ import { POOL_MONTHS, addMonthsUtc } from "@/modules/recruiting/constants";
 import { candidateForPool } from "@/modules/recruiting/service";
 import { MAX_FOLDERS, consentDateProblem } from "./constants";
 import { eraseFilesInTx, removeStoredFiles } from "./files";
+import { eraseInterviewTextInTx } from "./interviews";
 import { poolApplicants, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 import { NOT_FOUND, auditShape, changeStatusInTx, lockApplicant, lockLiveApplicant } from "./service";
 import { applicantIdSchema, applicantSchema, applicationIdSchema, bulkStatusSchema, consentSchema, eraseSchema, folderIdSchema, folderMembersSchema, folderSchema, statusSchema } from "./validators";
@@ -277,6 +278,7 @@ export async function eraseApplicant(input: unknown): Promise<ActionResult> {
       await tx.update(poolFolderMembers).set({ removedAt: now }).where(and(eq(poolFolderMembers.applicantId, a.id), isNull(poolFolderMembers.removedAt)));
       // Free-text notes in the history could name or describe them; the trigger allows blanking them only once they are erased.
       await tx.update(poolStatusHistory).set({ note: null }).where(and(eq(poolStatusHistory.applicantId, a.id), isNotNull(poolStatusHistory.note)));
+      await eraseInterviewTextInTx(tx, a.id);
       const files = await eraseFilesInTx(tx, a.id);
       await writeAudit({ actor, action: "pool.erase", targetType: "pool_applicant", targetId: a.id, metadata: { files: files.length } }, tx);
       return files;

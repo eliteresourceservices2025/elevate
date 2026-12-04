@@ -6,25 +6,29 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
 
 **Built (phase 2, 2026-12-04):** resumes, portfolios and video resumes on the profile (upload, preview in the page, download, play, archive), a Video column, a video filter and "Video ready" on the cards; erase removes the stored files.
 
-**Still to come:** interview and system-check tracking with follow-ups (phase 3), client share links (phase 4), import from the old sheets (phase 5), and the daily job with the retention switch (phase 6).
+**Built (phase 3, 2026-12-04):** initial interviews, system checks and client interviews with outcomes and their history, follow-ups, the day schedule (`/talent-pool/interviews`, menu item "Pool interviews"), and SC and follow-up columns on the list.
+
+**Still to come:** client share links (phase 4), import from the old sheets (phase 5), and the daily job with the retention switch (phase 6).
 
 ## Where things live
 
 - Module: `apps/elevate/src/modules/talent-pool/`
   - `constants.ts` holds the statuses, sources, consent methods, `consentState()` and the limits.
-  - `schema.ts` defines five tables in the `talent` schema: `pool_applicants`, `pool_status_history`, `pool_folders`, `pool_folder_members` and `pool_files`.
+  - `schema.ts` defines eight tables in the `talent` schema: `pool_applicants`, `pool_status_history`, `pool_folders`, `pool_folder_members`, `pool_files`, `pool_events`, `pool_event_history` and `pool_follow_ups`.
   - `validators.ts`.
   - `service.ts` is server-only: the applicant lock, the in-transaction status change and the audit shape.
   - `actions.ts`.
   - `file-actions.ts` ("use server": request, finalize, cancel and archive a file) and `files.ts` (server-only: bucket and path, `openPoolFile`, erase helpers).
+  - `interview-actions.ts` ("use server": schedule, change, record an outcome, log a follow-up), `interviews.ts` (server-only: the viewer's zone, who may interview, the erase step) and `interview-queries.ts` (a person's interviews and follow-ups, one day's schedule).
   - `filters.ts` parses the list address.
   - `queries.ts`.
   - `components/`.
 - Migrations:
   - `0187_talent_pool.sql` creates the tables, checks and indexes.
   - `0188_talent_pool_guards.sql` adds triggers. `talent.pool_keep()` refuses deletes and id changes on applicants, folders and memberships. History is append-only through `talent.reject_change()`.
-  - `0190_talent_pool_files.sql` and `0191_talent_pool_files_guards.sql`: the files table, and `talent.pool_files_keep()`, which allows a delete only of a pending row and never lets a file change its person, bucket, path or kind.
-- Pages: `src/app/(app)/talent-pool/page.tsx` and `[id]/page.tsx`. Files are served by `src/app/api/talent-pool/files/[id]/route.ts`. The menu item is "Applicant pool" under Recruiting.
+  - `0190_talent_pool_files.sql` and `0191_talent_pool_files_guards.sql`: the files table, and `talent.pool_files_keep()`, which allows a delete only of a pending row and never lets a file change its person, bucket, path or kind. `0192` keeps file states moving forward.
+  - `0193_talent_pool_interviews.sql` and `0194_talent_pool_interviews_guards.sql`: the interview tables, and `talent.pool_event_keep()` (an event is never deleted and never changes its person, kind or creation) and `talent.pool_text_redact_guard(column)` (outcome history and follow-ups are append-only; the remark or note may be blanked only for an erased person).
+- Pages: `src/app/(app)/talent-pool/page.tsx`, `[id]/page.tsx` and `interviews/page.tsx`. Files are served by `src/app/api/talent-pool/files/[id]/route.ts`. The menu item is "Applicant pool" under Recruiting.
 
 ## Access
 
@@ -32,7 +36,7 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
 |---|---|
 | `pool.view` | Super Admin, HR Admin, Recruiter, Executive (read-only) |
 | `pool.manage` (add, edit, status, consent, folders, files, archive) | Super Admin, HR Admin, Recruiter |
-| `pool.interview` (phase 3) | Super Admin, HR Admin, Recruiter |
+| `pool.interview` (schedule, change, outcomes, follow-ups) | Super Admin, HR Admin, Recruiter (Executives read them through `pool.view`) |
 | `pool.share` (phase 4) | Super Admin, HR Admin, Recruiter |
 | `pool.import` (phase 5) | Super Admin, HR Admin |
 | `pool.erase` | Super Admin, HR Admin |
@@ -71,6 +75,17 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
   - A video's `sha256` covers only its first 64 bytes (a video is never read whole); never use it as a whole-file checksum, for example to spot duplicates.
   - **For the daily job (phase 6):** an upload token outlives its row (about 2 hours), so a rejected or cancelled upload can still put an object at its path. The job must also list the `pool/` prefix of `recruiting-docs` and the `applicant-videos` bucket and remove objects with no row, and remove again the paths of erased rows whose `storage_removed_at` is empty (an upload that was on its way when the person was erased).
   - Erase marks every file of the person `erased` and renames it "Removed file" in its transaction, then removes the stored objects after the commit and sets `storage_removed_at`. If storage fails, the erase still stands and the removal waits for the daily job (phase 6), which also clears pending uploads older than a day.
+- **Interviews and system checks** (phase 3):
+  - Kinds: initial interview, system check, client interview. Every kind can be scheduled, confirmed, a no show, rescheduled or cancelled; interviews end in passed or failed; system checks in "System check passed", "Needs an upgrade" or "Uses a Mac". A database check keeps each result on its own kind.
+  - HR types the date and time in their own zone (their clock setting, else Arizona); it is stored in UTC and shown in the viewer's zone with Manila alongside. A time more than a year away either way is refused.
+  - The client is only for client interviews (database check); the interviewer must be a Super Admin, HR Admin or Recruiter with an active account.
+  - Time, length, interviewer, client and place change only while the event is open (scheduled or confirmed). A finished one stays as it was: HR schedules a new one.
+  - Every outcome change writes a `pool_event_history` row with who, when and the optional remark; the latest remark also sits on the event. The same outcome twice is refused. The person is locked before the event, so two changes never race.
+  - Follow-ups (about the video resume, portfolio, system check, availability, documents or something else; by email, text, WhatsApp or call) are append-only. The day defaults to now; an earlier day (up to a year back) is stored at 12:00 UTC.
+  - Archived people are read-only ("Restore them first."); the schedule leaves out archived and erased people.
+  - Erase blanks every remark, place and note in the three tables; outcomes, kinds and times stay so counts still add up.
+  - Audit rows (`pool.event_create`, `pool.event_update`, `pool.event_outcome`, `pool.follow_up`) carry ids, kinds, outcomes, times and "set"/"empty" for the place, remark and note, never their text.
+  - The list's "System check" column is the latest check that has a result (by when the check was); "Follow-ups" is the count and the last day. Sorting by last follow-up puts people never followed up first. In a select list drizzle prints an outer column as a bare "id", so these subqueries name `"talent"."pool_applicants"."id"` in full.
 - **Email** is optional, stored lower-case, and unique among live people (not archived, not erased).
 - **Recruiting is read, never written.**
   - "Add to applicant pool" reads the careers applicant through `candidateForPool()` in `recruiting/service.ts`.
@@ -85,8 +100,8 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
 ## The list page
 
 - Folder rail, with a count per folder and a client if one is set.
-- Filters in a GET form, so the address holds them: search (name, email, phone, positions), status, consent, source, video resume (has one or not), BSN/RN, available, and archived.
-- Sort by date added, updated, name or status (status sorts in HR's working order, the order of `POOL_STATUSES`). A link to an archived folder shows nobody. The page sizes come from `PagerLinks`.
+- Filters in a GET form, so the address holds them: search (name, email, phone, positions), status, consent, source, video resume (has one or not), system check result (or none yet), BSN/RN, available, and archived.
+- Sort by date added, updated, name, status or last follow-up (status sorts in HR's working order, the order of `POOL_STATUSES`). A link to an archived folder shows nobody. The page sizes come from `PagerLinks`.
 - A table with a Video column, or cards with `?view=cards` ("Video ready" or "No video yet"; no thumbnail, since a preloaded video would request every file). Below tablet width the table stacks.
 - A bulk bar for status and folder add or remove, at most 100 people at a time. Adding to a folder skips (and counts) anyone archived meanwhile; the people being added are locked `FOR SHARE` so an erase cannot slip in between.
 
@@ -94,7 +109,7 @@ HR's pool of people to put forward to clients. It replaces the "ELITE Initial" a
 
 | What | Where |
 |---|---|
-| Unit | `src/modules/talent-pool/{constants,validators,filters}.test.ts` |
+| Unit | `src/modules/talent-pool/{constants,validators,filters,interviews}.test.ts` |
 | Every role and action | `tests/authz/talent-pool-actions.test.ts` and the rows in `tests/authz/matrix.test.ts` |
-| Real Postgres | `tests/integration/talent-pool-schema.test.ts` (checks, unique email, triggers) `tests/integration/talent-pool.test.ts` (actions, list, profile, add from application) and `tests/integration/talent-pool-files.test.ts` (uploads with `FakeStorage`, byte checks, limits, opening, erase) |
-| E2E | `tests/e2e/talent-pool.spec.ts`: HR adds, records consent, sets a status, files in a folder, filters; HR uploads a resume and a video resume, previews and archives; an Executive cannot add |
+| Real Postgres | `tests/integration/talent-pool-schema.test.ts` (checks, unique email, triggers) `tests/integration/talent-pool.test.ts` (actions, list, profile, add from application) `tests/integration/talent-pool-files.test.ts` (uploads with `FakeStorage`, byte checks, limits, opening, erase) and `tests/integration/talent-pool-interviews.test.ts` (times in a zone, outcomes and history, follow-ups, archived and erased people, the day schedule, list columns) |
+| E2E | `tests/e2e/talent-pool.spec.ts`: HR adds, records consent, sets a status, files in a folder, filters; HR uploads a resume and a video resume, previews and archives; HR schedules a system check, records the result and a follow-up and finds it on the interviews page; an Executive cannot add |
