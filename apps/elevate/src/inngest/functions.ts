@@ -26,6 +26,7 @@ import { runPeopleRetention } from "@/modules/people/retention";
 import { runEsignReminders, runEsignSealSweep } from "@/modules/signing/jobs";
 import { runChecklistReminders, runChecklistSync, runSeparations } from "@/modules/onboarding/jobs";
 import { runImportPurge } from "@/modules/imports/jobs";
+import { runPipelineFollowUps } from "@/modules/client-pipeline/jobs";
 import { runCallsDaily } from "@/modules/calls/jobs";
 import { runChatAccessNotices } from "@/modules/chat-access/jobs";
 import { runChatChannelSync, runChatDigest } from "@/modules/messages/jobs";
@@ -388,6 +389,12 @@ export const importPurge = inngest.createFunction(
   async ({ step }) => step.run("purge", () => track("import-purge", () => runImportPurge())),
 );
 
+/** Daily at 6:45 AM in the company time zone: client pipeline follow-up reminders (a follow-up date that has come, a contract waited on too long). */
+export const clientPipelineFollowUps = inngest.createFunction(
+  { id: "client-pipeline-follow-ups", triggers: { cron: `TZ=${DEFAULT_TIMEZONE} 45 6 * * *` } },
+  async ({ step }) => step.run("remind", () => track("client-pipeline-follow-ups", () => runPipelineFollowUps(todayInZone()))),
+);
+
 /** Daily at 3:40 AM Phoenix: bring the automatic team, department and company chat channels in line with ELEVATE's organization. */
 export const chatChannelSync = inngest.createFunction(
   { id: "chat-channel-sync", triggers: { cron: `TZ=${DEFAULT_TIMEZONE} 40 3 * * *` } },
@@ -412,4 +419,4 @@ export const chatAccessNotices = inngest.createFunction(
   async ({ step }) => step.run("notices", () => track("chat-access-notices", () => runChatAccessNotices())),
 );
 
-export const functions = [documentExpiryReminders, credentialReminders, learnAssign, learnRemind, learnSync, learnPurge, anniversaryReminders, documentPendingCleanup, acknowledgmentReminders, dailyDigest, emailSender, leaveExpiry, holidaySync, leaveRequestReminders, attendanceRebuild, missedClockouts, overbreakAlerts, autoStop, selfiePurge, trackerRollup, trackerShotPurge, trackerOfflineAlerts, quietSessionAlerts, evidencePurge, supportSweep, jibbleMirror, jibblePeopleSync, jibbleComparison, jibbleImport, jibbleRepair, jibbleUnmatched, extraHoursReminders, extraHoursWeekly, approvalReminders, approvalSummary, healthCheck, candidateEmailSender, recruitingRetention, esignReminders, esignSealSweep, offboardingSeparations, checklistSync, checklistReminders, earlyReviews, reviewReminders, safevoiceNotify, analyticsNightly, importPurge, chatChannelSync, chatDigest, callsDaily, chatAccessNotices];
+export const functions = [documentExpiryReminders, credentialReminders, learnAssign, learnRemind, learnSync, learnPurge, anniversaryReminders, documentPendingCleanup, acknowledgmentReminders, dailyDigest, emailSender, leaveExpiry, holidaySync, leaveRequestReminders, attendanceRebuild, missedClockouts, overbreakAlerts, autoStop, selfiePurge, trackerRollup, trackerShotPurge, trackerOfflineAlerts, quietSessionAlerts, evidencePurge, supportSweep, jibbleMirror, jibblePeopleSync, jibbleComparison, jibbleImport, jibbleRepair, jibbleUnmatched, extraHoursReminders, extraHoursWeekly, approvalReminders, approvalSummary, healthCheck, candidateEmailSender, recruitingRetention, esignReminders, esignSealSweep, offboardingSeparations, checklistSync, checklistReminders, earlyReviews, reviewReminders, safevoiceNotify, analyticsNightly, importPurge, clientPipelineFollowUps, chatChannelSync, chatDigest, callsDaily, chatAccessNotices];

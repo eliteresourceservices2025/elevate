@@ -311,3 +311,8 @@ Fill in before go-live: developer, Jibble support, the host (Vercel), Supabase s
 ## Project boards jobs
 
 - No jobs of their own. The daily `acknowledgment-reminders` run also tells assignees that a task is due tomorrow (once per due date). The daily `evidence-purge` run also deletes card uploads never finished after a day. If either stops, boards keep working; people just miss the reminder.
+
+## Client pipeline jobs and import
+
+- **Client pipeline follow-up reminders** (`client-pipeline-follow-ups`, daily 6:45 AM Arizona): tells whoever set a deal's follow-up date when it arrives (once per date; every editor if that person lost access), and tells whoever recorded "Waiting for contract" once it has waited more than 7 days with no date. If it stops, the page still shows "needs follow-up" on those deals; nothing else depends on it.
+- **The sheet import** (Client pipeline, Import the spreadsheet): a preview changes nothing; Import adds everything in one go or nothing. A wrong import is undone from the same page (Undo archives what it added). Previews nobody finished are wiped after 14 days by the daily `import-purge` run.

@@ -213,6 +213,20 @@ export async function createImportedOpening(tx: Executor, actor: { id: string; e
   return o.id;
 }
 
+/**
+ * A DRAFT job opening made from a signed client pipeline deal (owner decision 2026-12-04: Executives may press it too, under
+ * `clientpipeline.edit`, checked by the caller). Only a draft: HR or a Recruiter reviews and publishes it in Recruiting as usual.
+ */
+export async function createDraftOpeningFromPipeline(tx: Executor, actor: { id: string; email: string }, input: { title: string; description: string; clientId: string | null; dealId: string }): Promise<string> {
+  const title = input.title.trim().slice(0, 120) || "New opening";
+  const [o] = await tx
+    .insert(jobOpenings)
+    .values({ title, slug: await freeSlug(tx, title), description: input.description.trim().slice(0, 8000) || title, location: "Remote", clientId: input.clientId, status: "draft", createdBy: actor.id })
+    .returning({ id: jobOpenings.id });
+  await writeAudit({ actor, action: "recruiting.opening_create", targetType: "job_opening", targetId: o.id, after: { via: "client_pipeline", dealId: input.dealId } }, tx);
+  return o.id;
+}
+
 export type ImportedApplication = {
   openingId: string;
   email: string;

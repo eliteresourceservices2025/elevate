@@ -236,6 +236,10 @@ const EXPECTED: Record<string, string> = {
   "invoices.manage_rates": "A A - - A -",
   "invoices.manage": "A A - - A -",
   "invoices.delete": "A A - - A -",
+  // Client pipeline (owner decisions 2026-12-04): prospects and VA deals, Executive, HR Admin and Super Admin only.
+  "clientpipeline.view": "A A - - A -",
+  "clientpipeline.edit": "A A - - A -",
+  "clientpipeline.import": "A A - - A -",
 };
 
 const SCOPE_CODE: Record<string, Scope | null> = { A: "all", T: "team", O: "own", "-": null };

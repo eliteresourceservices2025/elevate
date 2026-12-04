@@ -73,6 +73,7 @@ Access is decided by role plus scope: every permission is limited to **own** rec
 | Safe Voice cases | Designated handlers only | Designated handlers only | — | — | Counts only | Submit, follow up by case code |
 | Assets | All | All | Team (view) | — | — | Own |
 | People analytics | All | All | Team | Hiring only | All (read-only) | — |
+| Client pipeline (prospects, VA deals, follow-ups, sheet import) | All | All | — | — | All | — |
 | Settings, roles, audit log | All | Policies and templates | — | — | — | — |
 
 **Rules the code enforces**
