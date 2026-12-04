@@ -1,0 +1,80 @@
+# Applicant pool (talent pool)
+
+HR's pool of people to put forward to clients. It replaces the "ELITE Initial" and "ELITE Applicant Sheet" spreadsheets and the Google Drive folders HR used before. Design: `docs/superpowers/specs/2026-12-04-applicant-pool-design.md`. Build order: six phases, each with its own plan in `docs/superpowers/plans/`.
+
+**Built (phase 1, 2026-12-04):** people, statuses with history, consent, folders, the list page (`/talent-pool`) and the profile (`/talent-pool/[id]`), archive and restore, erase for a privacy request, and "Add to applicant pool" from a careers application.
+
+**Still to come:** resume and video files (phase 2), interview and system-check tracking with follow-ups (phase 3), client share links (phase 4), import from the old sheets (phase 5), and the daily job with the retention switch (phase 6).
+
+## Where things live
+
+- Module: `apps/elevate/src/modules/talent-pool/`
+  - `constants.ts` holds the statuses, sources, consent methods, `consentState()` and the limits.
+  - `schema.ts` defines four tables in the `talent` schema: `pool_applicants`, `pool_status_history`, `pool_folders` and `pool_folder_members`.
+  - `validators.ts`.
+  - `service.ts` is server-only: the applicant lock, the in-transaction status change and the audit shape.
+  - `actions.ts`.
+  - `filters.ts` parses the list address.
+  - `queries.ts`.
+  - `components/`.
+- Migrations:
+  - `0187_talent_pool.sql` creates the tables, checks and indexes.
+  - `0188_talent_pool_guards.sql` adds triggers. `talent.pool_keep()` refuses deletes and id changes on applicants, folders and memberships. History is append-only through `talent.reject_change()`.
+- Pages: `src/app/(app)/talent-pool/page.tsx` and `[id]/page.tsx`. The menu item is "Applicant pool" under Recruiting.
+
+## Access
+
+| Action | Who |
+|---|---|
+| `pool.view` | Super Admin, HR Admin, Recruiter, Executive (read-only) |
+| `pool.manage` (add, edit, status, consent, folders, archive) | Super Admin, HR Admin, Recruiter |
+| `pool.interview` (phase 3) | Super Admin, HR Admin, Recruiter |
+| `pool.share` (phase 4) | Super Admin, HR Admin, Recruiter |
+| `pool.import` (phase 5) | Super Admin, HR Admin |
+| `pool.erase` | Super Admin, HR Admin |
+
+"Add to applicant pool" on a careers application also needs `recruiting.view`.
+
+## Rules
+
+- **Consent before sharing.**
+  - HR ticks that the person agreed, and picks how (phone, email, chat, in person, careers form) and the day. That day must be no more than 1 day ahead and no more than 12 months back. It is stored at 12:00 UTC so the day reads the same in Arizona and Manila.
+  - Consent lasts `POOL_MONTHS` (12) months. Counsel is to confirm the length.
+  - A database check keeps the consent columns all filled or all empty.
+  - Nobody can be shared with a client without valid consent (enforced from phase 4). Imported people get no consent.
+- **Statuses.** HR's six are Active pool, Pending VR, Pending portfolio, Pending system check, Application withdrew and Failed client interview. Hired and Not qualified are added for the old sheets' tabs. Every change writes a `pool_status_history` row, which is append-only. A bulk change skips people who already have the status.
+- **Nothing is hard-deleted.**
+  - Archive hides a person and restore brings them back.
+  - Removing a folder archives it.
+  - Taking someone out of a folder sets `removed_at`.
+  - **Erase** (privacy request, HR and Super Admin, type ERASE) works like this:
+    - It blanks the name (to "Removed applicant"), contact details, notes and consent, and ends folder memberships.
+    - It sets `anonymized_at`. An erased person is a 404 everywhere.
+    - The status history stays, with no name.
+- **Email** is optional, stored lower-case, and unique among live people (not archived, not erased).
+- **Recruiting is read, never written.**
+  - "Add to applicant pool" reads the careers applicant through `candidateForPool()` in `recruiting/service.ts`.
+  - It copies the name, email, phone and opening title with source "Careers page" and status Pending VR.
+  - It copies a careers-form "keep my details" tick as consent (method `careers_form`), but only while that consent is still within 12 months and before the careers pool expiry.
+  - If the person is already in the pool (same careers record or same email), their existing record opens instead. An advisory lock stops a double click from making two records.
+  - Recruiting's old `in_pool` flag is untouched. Folding it in is a later clean-up.
+- **Audit rows** carry ids, status values, consent method and date, and which fields are filled ("set" or "empty"). They never carry names, contact details or notes.
+- **Pay** is a free-text "rate discussed" note only. Nothing computes pay.
+- **Fake data only.** The real HR sheets never go in the repo, tests or a development database.
+
+## The list page
+
+- Folder rail, with a count per folder and a client if one is set.
+- Filters in a GET form, so the address holds them: search (name, email, phone, positions), status, consent, source, BSN/RN, available, and archived.
+- Sort by date added, updated, name or status. The page sizes come from `PagerLinks`.
+- A table, or cards with `?view=cards`. Below tablet width the table stacks.
+- A bulk bar for status and folder add or remove, at most 100 people at a time.
+
+## Tests
+
+| What | Where |
+|---|---|
+| Unit | `src/modules/talent-pool/{constants,validators,filters}.test.ts` |
+| Every role and action | `tests/authz/talent-pool-actions.test.ts` and the rows in `tests/authz/matrix.test.ts` |
+| Real Postgres | `tests/integration/talent-pool-schema.test.ts` (checks, unique email, triggers) and `tests/integration/talent-pool.test.ts` (actions, list, profile, add from application) |
+| E2E | `tests/e2e/talent-pool.spec.ts`: HR adds, records consent, sets a status, files in a folder, filters; an Executive cannot add |
