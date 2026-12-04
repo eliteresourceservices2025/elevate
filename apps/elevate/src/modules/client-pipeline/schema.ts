@@ -29,6 +29,8 @@ export const clientProspects = ops
       industry: text("industry"),
       /** IANA zone of the client (schedules show it once they become a real client). */
       timeZone: text("time_zone"),
+      /** How many VAs the client needs in all, typed by the executives (halves: 1 = 0.5 VA). Separate from each deal's own count. */
+      vasNeededHalves: smallint("vas_needed_halves"),
       notesEnc: text("notes_enc"),
       /** The real client in People > Clients, once linked or created at Placed. */
       clientId: uuid("client_id").references(() => clients.id),
@@ -45,6 +47,7 @@ export const clientProspects = ops
       uniqueIndex("client_prospects_name_idx").on(sql`lower(${t.businessName})`).where(sql`${t.archivedAt} is null`),
       uniqueIndex("client_prospects_client_idx").on(t.clientId).where(sql`${t.archivedAt} is null and ${t.clientId} is not null`),
       index("client_prospects_industry_idx").on(t.industry),
+      check("client_prospects_vas_needed_chk", sql`${t.vasNeededHalves} is null or ${t.vasNeededHalves} between 1 and 2000`),
     ],
   )
   .enableRLS();

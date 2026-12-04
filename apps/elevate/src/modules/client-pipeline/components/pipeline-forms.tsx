@@ -26,8 +26,8 @@ export function NoteField({ id, label, value, onChange, rows = 3 }: { id: string
   );
 }
 
-export type ProspectValues = { businessName: string; contactName: string; address: string; phone: string; email: string; website: string; industry: string; timeZone: string; notes: string };
-const EMPTY_PROSPECT: ProspectValues = { businessName: "", contactName: "", address: "", phone: "", email: "", website: "", industry: "", timeZone: "", notes: "" };
+export type ProspectValues = { businessName: string; contactName: string; address: string; phone: string; email: string; website: string; industry: string; timeZone: string; vasNeeded: string; notes: string };
+const EMPTY_PROSPECT: ProspectValues = { businessName: "", contactName: "", address: "", phone: "", email: "", website: "", industry: "", timeZone: "", vasNeeded: "", notes: "" };
 
 function ProspectForm({ prospectId, initial, timeZones, industries }: { prospectId?: string; initial?: ProspectValues; timeZones: readonly string[]; industries: readonly string[] }) {
   const router = useRouter();
@@ -76,6 +76,7 @@ function ProspectForm({ prospectId, initial, timeZones, industries }: { prospect
         </datalist>
       </div>
       <TimeZonePicker id="cp-zone" value={v.timeZone} onChange={(timeZone) => setV({ ...v, timeZone })} options={timeZones} />
+      <TextField id="cp-vas-needed" label="How many VAs needed" value={v.vasNeeded} onChange={set("vasNeeded")} inputMode="decimal" hint="For the whole client. A whole number or a half; leave empty if not known yet." />
       <NoteField id="cp-notes" label="Notes" value={v.notes} onChange={(notes) => setV({ ...v, notes })} />
 
       {!prospectId ? (
@@ -88,7 +89,7 @@ function ProspectForm({ prospectId, initial, timeZones, industries }: { prospect
           {withDeal ? (
             <div className="grid gap-3 sm:grid-cols-2">
               <TextField id="cp-role" label="Role" value={deal.roleTitle} onChange={(e) => setDeal({ ...deal, roleTitle: e.target.value })} required maxLength={120} placeholder="Medical VA, full time" />
-              <TextField id="cp-vas" label="How many VAs needed" value={deal.vaCount} onChange={(e) => setDeal({ ...deal, vaCount: e.target.value })} required inputMode="decimal" hint="A whole number or a half, like 0.5 for part time." />
+              <TextField id="cp-vas" label="VAs for this request" value={deal.vaCount} onChange={(e) => setDeal({ ...deal, vaCount: e.target.value })} required inputMode="decimal" hint="A whole number or a half, like 0.5 for part time." />
               <SelectField id="cp-status" label="Status" value={deal.status} onChange={(e) => setDeal({ ...deal, status: e.target.value as DealStatus })}>
                 {DEAL_STATUSES.filter((s) => s !== "placed").map((s) => (
                   <option key={s} value={s}>
@@ -143,7 +144,7 @@ function DealForm({ prospectId, dealId, initial }: { prospectId: string; dealId?
       }}
     >
       <TextField id="cd-role" label="Role" value={v.roleTitle} onChange={(e) => setV({ ...v, roleTitle: e.target.value })} required maxLength={120} placeholder="Medical VA, full time" />
-      <TextField id="cd-vas" label="How many VAs needed" value={v.vaCount} onChange={(e) => setV({ ...v, vaCount: e.target.value })} required inputMode="decimal" hint="A whole number or a half, like 0.5 for part time." />
+      <TextField id="cd-vas" label="VAs for this request" value={v.vaCount} onChange={(e) => setV({ ...v, vaCount: e.target.value })} required inputMode="decimal" hint="A whole number or a half, like 0.5 for part time." />
       <TextField id="cd-start" label="Expected start date" type="date" value={v.expectedStartDate} onChange={(e) => setV({ ...v, expectedStartDate: e.target.value })} />
       <TextField id="cd-follow" label="Next follow-up" type="date" value={v.nextFollowUpDate} onChange={(e) => setV({ ...v, nextFollowUpDate: e.target.value })} hint="You get a reminder in ELEVATE on that day." />
       {!dealId ? (

@@ -55,6 +55,8 @@ export type ProspectInput = {
   website: string | null;
   industry: string | null;
   timeZone: string | null;
+  /** Halves (1 = 0.5 VA); null when not given. */
+  vasNeeded: number | null;
   notes: string | null;
 };
 
@@ -80,27 +82,28 @@ const nameTaken = (error: unknown) => {
 
 export async function createProspectIn(tx: Tx, actor: Actor, input: ProspectInput, importBatchId: string | null = null): Promise<string> {
   const id = randomUUID();
-  const { notes, ...plain } = input;
+  const { notes, vasNeeded, ...plain } = input;
   try {
-    await tx.insert(clientProspects).values({ id, ...plain, notesEnc: seal(notes, prospectNotesContext(id)), importBatchId, createdBy: actor.id, updatedBy: actor.id });
+    await tx.insert(clientProspects).values({ id, ...plain, vasNeededHalves: vasNeeded, notesEnc: seal(notes, prospectNotesContext(id)), importBatchId, createdBy: actor.id, updatedBy: actor.id });
   } catch (error) {
     throw nameTaken(error);
   }
-  await writeAudit({ actor, action: "clientpipeline.prospect_create", targetType: "client_prospect", targetId: id, after: { fields: PLAIN_FIELDS.filter((f) => plain[f] !== null), notes: Boolean(notes), importBatchId } }, tx);
+  await writeAudit({ actor, action: "clientpipeline.prospect_create", targetType: "client_prospect", targetId: id, after: { fields: PLAIN_FIELDS.filter((f) => plain[f] !== null), vasNeeded, notes: Boolean(notes), importBatchId } }, tx);
   return id;
 }
 
 export async function updateProspectIn(tx: Tx, actor: Actor, prospectId: string, input: ProspectInput): Promise<void> {
   const before = await lockProspect(tx, prospectId);
-  const { notes, ...plain } = input;
+  const { notes, vasNeeded, ...plain } = input;
   const changed: string[] = PLAIN_FIELDS.filter((f) => (before[f] ?? null) !== plain[f]);
+  if ((before.vasNeededHalves ?? null) !== vasNeeded) changed.push("vasNeeded");
   const oldNotes = open(before.notesEnc, prospectNotesContext(prospectId));
   if ((oldNotes ?? null) !== (notes?.trim() || null)) changed.push("notes");
   if (changed.length === 0) return;
   try {
     await tx
       .update(clientProspects)
-      .set({ ...plain, notesEnc: seal(notes, prospectNotesContext(prospectId)), updatedBy: actor.id, updatedAt: new Date() })
+      .set({ ...plain, vasNeededHalves: vasNeeded, notesEnc: seal(notes, prospectNotesContext(prospectId)), updatedBy: actor.id, updatedAt: new Date() })
       .where(eq(clientProspects.id, prospectId));
   } catch (error) {
     throw nameTaken(error);

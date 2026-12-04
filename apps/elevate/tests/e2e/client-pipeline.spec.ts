@@ -25,10 +25,12 @@ test("a client deal moves from first meeting to placed", async ({ browser }) => 
   await page.getByRole("combobox", { name: "Search time zones" }).fill("America/Phoenix");
   await page.getByRole("option", { name: "America/Phoenix" }).first().click();
   await page.getByLabel("Role").fill("Medical VA, full time");
-  await page.getByLabel("How many VAs needed").fill("1.5");
+  await page.getByLabel("How many VAs needed").fill("3");
+  await page.getByLabel("VAs for this request").fill("1.5");
   await page.getByRole("dialog").getByRole("button", { name: "Add client" }).click();
   await page.waitForURL(/\/client-pipeline\/[0-9a-f-]{36}$/, slow);
   await expect(page.getByRole("heading", { name: business, level: 1 })).toBeVisible(slow);
+  await expect(page.getByText("3 VAs needed")).toBeVisible();
 
   // Waiting for contract, with a note that shows when someone points at the status.
   await page.getByRole("button", { name: "Change status" }).first().click();

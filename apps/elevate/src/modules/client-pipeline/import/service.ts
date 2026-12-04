@@ -97,7 +97,7 @@ export async function applyPipelineImportIn(actor: Actor, batchId: string, fixes
           .where(and(sql`lower(${clientProspects.businessName}) = ${key}`, isNull(clientProspects.archivedAt)));
         if (found) prospectId = found.id;
         else {
-          prospectId = await createProspectIn(tx, actor, { businessName: r.businessName, contactName: null, address: null, phone: null, email: null, website: null, industry: null, timeZone: null, notes: null }, batchId);
+          prospectId = await createProspectIn(tx, actor, { businessName: r.businessName, contactName: null, address: null, phone: null, email: null, website: null, industry: null, timeZone: null, vasNeeded: null, notes: null }, batchId);
           prospectsCreated += 1;
         }
         prospectIds.set(key, prospectId);

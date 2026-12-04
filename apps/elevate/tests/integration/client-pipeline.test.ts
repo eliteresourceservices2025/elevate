@@ -85,6 +85,20 @@ describe("prospects and deals", () => {
     expect(history).toHaveLength(1);
     const view = await as(exec, () => getProspect(prospectId));
     expect(view?.prospect.notes).toBe("Prefers calls after 2 PM");
+    expect(view?.prospect.vasNeeded).toBeNull();
+  });
+
+  it("keeps the VAs needed typed on the client, apart from the deals' counts", async () => {
+    const { prospectId, name } = await newProspect({ vasNeeded: "4.5" });
+    const [p] = await rows<{ vas_needed_halves: number }>(sql`select vas_needed_halves from ops.client_prospects where id = ${prospectId}`);
+    expect(p.vas_needed_halves).toBe(9);
+    let view = await as(exec, () => getProspect(prospectId));
+    expect(view?.prospect).toMatchObject({ vasNeeded: "4.5", vasOnOpenDeals: "1" });
+    ok(await as(hr, () => actions.updateProspect({ prospectId, businessName: name, timeZone: "America/Chicago", vasNeeded: "" })));
+    view = await as(exec, () => getProspect(prospectId));
+    expect(view?.prospect.vasNeeded).toBeNull();
+    const [audit] = await rows<{ after: { changed: string[] } }>(sql`select after from ops.audit_log where action = 'clientpipeline.prospect_update' and target_id = ${prospectId}`);
+    expect(audit.after.changed).toContain("vasNeeded");
   });
 
   it("refuses a second live prospect with the same name", async () => {

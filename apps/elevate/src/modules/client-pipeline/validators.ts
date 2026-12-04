@@ -73,6 +73,8 @@ export const prospectFields = z.object({
   website,
   industry: optionalText(80),
   timeZone,
+  /** How many VAs the client needs in all (optional), in halves like a deal's count. */
+  vasNeeded: z.preprocess(blankToNull, vaCount.nullable()),
   notes: note,
 });
 export const createProspectSchema = prospectFields.extend({

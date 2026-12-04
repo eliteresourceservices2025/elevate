@@ -28,6 +28,11 @@ describe("prospect form", () => {
     expect(v.contactName).toBeNull();
     expect(v.website).toBe("https://alturo.com");
     expect(v.timeZone).toBeNull();
+    expect(v.vasNeeded).toBeNull();
+  });
+  it("reads the client's VAs needed as halves, and refuses a range", () => {
+    expect(prospectFields.parse({ businessName: "X", vasNeeded: "2.5" }).vasNeeded).toBe(5);
+    expect(prospectFields.safeParse({ businessName: "X", vasNeeded: "3-2" }).success).toBe(false);
   });
   it("refuses a non-web address and a bad zone", () => {
     expect(prospectFields.safeParse({ businessName: "X", website: "javascript:alert(1)" }).success).toBe(false);

@@ -2,14 +2,15 @@
 
 Prospective and current clients, and where each VA-staffing deal stands. Replaces the executives' Google Sheet (owner request
 2026-12-04). Pages: `/client-pipeline` (summary, table or board), `/client-pipeline/[id]` (one client), `/client-pipeline/import`
-(the one-time sheet import). Code: `apps/elevate/src/modules/client-pipeline/`. Migration `0187_client_pipeline.sql`.
+(the one-time sheet import). Code: `apps/elevate/src/modules/client-pipeline/`. Migrations `0187_client_pipeline.sql`, `0188_client_prospect_vas_needed.sql`.
 
 ## Decisions made with the owner (2026-12-04)
 
 - **Who:** Executive, HR Admin and Super Admin, all scope (`clientpipeline.view`, `.edit`, `.import`). Nobody else sees the page or menu item.
 - **Shape:** a **prospect** (the business: name, contact person, address, number, email, website, industry, client time zone, notes)
   has one or more **deals** (a request: role, how many VAs in halves, expected start, next follow-up, status).
-  "VAs needed" on a client is the sum of its open deals (not a separate number that could disagree).
+  "How many VAs needed" on a client is typed by the executives (optional, whole numbers or halves; owner decision 2026-12-04,
+  migration 0188). Each deal keeps its own "VAs for this request"; the client page shows the open deals' total beside the typed number.
 - **Statuses:** Initial meeting, Contract sent, Waiting for contract, Contract signed, Interviewing, Placed, No longer interested.
   Any move is allowed (backwards and reopening too); each change is a history row with the day it happened (never in the future).
   The note of a Waiting for contract status shows on hover, focus or tap of the status chip.

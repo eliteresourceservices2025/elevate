@@ -1317,6 +1317,13 @@
       "when": 1796405110202,
       "tag": "0187_client_pipeline",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1796408540530,
+      "tag": "0188_client_prospect_vas_needed",
+      "breakpoints": true
     }
   ]
 }

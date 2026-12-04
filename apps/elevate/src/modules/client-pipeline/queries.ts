@@ -288,7 +288,10 @@ export async function getProspect(prospectId: string) {
       industry: p.industry,
       timeZone: p.timeZone,
       notes: open(p.notesEnc, prospectNotesContext(p.id)),
-      vasNeeded: formatVaHalves(raw.filter((d) => !CLOSED_STATUSES.includes(d.status as DealStatus)).reduce((n, d) => n + d.vaHalves, 0)),
+      /** Typed on the client by the executives (null when not given). */
+      vasNeeded: p.vasNeededHalves === null ? null : formatVaHalves(p.vasNeededHalves),
+      /** The sum of the open deals' counts, shown beside the typed number. */
+      vasOnOpenDeals: formatVaHalves(raw.filter((d) => !CLOSED_STATUSES.includes(d.status as DealStatus)).reduce((n, d) => n + d.vaHalves, 0)),
       client,
     },
     deals,

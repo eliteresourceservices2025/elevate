@@ -37,14 +37,14 @@ export default async function ProspectPage({ params }: PageProps<"/client-pipeli
     <PageContainer width="wide">
       <PageHeader
         title={p.businessName}
-        description={[p.industry, p.timeZone, `${p.vasNeeded} ${p.vasNeeded === "1" ? "VA" : "VAs"} needed on open deals`].filter(Boolean).join(" · ")}
+        description={[p.industry, p.timeZone, p.vasNeeded ? `${p.vasNeeded} ${p.vasNeeded === "1" ? "VA" : "VAs"} needed` : null].filter(Boolean).join(" · ")}
         breadcrumbs={[{ label: "Client pipeline", href: "/client-pipeline" }, { label: p.businessName }]}
         actions={
           <>
             <ArchiveProspectButton prospectId={p.id} businessName={p.businessName} />
             <EditProspectDialog
               prospectId={p.id}
-              initial={{ businessName: p.businessName, contactName: p.contactName ?? "", address: p.address ?? "", phone: p.phone ?? "", email: p.email ?? "", website: p.website ?? "", industry: p.industry ?? "", timeZone: p.timeZone ?? "", notes: p.notes ?? "" }}
+              initial={{ businessName: p.businessName, contactName: p.contactName ?? "", address: p.address ?? "", phone: p.phone ?? "", email: p.email ?? "", website: p.website ?? "", industry: p.industry ?? "", timeZone: p.timeZone ?? "", vasNeeded: p.vasNeeded ?? "", notes: p.notes ?? "" }}
               timeZones={timeZones}
               industries={[]}
             />
@@ -66,6 +66,10 @@ export default async function ProspectPage({ params }: PageProps<"/client-pipeli
             ) : null}
           </Detail>
           <Detail label="Address">{p.address}</Detail>
+          <Detail label="How many VAs needed">
+            {p.vasNeeded ?? <span className="text-muted-foreground">Not given</span>}
+            <span className="block text-xs text-muted-foreground">{p.vasOnOpenDeals} on open deals</span>
+          </Detail>
           <Detail label="Client in People">
             <span className="flex flex-wrap items-center gap-2">
               {p.client ? p.client.name : <span className="text-muted-foreground">Not linked yet</span>}
