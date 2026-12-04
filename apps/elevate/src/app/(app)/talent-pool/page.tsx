@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { ApplicantForm } from "@/modules/talent-pool/components/applicant-form";
 import { ArchiveFolderButton, FolderForm } from "@/modules/talent-pool/components/folder-forms";
 import { PoolBulkBar } from "@/modules/talent-pool/components/pool-bulk-bar";
-import { ConsentBadge, OutcomeBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
+import { ConsentBadge, PassedChecksBadge, PoolStatusBadge } from "@/modules/talent-pool/components/status-badge";
 import { POOL_SOURCES, POOL_SOURCE_LABELS, POOL_STATUSES, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
 import { DEFAULT_DIR, isFiltering, parsePoolFilters, poolFiltersToQuery, type PoolFilters, type PoolSort } from "@/modules/talent-pool/filters";
 import { listClientChoices, listPoolApplicants, type PoolRow } from "@/modules/talent-pool/queries";
@@ -174,12 +174,10 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                   <option value="yes">Has a video</option>
                   <option value="no">No video yet</option>
                 </SelectField>
-                <SelectField id="tp-sc" name="sc" label="System check" defaultValue={filters.sc ?? ""}>
+                <SelectField id="tp-sc" name="sc" label="Interview and system check" defaultValue={filters.sc ?? ""}>
                   <option value="">Any</option>
                   <option value="pass">Passed</option>
-                  <option value="needs_upgrade">Needs an upgrade</option>
-                  <option value="mac">Uses a Mac</option>
-                  <option value="none">No result yet</option>
+                  <option value="none">Not yet</option>
                 </SelectField>
                 <label htmlFor="tp-bsn" className="flex items-center gap-2 self-end pb-2 text-sm">
                   <input id="tp-bsn" name="bsn" type="checkbox" value="1" defaultChecked={filters.bsnRn} className="size-4 accent-primary" />
@@ -275,7 +273,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                     Status
                   </SortHead>
                   <TableHead>Video</TableHead>
-                  <TableHead>System check</TableHead>
+                  <TableHead>Interview and SC</TableHead>
                   <SortHead filters={filters} sort="followup">
                     Follow-ups
                   </SortHead>
@@ -309,7 +307,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                       <PoolStatusBadge status={r.status} />
                     </TableCell>
                     <TableCell label="Video">{r.hasVideo ? "Yes" : <span className="text-muted-foreground">No</span>}</TableCell>
-                    <TableCell label="System check">{r.scResult ? <OutcomeBadge outcome={r.scResult} /> : <span className="text-muted-foreground">-</span>}</TableCell>
+                    <TableCell label="Interview and SC">{r.passedChecks ? <PassedChecksBadge /> : <span className="text-muted-foreground">Not yet</span>}</TableCell>
                     <TableCell label="Follow-ups" className="whitespace-nowrap">
                       {r.followUpCount ? (
                         <>

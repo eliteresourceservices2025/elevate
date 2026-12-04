@@ -53,3 +53,8 @@ export function ShareStateBadge({ state }: { state: ShareState }) {
 export function DecisionBadge({ decision }: { decision: ShareDecision }) {
   return <StatusChip tone={decision === "interview" ? "success" : "neutral"}>{SHARE_DECISION_LABELS[decision]}</StatusChip>;
 }
+
+/** Passed the initial interview and system check (they reached Active pool). */
+export function PassedChecksBadge() {
+  return <StatusChip tone="success">Passed</StatusChip>;
+}

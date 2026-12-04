@@ -18,8 +18,8 @@ export type PoolFilters = {
   available: "yes" | "no" | "unknown" | null;
   /** Has an active video resume, or not. */
   vr: "yes" | "no" | null;
-  /** The latest system check result, or none yet. */
-  sc: "pass" | "needs_upgrade" | "mac" | "none" | null;
+  /** Passed the initial interview and system check (ever reached Active pool), or not yet. */
+  sc: "pass" | "none" | null;
   /** Show the archived people instead of the live ones. */
   archived: boolean;
   sort: PoolSort;
@@ -53,7 +53,7 @@ export function parsePoolFilters(raw: Record<string, unknown>): PoolFilters {
     bsnRn: first(raw.bsn) === "1",
     available: available === "yes" || available === "no" || available === "unknown" ? available : null,
     vr: vr === "yes" || vr === "no" ? vr : null,
-    sc: sc === "pass" || sc === "needs_upgrade" || sc === "mac" || sc === "none" ? sc : null,
+    sc: sc === "pass" || sc === "none" ? sc : null,
     archived: first(raw.archived) === "1",
     sort,
     dir: dir === "asc" || dir === "desc" ? dir : DEFAULT_DIR[sort],

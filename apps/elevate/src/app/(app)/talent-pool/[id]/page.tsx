@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarPlus, MessageSquarePlus, Pencil, ShieldCheck } from "lucide-react";
+import { CalendarPlus, CircleCheck, MessageSquarePlus, Pencil, ShieldCheck } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
@@ -14,10 +14,10 @@ import { EventForm, FollowUpForm } from "@/modules/talent-pool/components/interv
 import { EventList, FollowUpList } from "@/modules/talent-pool/components/interview-list";
 import { PoolFiles } from "@/modules/talent-pool/components/pool-files";
 import { listApplicantInterviews } from "@/modules/talent-pool/interview-queries";
-import { ArchiveButton, ConsentForm, EraseForm, FolderPicker, StatusForm, WithdrawConsentButton } from "@/modules/talent-pool/components/profile-controls";
-import { ConsentBadge, DecisionBadge, PoolStatusBadge, ShareStateBadge } from "@/modules/talent-pool/components/status-badge";
+import { ArchiveButton, ConsentForm, EraseForm, FolderPicker, PassedChecksForm, StatusForm, WithdrawConsentButton } from "@/modules/talent-pool/components/profile-controls";
+import { ConsentBadge, DecisionBadge, PassedChecksBadge, PoolStatusBadge, ShareStateBadge } from "@/modules/talent-pool/components/status-badge";
 import { sharesForApplicant } from "@/modules/talent-pool/share-queries";
-import { CONSENT_METHOD_LABELS, POOL_SOURCE_LABELS, POOL_STATUS_LABELS } from "@/modules/talent-pool/constants";
+import { CONSENT_METHOD_LABELS, PASSED_CHECKS_LABEL, POOL_SOURCE_LABELS, POOL_STATUS_LABELS, passedChecks } from "@/modules/talent-pool/constants";
 import { getPoolApplicant } from "@/modules/talent-pool/queries";
 
 export const metadata: Metadata = { title: "Applicant" };
@@ -57,6 +57,7 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
   const shares = await sharesForApplicant(id);
   // The consent date picker stops at the viewer's own today (their time zone, CLAUDE.md rule 8).
   const today = formatInZone(new Date(), viewerZone, "yyyy-MM-dd");
+  const passed = passedChecks(a.status, history, { at: a.createdAt, byName: a.createdByName });
 
   return (
     <PageContainer width="wide">
@@ -120,15 +121,36 @@ export default async function PoolApplicantPage({ params, searchParams }: PagePr
           </Section>
 
           <Section
-            title="Interviews and system checks"
+            title="Interviews and system check"
             actions={
               canTrack ? (
-                <FormDialog label="Schedule" icon={<CalendarPlus aria-hidden />} triggerSize="sm" title="Schedule an interview or system check" size="lg">
+                <FormDialog label="Schedule an interview" icon={<CalendarPlus aria-hidden />} variant="outline" triggerSize="sm" title="Schedule an interview" size="lg">
                   <EventForm applicantId={a.id} interviewers={tracking.interviewers} clients={tracking.clients} zoneLabel={viewerZone} />
                 </FormDialog>
               ) : null
             }
           >
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
+              {passed ? (
+                <>
+                  <PassedChecksBadge />
+                  <span>
+                    {PASSED_CHECKS_LABEL} · {day(passed.at)}
+                    {passed.byName ? ` by ${passed.byName}` : ""}
+                    {passed.note ? ` · ${passed.note}` : ""}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-muted-foreground">Not yet: {PASSED_CHECKS_LABEL.toLowerCase()}.</span>
+                  {canManage && !a.archived ? (
+                    <FormDialog label={PASSED_CHECKS_LABEL} icon={<CircleCheck aria-hidden />} triggerSize="sm" title={PASSED_CHECKS_LABEL}>
+                      <PassedChecksForm applicantId={a.id} />
+                    </FormDialog>
+                  ) : null}
+                </>
+              )}
+            </div>
             <EventList applicantId={a.id} events={tracking.events} zone={viewerZone} canEdit={canTrack} interviewers={tracking.interviewers} clients={tracking.clients} />
           </Section>
 

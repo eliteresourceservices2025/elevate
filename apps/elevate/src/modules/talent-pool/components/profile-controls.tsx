@@ -32,10 +32,35 @@ export function StatusForm({ applicantId, current }: { applicantId: string; curr
           </option>
         ))}
       </SelectField>
+      {status === "active_pool" ? <p className="text-sm text-muted-foreground">Active pool means they passed the initial interview and system check. This records it.</p> : null}
       <TextField id="status-note" label="Note (optional)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Passed the client interview" />
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>
           Save status
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** HR marks that the person passed the initial interview and system check: this moves them to Active pool (kept in the status history). */
+export function PassedChecksForm({ applicantId }: { applicantId: string }) {
+  const dialog = useFormDialog();
+  const { run, pending } = useRun();
+  const [note, setNote] = useState("");
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => setApplicantStatus({ applicantId, status: "active_pool", note }), `Marked passed. Status set to ${POOL_STATUS_LABELS.active_pool}`, () => void dialog?.close(true));
+      }}
+    >
+      <p className="text-sm">This moves them to {POOL_STATUS_LABELS.active_pool}. It is kept in the status history with your name and the date.</p>
+      <TextField id="passed-note" label="Remark (optional)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internet 50 Mbps, headset ready" />
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending}>
+          Mark as passed
         </Button>
       </div>
     </form>

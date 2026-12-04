@@ -131,7 +131,7 @@ test("HR uploads a resume and a video resume, previews them and archives the res
   await expect(hr.getByRole("region", { name: "Files" }).getByText("No resume yet.")).toBeVisible(slow);
 });
 
-test("HR schedules a system check, records the result and a follow-up, and finds it on the interviews page", async ({ browser }) => {
+test("HR schedules an initial interview, records the result and a follow-up, marks the person passed (Active pool), and finds it on the interviews page", async ({ browser }) => {
   test.setTimeout(300_000);
   const slow = { timeout: 30_000 };
   const stamp = Date.now();
@@ -150,15 +150,16 @@ test("HR schedules a system check, records the result and a follow-up, and finds
   await hr.getByRole("link", { name }).first().click();
   await hr.waitForURL(/\/talent-pool\/[0-9a-f-]{36}/, slow);
 
-  // Schedule a system check
-  const checks = hr.getByRole("region", { name: "Interviews and system checks" });
-  await expect(checks.getByText("No interviews or system checks yet.")).toBeVisible(slow);
-  await checks.getByRole("button", { name: "Schedule" }).click();
+  // Schedule the initial interview (system checks are no longer scheduled)
+  const checks = hr.getByRole("region", { name: "Interviews and system check" });
+  await expect(checks.getByText("No interviews yet.")).toBeVisible(slow);
+  await expect(checks.getByText(/Not yet: passed initial interview and system check/)).toBeVisible(slow);
+  await checks.getByRole("button", { name: "Schedule an interview" }).click();
   await waitForHydration(hr, "#event-new-kind");
   const dialog = hr.getByRole("dialog");
-  await dialog.getByLabel("What it is").selectOption("system_check");
+  await expect(dialog.getByLabel("What it is").locator("option")).toHaveText(["Initial interview", "Client interview"]);
   await dialog.getByLabel("Date and time").fill(`${tomorrow}T09:30`);
-  await dialog.getByLabel("Meeting link or place (optional)").fill("https://meet.example.com/lea-check");
+  await dialog.getByLabel("Meeting link or place (optional)").fill("https://meet.example.com/lea-interview");
   await dialog.getByRole("button", { name: "Schedule" }).click();
   await expect(dialog).toBeHidden(slow);
   await expect(checks.getByText(/9:30 AM/)).toBeVisible(slow);
@@ -166,13 +167,21 @@ test("HR schedules a system check, records the result and a follow-up, and finds
 
   // Its result
   await checks.getByRole("button", { name: "Record outcome" }).click();
-  await hr.getByRole("dialog").getByLabel("Outcome").selectOption("sc_needs_upgrade");
-  await hr.getByRole("dialog").getByLabel("Remark (optional)").fill("Internet 3 Mbps");
+  await hr.getByRole("dialog").getByLabel("Outcome").selectOption("pass");
+  await hr.getByRole("dialog").getByLabel("Remark (optional)").fill("Clear English, good typing");
   await hr.getByRole("dialog").getByRole("button", { name: "Save outcome" }).click();
-  await expect(checks.getByText("Needs an upgrade", { exact: true })).toBeVisible(slow);
-  await expect(checks.getByText("Internet 3 Mbps", { exact: true })).toBeVisible(slow);
-  // A finished check can no longer be moved
+  await expect(checks.getByText("Clear English, good typing", { exact: true })).toBeVisible(slow);
+  // A finished interview can no longer be moved
   await expect(checks.getByRole("button", { name: "Change" })).toHaveCount(0);
+
+  // Passed initial interview and system check: one mark, which moves them to Active pool
+  await checks.getByRole("button", { name: "Passed initial interview and system check" }).click();
+  await waitForHydration(hr, "#passed-note");
+  await hr.getByRole("dialog").getByLabel("Remark (optional)").fill("Internet 50 Mbps");
+  await hr.getByRole("dialog").getByRole("button", { name: "Mark as passed" }).click();
+  await expect(hr.getByRole("dialog")).toBeHidden(slow);
+  await expect(checks.getByText(/Passed initial interview and system check · .* · Internet 50 Mbps/)).toBeVisible(slow);
+  await expect(hr.getByRole("region", { name: "Status history" }).getByText("Internet 50 Mbps")).toBeVisible(slow);
 
   // A follow-up
   await hr.getByRole("button", { name: "Log a follow-up" }).click();
@@ -182,9 +191,11 @@ test("HR schedules a system check, records the result and a follow-up, and finds
   await hr.getByRole("dialog").getByRole("button", { name: "Log follow-up" }).click();
   await expect(hr.getByRole("region", { name: /^Follow-ups/ }).getByText(/WhatsApp/)).toBeVisible(slow);
 
-  // The list shows the result
-  await hr.goto(`/talent-pool?q=${stamp}`);
-  await expect(hr.getByRole("row").filter({ hasText: name }).getByText("Needs an upgrade")).toBeVisible(slow);
+  // The list shows them as passed, in Active pool
+  await hr.goto(`/talent-pool?q=${stamp}&sc=pass`);
+  const row = hr.getByRole("row").filter({ hasText: name });
+  await expect(row.getByText("Passed", { exact: true })).toBeVisible(slow);
+  await expect(row.getByText("Active pool", { exact: true })).toBeVisible(slow);
 
   // The interviews page, its own menu item, on tomorrow
   await (await openMenu(hr, "Pool interviews")).click();
@@ -194,7 +205,7 @@ test("HR schedules a system check, records the result and a follow-up, and finds
   await hr.waitForURL(`**/talent-pool/interviews?day=${tomorrow}`, slow);
   const entry = hr.getByRole("row").filter({ hasText: name });
   await expect(entry.getByText("9:30 AM")).toBeVisible(slow);
-  await expect(entry.getByText("Needs an upgrade", { exact: true })).toBeVisible(slow);
+  await expect(entry.getByText("Passed", { exact: true })).toBeVisible(slow);
 });
 
 test("HR shares an applicant with a client by link; the client, signed out, asks to interview them and HR sees it", async ({ browser }) => {

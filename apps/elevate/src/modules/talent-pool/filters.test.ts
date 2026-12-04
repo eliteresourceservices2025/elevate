@@ -26,10 +26,13 @@ describe("parsePoolFilters", () => {
   });
 
   it("reads the system check filter and the follow-up sort (oldest follow-up first by default)", () => {
-    expect(parsePoolFilters({ sc: "needs_upgrade" }).sc).toBe("needs_upgrade");
+    // Passed initial interview and system check, or not yet: the old per-result values are no longer read.
+    expect(parsePoolFilters({ sc: "pass" }).sc).toBe("pass");
+    expect(parsePoolFilters({ sc: "needs_upgrade" }).sc).toBeNull();
+    expect(parsePoolFilters({ sc: "mac" }).sc).toBeNull();
     expect(parsePoolFilters({ sc: "none" }).sc).toBe("none");
     expect(parsePoolFilters({ sc: "great" }).sc).toBeNull();
-    const f = parsePoolFilters({ sc: "mac", sort: "followup" });
+    const f = parsePoolFilters({ sc: "none", sort: "followup" });
     expect(f.dir).toBe("asc");
     expect(parsePoolFilters(poolFiltersToQuery(f))).toEqual(f);
     expect(isFiltering(parsePoolFilters({ sc: "pass" }))).toBe(true);

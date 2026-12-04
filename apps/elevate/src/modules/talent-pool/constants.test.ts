@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONSENT_METHODS, CONSENT_METHOD_LABELS, POOL_SOURCES, POOL_SOURCE_LABELS, POOL_STATUSES, POOL_STATUS_LABELS, hasValidConsent } from "./constants";
+import { CONSENT_METHODS, CONSENT_METHOD_LABELS, POOL_SOURCES, POOL_SOURCE_LABELS, POOL_STATUSES, POOL_STATUS_LABELS, hasValidConsent, passedChecks, type PoolStatus } from "./constants";
 
 describe("pool statuses", () => {
   it("are exactly HR's six plus hired and not qualified", () => {
@@ -72,5 +72,30 @@ describe("pool files", () => {
     expect(c.POOL_FILE_KIND_LABELS).toEqual({ resume: "Resume", portfolio: "Portfolio", video: "Video resume" });
     expect(c.MAX_POOL_VIDEO_BYTES).toBe(200 * 1024 * 1024);
     expect(c.MAX_ACTIVE_FILES_PER_KIND).toBe(10);
+  });
+});
+
+describe("passedChecks (Active pool means the initial interview and system check are done)", () => {
+  const created = { at: new Date("2026-11-01T00:00:00Z"), byName: "Maria Santos" };
+  const row = (fromStatus: PoolStatus | null, toStatus: PoolStatus, at: string, byName = "Ana Reyes", note: string | null = null) => ({ fromStatus, toStatus, at: new Date(at), byName, note });
+
+  it("is the first move into Active pool, even if they later left it", () => {
+    // Newest first, as the profile reads the history.
+    const history = [
+      row("active_pool", "hired", "2026-11-20T00:00:00Z"),
+      row("pending_system_check", "active_pool", "2026-11-10T00:00:00Z", "Ana Reyes", "Good internet"),
+      row("pending_vr", "pending_system_check", "2026-11-05T00:00:00Z"),
+    ];
+    expect(passedChecks("hired", history, created)).toEqual({ at: new Date("2026-11-10T00:00:00Z"), byName: "Ana Reyes", note: "Good internet" });
+  });
+
+  it("is the day they were added when they were added straight to Active pool", () => {
+    expect(passedChecks("active_pool", [], created)).toEqual({ at: created.at, byName: "Maria Santos", note: null });
+    expect(passedChecks("pending_vr", [row("active_pool", "pending_vr", "2026-11-03T00:00:00Z")], created)).toEqual({ at: created.at, byName: "Maria Santos", note: null });
+  });
+
+  it("is null for someone who never reached Active pool", () => {
+    expect(passedChecks("pending_vr", [], created)).toBeNull();
+    expect(passedChecks("withdrew", [row("pending_vr", "withdrew", "2026-11-03T00:00:00Z")], created)).toBeNull();
   });
 });

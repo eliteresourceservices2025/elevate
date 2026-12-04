@@ -7,7 +7,7 @@ import { pageInfo, type PageInfo } from "@/lib/pagination";
 import { escapeLike } from "@/modules/recruiting/applicant-filters";
 import { clients } from "@/modules/people/schema";
 import { viewerZone } from "./interviews";
-import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolFileKind, type PoolSource, type PoolStatus, type ScResult } from "./constants";
+import { POOL_STATUSES, consentState, statusSortOrder, type ConsentMethod, type ConsentState, type PoolFileKind, type PoolSource, type PoolStatus } from "./constants";
 import type { PoolFilters } from "./filters";
 import { poolApplicants, poolFiles, poolFolderMembers, poolFolders, poolStatusHistory } from "./schema";
 
@@ -32,8 +32,8 @@ export type PoolRow = {
   /** Has an active video resume (the sheets' "VR" column). */
   hasVideo: boolean;
   hasResume: boolean;
-  /** The latest system check result (by when the check was), or null when none has a result yet. */
-  scResult: ScResult | null;
+  /** Passed the initial interview and system check: in Active pool now or at any time before (see passedChecks in constants). */
+  passedChecks: boolean;
   followUpCount: number;
   lastFollowUpAt: Date | null;
 };
@@ -58,11 +58,11 @@ const statusOrder = sql`case ${poolApplicants.status} ${sql.join(
 )} else ${POOL_STATUSES.length} end`;
 
 /**
- * The latest system check that has a result, and the last follow-up, as SQL for the list filter, sort and columns. The outer column is
+ * Whether they passed the initial interview and system check (in Active pool now, or ever moved into or out of it), and the last follow-up, as SQL for the list filter, sort and columns. The outer column is
  * written out in full: in a select list drizzle prints a bare "id", which inside the subquery would mean the subquery's own id.
  */
 const applicantIdCol = sql`"talent"."pool_applicants"."id"`;
-const latestSc = sql<string | null>`(select e.outcome from talent.pool_events e where e.applicant_id = ${applicantIdCol} and e.kind = 'system_check' and e.outcome in ('sc_pass', 'sc_needs_upgrade', 'sc_mac') order by e.starts_at desc, e.id desc limit 1)`;
+const passed = sql<boolean>`(${poolApplicants.status} = 'active_pool' or exists (select 1 from talent.pool_status_history h where h.applicant_id = ${applicantIdCol} and 'active_pool' in (h.to_status, h.from_status)))`;
 const lastFollowUp = sql`(select max(f.at) from talent.pool_follow_ups f where f.applicant_id = ${applicantIdCol})`;
 
 /** Active folders with how many live (not archived) people are in each, A to Z. */
@@ -120,8 +120,8 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
   const activeFile = (kind: string) => sql`exists (select 1 from talent.pool_files pf where pf.applicant_id = ${poolApplicants.id} and pf.kind = ${kind} and pf.state = 'active')`;
   if (filters.vr === "yes") conditions.push(activeFile("video"));
   if (filters.vr === "no") conditions.push(sql`not ${activeFile("video")}`);
-  if (filters.sc === "none") conditions.push(sql`${latestSc} is null`);
-  else if (filters.sc) conditions.push(sql`${latestSc} = ${`sc_${filters.sc}`}`);
+  if (filters.sc === "pass") conditions.push(passed);
+  if (filters.sc === "none") conditions.push(sql`not ${passed}`);
   if (filters.q) {
     const like = `%${escapeLike(filters.q.toLowerCase())}%`;
     conditions.push(or(sql`lower(${poolApplicants.fullName}) like ${like}`, sql`lower(coalesce(${poolApplicants.email}, '')) like ${like}`, sql`lower(coalesce(${poolApplicants.phone}, '')) like ${like}`, sql`lower(coalesce(${poolApplicants.positions}, '')) like ${like}`));
@@ -171,7 +171,7 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
 
   const tracking = ids.length
     ? await db
-        .select({ id: poolApplicants.id, sc: latestSc, followUps: sql<number>`(select count(*)::int from talent.pool_follow_ups f where f.applicant_id = ${applicantIdCol})`, last: sql<string | null>`${lastFollowUp}::text` })
+        .select({ id: poolApplicants.id, passed, followUps: sql<number>`(select count(*)::int from talent.pool_follow_ups f where f.applicant_id = ${applicantIdCol})`, last: sql<string | null>`${lastFollowUp}::text` })
         .from(poolApplicants)
         .where(inArray(poolApplicants.id, ids))
     : [];
@@ -196,7 +196,7 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
     folderIds: foldersOf.get(r.id) ?? [],
     hasVideo: has.has(`${r.id}:video`),
     hasResume: has.has(`${r.id}:resume`),
-    scResult: (trackingOf.get(r.id)?.sc ?? null) as ScResult | null,
+    passedChecks: trackingOf.get(r.id)?.passed ?? false,
     followUpCount: trackingOf.get(r.id)?.followUps ?? 0,
     lastFollowUpAt: trackingOf.get(r.id)?.last ? new Date(trackingOf.get(r.id)!.last!) : null,
   }));
@@ -204,7 +204,7 @@ export async function listPoolApplicants(filters: PoolFilters, paging: { page: n
   return { rows, info, total, folders: await folderCounts(), canManage: can(user, "pool.manage") };
 }
 
-export type PoolApplicantDetail = Omit<PoolRow, "folderIds" | "hasVideo" | "hasResume" | "scResult" | "followUpCount" | "lastFollowUpAt"> & {
+export type PoolApplicantDetail = Omit<PoolRow, "folderIds" | "hasVideo" | "hasResume" | "passedChecks" | "followUpCount" | "lastFollowUpAt"> & {
   sourceDetail: string | null;
   discDone: boolean;
   offerNote: string | null;

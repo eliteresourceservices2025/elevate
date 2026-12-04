@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FOLLOW_UP_ABOUT, FOLLOW_UP_ABOUT_LABELS, FOLLOW_UP_CHANNELS, FOLLOW_UP_CHANNEL_LABELS, POOL_EVENT_KINDS, POOL_EVENT_KIND_LABELS, POOL_OUTCOMES, POOL_OUTCOME_LABELS, eventTimeProblem, followUpDayProblem, isOpenOutcome, outcomesFor } from "./constants";
+import { FOLLOW_UP_ABOUT, FOLLOW_UP_ABOUT_LABELS, FOLLOW_UP_CHANNELS, FOLLOW_UP_CHANNEL_LABELS, POOL_EVENT_KINDS, POOL_EVENT_KIND_LABELS, POOL_OUTCOMES, POOL_OUTCOME_LABELS, SCHEDULED_EVENT_KINDS, eventTimeProblem, followUpDayProblem, isOpenOutcome, outcomesFor } from "./constants";
 import { eventSchema, followUpSchema, outcomeSchema } from "./validators";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -48,9 +48,16 @@ describe("followUpDayProblem", () => {
 });
 
 describe("eventSchema", () => {
-  const base = { applicantId: ID, kind: "system_check", startsAt: "2026-12-05T09:30", minutes: 30 };
+  const base = { applicantId: ID, kind: "initial_interview", startsAt: "2026-12-05T09:30", minutes: 30 };
   it("takes a local date and time and a length", () => {
-    expect(eventSchema.parse(base)).toMatchObject({ kind: "system_check", startsAt: "2026-12-05T09:30", minutes: 30 });
+    expect(eventSchema.parse(base)).toMatchObject({ kind: "initial_interview", startsAt: "2026-12-05T09:30", minutes: 30 });
+  });
+  it("no longer schedules a system check (HR marks it passed on the profile), but an older one can still be changed", () => {
+    const r = eventSchema.safeParse({ ...base, kind: "system_check" });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toBe("System checks are not scheduled. On the profile, mark Passed initial interview and system check.");
+    expect(eventSchema.safeParse({ ...base, id: ID, kind: "system_check" }).success).toBe(true);
+    expect([...SCHEDULED_EVENT_KINDS]).toEqual(["initial_interview", "client_interview"]);
   });
   it("refuses a malformed time and a length outside 5 to 480 minutes", () => {
     expect(eventSchema.safeParse({ ...base, startsAt: "2026-12-05 9:30" }).success).toBe(false);

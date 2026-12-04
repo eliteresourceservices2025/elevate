@@ -56,7 +56,14 @@ const newApplicant = async () => {
 const tomorrowAz = () => formatInTimeZone(new Date(Date.now() + 86_400_000), "America/Phoenix", "yyyy-MM-dd");
 const schedule = async (applicantId: string, extra: Record<string, unknown> = {}) => {
   as(recruiter);
-  return idOf(await interviews.scheduleEvent({ applicantId, kind: "system_check", startsAt: `${tomorrowAz()}T09:30`, minutes: 30, ...extra }));
+  return idOf(await interviews.scheduleEvent({ applicantId, kind: "initial_interview", startsAt: `${tomorrowAz()}T09:30`, minutes: 30, ...extra }));
+};
+/** A system check scheduled before they stopped being scheduled (HR now marks it passed on the profile): its outcome can still be set. */
+const pastCheck = async (applicantId: string, hour = "09:30") => {
+  const startsAt = `${tomorrowAz()}T${hour}:00-07:00`;
+  const [e] = await rows<{ id: string }>(sql`insert into talent.pool_events (applicant_id, kind, starts_at, minutes, created_by) values (${applicantId}, 'system_check', ${startsAt}::timestamptz, 30, ${recruiter.id}) returning id`);
+  as(recruiter);
+  return e.id;
 };
 
 describe("scheduleEvent and updateEvent", () => {
@@ -69,7 +76,7 @@ describe("scheduleEvent and updateEvent", () => {
     expect(e).toMatchObject({ outcome: "scheduled", interviewer_user_id: hr.id, created_by: recruiter.id });
     const [audit] = await rows<{ after: unknown }>(sql`select after from ops.audit_log where action = 'pool.event_create' and target_id = ${id}`);
     expect(JSON.stringify(audit.after)).not.toContain("secret-room");
-    expect(audit.after).toMatchObject({ kind: "system_check", applicantId });
+    expect(audit.after).toMatchObject({ kind: "initial_interview", applicantId });
   });
 
   it("refuses an interviewer who does not do interviews, and a client on anything but a client interview", async () => {
@@ -85,16 +92,16 @@ describe("scheduleEvent and updateEvent", () => {
   it("changes an open one, but a finished one stays as it was", async () => {
     const applicantId = await newApplicant();
     const id = await schedule(applicantId);
-    ok(await interviews.updateEvent({ id, applicantId, kind: "system_check", startsAt: `${tomorrowAz()}T11:00`, minutes: 60 }));
+    ok(await interviews.updateEvent({ id, applicantId, kind: "initial_interview", startsAt: `${tomorrowAz()}T11:00`, minutes: 60 }));
     const [e] = await rows<{ minutes: number }>(sql`select minutes from talent.pool_events where id = ${id}`);
     expect(e.minutes).toBe(60);
-    ok(await interviews.setEventOutcome({ eventId: id, outcome: "sc_pass" }));
-    expect(await interviews.updateEvent({ id, applicantId, kind: "system_check", startsAt: `${tomorrowAz()}T12:00`, minutes: 30 })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
+    ok(await interviews.setEventOutcome({ eventId: id, outcome: "pass" }));
+    expect(await interviews.updateEvent({ id, applicantId, kind: "initial_interview", startsAt: `${tomorrowAz()}T12:00`, minutes: 30 })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
   });
 
   it("a finished outcome stays final: it cannot go back to scheduled or confirmed, but a mistaken result can be corrected", async () => {
     const applicantId = await newApplicant();
-    const id = await schedule(applicantId);
+    const id = await pastCheck(applicantId);
     ok(await interviews.setEventOutcome({ eventId: id, outcome: "sc_pass" }));
     expect(await interviews.setEventOutcome({ eventId: id, outcome: "scheduled" })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
     expect(await interviews.setEventOutcome({ eventId: id, outcome: "confirmed" })).toEqual({ ok: false, error: "This one is finished. Schedule a new one instead." });
@@ -104,14 +111,25 @@ describe("scheduleEvent and updateEvent", () => {
   it("refuses a time more than a year away", async () => {
     const applicantId = await newApplicant();
     as(recruiter);
-    expect(await interviews.scheduleEvent({ applicantId, kind: "system_check", startsAt: "2030-01-01T09:00", minutes: 30 })).toEqual({ ok: false, error: "Choose a time within a year of today." });
+    expect(await interviews.scheduleEvent({ applicantId, kind: "initial_interview", startsAt: "2030-01-01T09:00", minutes: 30 })).toEqual({ ok: false, error: "Choose a time within a year of today." });
+  });
+
+  it("no longer schedules a system check: HR marks Passed initial interview and system check instead", async () => {
+    const applicantId = await newApplicant();
+    as(recruiter);
+    expect(await interviews.scheduleEvent({ applicantId, kind: "system_check", startsAt: `${tomorrowAz()}T09:30`, minutes: 30 })).toEqual({
+      ok: false,
+      error: "System checks are not scheduled. On the profile, mark Passed initial interview and system check.",
+    });
+    const [{ n }] = await rows<{ n: number }>(sql`select count(*)::int as n from talent.pool_events where applicant_id = ${applicantId}`);
+    expect(n).toBe(0);
   });
 });
 
 describe("setEventOutcome", () => {
   it("keeps every change with its remark, refuses the same outcome again and an outcome of another kind", async () => {
     const applicantId = await newApplicant();
-    const id = await schedule(applicantId);
+    const id = await pastCheck(applicantId);
     ok(await interviews.setEventOutcome({ eventId: id, outcome: "confirmed", remark: "Will use the office laptop" }));
     ok(await interviews.setEventOutcome({ eventId: id, outcome: "sc_needs_upgrade", remark: "Internet 3 Mbps" }));
     const history = await rows<{ from_outcome: string; to_outcome: string; remark: string; by_user_id: string }>(sql`select from_outcome, to_outcome, remark, by_user_id from talent.pool_event_history where event_id = ${id} order by at, id`);
@@ -155,7 +173,7 @@ describe("archived and erased people", () => {
     const applicantId = await newApplicant();
     const id = await schedule(applicantId);
     ok(await actions.archiveApplicant({ applicantId }));
-    expect(await interviews.scheduleEvent({ applicantId, kind: "system_check", startsAt: `${tomorrowAz()}T09:30`, minutes: 30 })).toEqual({ ok: false, error: "Restore them first." });
+    expect(await interviews.scheduleEvent({ applicantId, kind: "initial_interview", startsAt: `${tomorrowAz()}T09:30`, minutes: 30 })).toEqual({ ok: false, error: "Restore them first." });
     expect(await interviews.setEventOutcome({ eventId: id, outcome: "confirmed" })).toEqual({ ok: false, error: "Restore them first." });
     expect(await interviews.logFollowUp({ applicantId, about: "vr", channel: "call" })).toEqual({ ok: false, error: "Restore them first." });
   });
@@ -190,29 +208,31 @@ describe("reads", () => {
     expect(onlyChecks.events.map((x) => x.id)).not.toContain(late);
   });
 
-  it("the pool list shows the latest system check result and the follow-ups, filters by result and sorts by last follow-up", async () => {
+  it("the pool list shows who passed the initial interview and system check (ever reached Active pool) and the follow-ups, filters by it and sorts by last follow-up", async () => {
     const { listPoolApplicants } = await import("@/modules/talent-pool/queries");
     const { parsePoolFilters } = await import("@/modules/talent-pool/filters");
     const name = uniq("Scfilter ");
     as(recruiter);
-    const checked = idOf(await actions.saveApplicant({ fullName: name, email: `${uniq("sc1")}@example.com` }));
+    const moved = idOf(await actions.saveApplicant({ fullName: name, email: `${uniq("sc1")}@example.com` }));
     const never = idOf(await actions.saveApplicant({ fullName: name, email: `${uniq("sc2")}@example.com` }));
-    const older = await schedule(checked, { startsAt: `${tomorrowAz()}T08:00` });
-    const newer = await schedule(checked, { startsAt: `${tomorrowAz()}T10:00` });
-    ok(await interviews.setEventOutcome({ eventId: older, outcome: "sc_pass" }));
-    ok(await interviews.setEventOutcome({ eventId: newer, outcome: "sc_mac" }));
-    ok(await interviews.logFollowUp({ applicantId: checked, about: "system_check", channel: "email", on: "2026-11-02" }));
-    ok(await interviews.logFollowUp({ applicantId: checked, about: "vr", channel: "call", on: "2026-11-09" }));
+    const direct = idOf(await actions.saveApplicant({ fullName: name, email: `${uniq("sc3")}@example.com`, status: "active_pool" }));
+    // Passed, then hired: they stay "passed".
+    ok(await actions.setApplicantStatus({ applicantId: moved, status: "active_pool", note: "Passed both" }));
+    ok(await actions.setApplicantStatus({ applicantId: moved, status: "hired" }));
+    ok(await interviews.logFollowUp({ applicantId: moved, about: "system_check", channel: "email", on: "2026-11-02" }));
+    ok(await interviews.logFollowUp({ applicantId: moved, about: "vr", channel: "call", on: "2026-11-09" }));
 
     const all = await listPoolApplicants(parsePoolFilters({ q: name, sort: "followup" }), { page: 1, pageSize: 50 });
     // Nobody followed up yet comes first: they are the ones to chase.
-    expect(all.rows.map((r) => r.id)).toEqual([never, checked]);
-    expect(all.rows[1]).toMatchObject({ scResult: "sc_mac", followUpCount: 2 });
-    expect(all.rows[1].lastFollowUpAt?.toISOString()).toBe("2026-11-09T12:00:00.000Z");
-    expect(all.rows[0]).toMatchObject({ scResult: null, followUpCount: 0, lastFollowUpAt: null });
-    expect((await listPoolApplicants(parsePoolFilters({ q: name, sc: "mac" }), { page: 1, pageSize: 50 })).rows.map((r) => r.id)).toEqual([checked]);
-    expect((await listPoolApplicants(parsePoolFilters({ q: name, sc: "pass" }), { page: 1, pageSize: 50 })).rows).toEqual([]);
-    expect((await listPoolApplicants(parsePoolFilters({ q: name, sc: "none" }), { page: 1, pageSize: 50 })).rows.map((r) => r.id)).toEqual([never]);
+    expect(all.rows.map((r) => r.id).at(-1)).toBe(moved);
+    const byId = new Map(all.rows.map((r) => [r.id, r]));
+    expect(byId.get(moved)).toMatchObject({ passedChecks: true, followUpCount: 2 });
+    expect(byId.get(moved)?.lastFollowUpAt?.toISOString()).toBe("2026-11-09T12:00:00.000Z");
+    expect(byId.get(direct)).toMatchObject({ passedChecks: true, followUpCount: 0 });
+    expect(byId.get(never)).toMatchObject({ passedChecks: false, followUpCount: 0, lastFollowUpAt: null });
+    const ids = async (sc: string) => (await listPoolApplicants(parsePoolFilters({ q: name, sc }), { page: 1, pageSize: 50 })).rows.map((r) => r.id).sort();
+    expect(await ids("pass")).toEqual([moved, direct].sort());
+    expect(await ids("none")).toEqual([never]);
   });
 
   it("a day that does not exist in the address falls back to today instead of failing", async () => {
