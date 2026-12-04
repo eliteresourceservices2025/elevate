@@ -164,3 +164,58 @@ describe("archive and erase", () => {
     expect(text).not.toContain("@example.com");
   });
 });
+
+describe("listPoolApplicants", () => {
+  const queries = () => import("@/modules/talent-pool/queries");
+  const filtersFor = async (raw: Record<string, string>) => (await import("@/modules/talent-pool/filters")).parsePoolFilters(raw);
+  const paging = { page: 1, pageSize: 100 };
+
+  it("matches a typed % or _ as plain text", async () => {
+    const tag = uniq("Pct");
+    await newApplicant({ fullName: `Ana ${tag}` });
+    const { listPoolApplicants } = await queries();
+    const hit = await listPoolApplicants(await filtersFor({ q: tag }), paging);
+    expect(hit.rows.map((r) => r.fullName)).toEqual([`Ana ${tag}`]);
+    const none = await listPoolApplicants(await filtersFor({ q: `${tag.slice(0, 3)}%${tag.slice(4)}` }), paging);
+    expect(none.rows).toHaveLength(0);
+  });
+
+  it("filters by folder, consent and archive, and counts folders", async () => {
+    as(recruiter);
+    const folderId = idOf(await actions.saveFolder({ name: uniq("Alturos ") }));
+    const tag = uniq("Fold");
+    const inFolder = await newApplicant({ fullName: `In ${tag}` });
+    const outside = await newApplicant({ fullName: `Out ${tag}` });
+    const archived = await newApplicant({ fullName: `Gone ${tag}` });
+    ok(await actions.setFolderMembers({ folderId, add: [inFolder, archived], remove: [] }));
+    ok(await actions.archiveApplicant({ applicantId: archived }));
+    ok(await actions.recordConsent({ applicantId: outside, method: "chat", at: new Date().toISOString().slice(0, 10) }));
+    const { listPoolApplicants } = await queries();
+
+    const folder = await listPoolApplicants(await filtersFor({ q: tag, folder: folderId }), paging);
+    expect(folder.rows.map((r) => r.id)).toEqual([inFolder]);
+    expect(folder.folders.find((f) => f.id === folderId)?.count).toBe(1);
+
+    const missing = await listPoolApplicants(await filtersFor({ q: tag, consent: "missing" }), paging);
+    expect(missing.rows.map((r) => r.id)).toEqual([inFolder]);
+    const valid = await listPoolApplicants(await filtersFor({ q: tag, consent: "valid" }), paging);
+    expect(valid.rows.map((r) => r.id)).toEqual([outside]);
+    expect(valid.rows[0].consentState).toBe("valid");
+
+    const withArchived = await listPoolApplicants(await filtersFor({ q: tag, archived: "1" }), paging);
+    expect(withArchived.rows.map((r) => r.id)).toEqual([archived]);
+  });
+
+  it("sorts by name and lets an executive read but not manage", async () => {
+    const tag = uniq("Sort");
+    await newApplicant({ fullName: `Zed ${tag}` });
+    await newApplicant({ fullName: `Abe ${tag}` });
+    const exec = await makeUser("tpexec", ["executive", "employee"]);
+    as(exec);
+    const { listPoolApplicants } = await queries();
+    const r = await listPoolApplicants(await filtersFor({ q: tag, sort: "name", dir: "asc" }), paging);
+    expect(r.rows.map((x) => x.fullName)).toEqual([`Abe ${tag}`, `Zed ${tag}`]);
+    expect(r.canManage).toBe(false);
+    expect(await actions.saveApplicant({ fullName: "Not allowed" })).toEqual({ ok: false, error: "You do not have access to do that." });
+  });
+});

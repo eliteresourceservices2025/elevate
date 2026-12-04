@@ -6,6 +6,7 @@
 const LISTS: { pattern: RegExp; label: string }[] = [
   { pattern: /^\/people(?:\?|$)/, label: "People" },
   { pattern: /^\/recruiting\/applicants(?:\?|$)/, label: "Applicants" },
+  { pattern: /^\/talent-pool(?:\?|$)/, label: "Applicant pool" },
   { pattern: /^\/training(?:\?|$)/, label: "Training status" },
 ];
 
