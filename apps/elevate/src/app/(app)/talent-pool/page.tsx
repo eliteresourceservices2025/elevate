@@ -256,11 +256,11 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
               <TableBody>
                 {data.rows.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell className="font-medium">
+                    <TableCell className="min-w-40 font-medium whitespace-normal">
                       <Link href={profile(r)} className="text-primary underline-offset-4 hover:underline">
                         {r.fullName}
                       </Link>
-                      {r.email ? <span className="block text-xs font-normal text-muted-foreground">{r.email}</span> : null}
+                      {r.email ? <span className="block text-xs font-normal break-all text-muted-foreground">{r.email}</span> : null}
                     </TableCell>
                     {data.canManage && !filters.archived ? (
                       <TableCell label="Select">
@@ -283,7 +283,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                     <TableCell label="Folders" className="whitespace-normal">
                       {r.folderIds.length ? r.folderIds.map((id) => folderName.get(id)).filter(Boolean).join(", ") : <span className="text-muted-foreground">-</span>}
                     </TableCell>
-                    <TableCell label="Added">{formatInZone(r.createdAt, undefined, "MMM d, yyyy")}</TableCell>
+                    <TableCell label="Added" className="whitespace-nowrap">{formatInZone(r.createdAt, undefined, "MMM d, yyyy")}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
