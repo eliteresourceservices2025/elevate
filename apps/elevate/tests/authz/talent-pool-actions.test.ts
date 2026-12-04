@@ -12,6 +12,7 @@ vi.mock("@/modules/audit/write", () => ({ writeAudit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const actions = await import("@/modules/talent-pool/actions");
+const fileActions = await import("@/modules/talent-pool/file-actions");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const NO_ACCESS = "You do not have access to do that.";
@@ -34,10 +35,33 @@ const cases: { name: string; allowed: RoleSlug[]; call: () => Promise<{ ok: bool
   { name: "archiveFolder", allowed: MANAGERS, call: () => actions.archiveFolder({ id: ID }) },
   { name: "setFolderMembers", allowed: MANAGERS, call: () => actions.setFolderMembers({ folderId: ID, add: [ID], remove: [] }) },
   { name: "addFromApplication", allowed: MANAGERS, call: () => actions.addFromApplication({ applicationId: ID }) },
+  { name: "requestPoolFileUpload", allowed: MANAGERS, call: () => fileActions.requestPoolFileUpload({ applicantId: ID, kind: "resume", fileName: "cv.pdf", mimeType: "application/pdf", sizeBytes: 1000 }) },
+  { name: "finalizePoolFileUpload", allowed: MANAGERS, call: () => fileActions.finalizePoolFileUpload({ id: ID }) },
+  { name: "cancelPoolFileUpload", allowed: MANAGERS, call: () => fileActions.cancelPoolFileUpload({ id: ID }) },
+  { name: "archivePoolFile", allowed: MANAGERS, call: () => fileActions.archivePoolFile({ id: ID }) },
   { name: "eraseApplicant", allowed: HR, call: () => actions.eraseApplicant({ applicantId: ID, confirm: "ERASE" }) },
 ];
 
 beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+
+describe("Opening an applicant pool file, every role", () => {
+  // Anyone who may see the pool may open its files (the Executive included, read-only); everyone else is refused before the database.
+  const VIEWERS: RoleSlug[] = ["super_admin", "hr_admin", "recruiter", "executive"];
+  for (const role of ROLE_SLUGS) {
+    const allowed = VIEWERS.includes(role);
+    it(`${role}: ${allowed ? "passes authorize()" : "is refused"}`, async () => {
+      const { openPoolFile } = await import("@/modules/talent-pool/files");
+      const { ForbiddenError } = await import("@/lib/authz");
+      as(role);
+      const error = await openPoolFile(currentUser.value as never, ID, "download").then(
+        () => null,
+        (e: unknown) => e,
+      );
+      if (allowed) expect(error).not.toBeInstanceOf(ForbiddenError);
+      else expect(error).toBeInstanceOf(ForbiddenError);
+    });
+  }
+});
 
 describe("Applicant pool actions, every role", () => {
   for (const c of cases) {

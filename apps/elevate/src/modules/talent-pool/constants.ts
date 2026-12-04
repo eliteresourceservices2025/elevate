@@ -78,3 +78,13 @@ export function consentDateProblem(at: string, now = new Date()): string | null 
   if (ymd(addMonthsUtc(day, POOL_MONTHS)) <= ymd(now)) return `That agreement has already run out (it lasts ${POOL_MONTHS} months). Ask them again.`;
   return null;
 }
+
+// ---- Files (phase 2) --------------------------------------------------------------------------------------------------------
+
+export const POOL_FILE_KINDS = ["resume", "portfolio", "video"] as const;
+export type PoolFileKind = (typeof POOL_FILE_KINDS)[number];
+export const POOL_FILE_KIND_LABELS: Record<PoolFileKind, string> = { resume: "Resume", portfolio: "Portfolio", video: "Video resume" };
+/** Video resumes can be longer than announcement videos: 200 MB (the hosted storage project's file size cap must allow it). */
+export const MAX_POOL_VIDEO_BYTES = 200 * 1024 * 1024;
+/** Active files of one kind per person; older ones are archived to make room. */
+export const MAX_ACTIVE_FILES_PER_KIND = 10;

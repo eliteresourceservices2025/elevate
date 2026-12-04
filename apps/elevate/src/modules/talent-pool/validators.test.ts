@@ -42,3 +42,14 @@ describe("consentSchema", () => {
     expect(consentSchema.safeParse({ applicantId: "11111111-1111-4111-8111-111111111111", method: "telepathy", at: "2026-12-01" }).success).toBe(false);
   });
 });
+
+describe("requestPoolFileSchema", () => {
+  const ok = { applicantId: "11111111-1111-4111-8111-111111111111", kind: "resume", fileName: "cv.pdf", mimeType: "application/pdf", sizeBytes: 1000 };
+  it("accepts a file request and refuses an unknown kind or an empty file", async () => {
+    const { requestPoolFileSchema, poolFileIdSchema } = await import("./validators");
+    expect(requestPoolFileSchema.safeParse(ok).success).toBe(true);
+    expect(requestPoolFileSchema.safeParse({ ...ok, kind: "selfie" }).success).toBe(false);
+    expect(requestPoolFileSchema.safeParse({ ...ok, sizeBytes: 0 }).success).toBe(false);
+    expect(poolFileIdSchema.safeParse({ id: "nope" }).success).toBe(false);
+  });
+});

@@ -206,6 +206,31 @@ describe("listPoolApplicants", () => {
     expect(withArchived.rows.map((r) => r.id)).toEqual([archived]);
   });
 
+  it("flags who has an active video or resume, and filters by video", async () => {
+    const tag = uniq("Vid");
+    const withVideo = await newApplicant({ fullName: `Video ${tag}` });
+    const archivedVideo = await newApplicant({ fullName: `Old ${tag}` });
+    const none = await newApplicant({ fullName: `None ${tag}` });
+    const addFile = (applicantId: string, kind: string, state: string) =>
+      db.execute(
+        sql`insert into talent.pool_files (applicant_id, kind, bucket, path, file_name, mime_type, size_bytes, sha256, state, uploaded_by) values (${applicantId}, ${kind}, 'applicant-videos', ${`${applicantId}/${randomUUID()}.mp4`}, 'f', 'video/mp4', 10, 'x', ${state}, ${recruiter.id})`,
+      );
+    await addFile(withVideo, "video", "active");
+    await addFile(withVideo, "resume", "active");
+    await addFile(archivedVideo, "video", "archived");
+    await addFile(none, "video", "pending");
+    const { listPoolApplicants } = await queries();
+
+    const all = await listPoolApplicants(await filtersFor({ q: tag }), paging);
+    const flags = Object.fromEntries(all.rows.map((r) => [r.id, [r.hasVideo, r.hasResume]]));
+    expect(flags).toEqual({ [withVideo]: [true, true], [archivedVideo]: [false, false], [none]: [false, false] });
+
+    const yes = await listPoolApplicants(await filtersFor({ q: tag, vr: "yes" }), paging);
+    expect(yes.rows.map((r) => r.id)).toEqual([withVideo]);
+    const no = await listPoolApplicants(await filtersFor({ q: tag, vr: "no" }), paging);
+    expect(no.rows.map((r) => r.id).sort()).toEqual([archivedVideo, none].sort());
+  });
+
   it("sorts by name and lets an executive read but not manage", async () => {
     const tag = uniq("Sort");
     await newApplicant({ fullName: `Zed ${tag}` });

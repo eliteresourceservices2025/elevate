@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, FolderOpen, FolderPlus, LayoutGrid, Plus, Table2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderOpen, FolderPlus, LayoutGrid, Plus, Table2, Users, Video } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { FormDialog } from "@/components/form-dialog";
 import { SelectField, TextField } from "@/components/form-fields";
@@ -141,7 +141,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                 ) : null}
               </div>
             </div>
-            <details open={Boolean(filters.source || filters.bsnRn || filters.available || filters.archived)} className="group">
+            <details open={Boolean(filters.source || filters.bsnRn || filters.available || filters.vr || filters.archived)} className="group">
               <summary className="cursor-pointer text-sm font-medium text-primary">More filters</summary>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <SelectField id="tp-source" name="source" label="Where they came from" defaultValue={filters.source ?? ""}>
@@ -157,6 +157,11 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                   <option value="yes">Yes</option>
                   <option value="no">No</option>
                   <option value="unknown">Not asked</option>
+                </SelectField>
+                <SelectField id="tp-vr" name="vr" label="Video resume" defaultValue={filters.vr ?? ""}>
+                  <option value="">Any</option>
+                  <option value="yes">Has a video</option>
+                  <option value="no">No video yet</option>
                 </SelectField>
                 <label htmlFor="tp-bsn" className="flex items-center gap-2 self-end pb-2 text-sm">
                   <input id="tp-bsn" name="bsn" type="checkbox" value="1" defaultChecked={filters.bsnRn} className="size-4 accent-primary" />
@@ -209,7 +214,13 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Applicants">
               {data.rows.map((r) => (
                 <li key={r.id} className="flex flex-col overflow-hidden rounded-xl border bg-card">
-                  <div className="flex h-24 items-center justify-center bg-muted text-xs text-muted-foreground">No video yet</div>
+                  {r.hasVideo ? (
+                    <div className="flex h-24 items-center justify-center gap-2 bg-success-surface text-sm font-medium text-success">
+                      <Video aria-hidden className="size-4" /> Video ready
+                    </div>
+                  ) : (
+                    <div className="flex h-24 items-center justify-center bg-muted text-xs text-muted-foreground">No video yet</div>
+                  )}
                   <div className="flex flex-1 flex-col gap-2 p-3">
                     <div className="flex items-start justify-between gap-2">
                       <label className="flex min-w-0 items-start gap-2">
@@ -245,6 +256,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                   <SortHead filters={filters} sort="status">
                     Status
                   </SortHead>
+                  <TableHead>Video</TableHead>
                   <TableHead>Consent</TableHead>
                   <TableHead>Available</TableHead>
                   <TableHead>Folders</TableHead>
@@ -274,6 +286,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/talen
                     <TableCell label="Status">
                       <PoolStatusBadge status={r.status} />
                     </TableCell>
+                    <TableCell label="Video">{r.hasVideo ? "Yes" : <span className="text-muted-foreground">No</span>}</TableCell>
                     <TableCell label="Consent">
                       <ConsentBadge state={r.consentState} />
                     </TableCell>

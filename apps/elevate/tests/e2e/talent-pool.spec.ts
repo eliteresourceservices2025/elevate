@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { makePdf } from "../helpers/resume-files";
 import { createEmployeeAccount, createHrAccount, menuEntry, openMenu, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied. Fake people only.
@@ -73,4 +74,59 @@ test("HR adds an applicant, records consent, sets a status and files them in a f
   await exec.goto("/talent-pool");
   await expect(exec.getByRole("heading", { level: 1, name: "Applicant pool" })).toBeVisible(slow);
   await expect(exec.getByRole("button", { name: "Add applicant" })).toHaveCount(0);
+});
+
+/** The first bytes of a small MP4 file: enough for the type check, which reads only the start. */
+const TINY_MP4 = Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+
+test("HR uploads a resume and a video resume, previews them and archives the resume", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const slow = { timeout: 30_000 };
+  const stamp = Date.now();
+  const name = `Joy Reyes ${stamp}`;
+
+  const hr = await (await browser.newContext()).newPage();
+  await signInEnrollingMfa(hr, await createHrAccount());
+  await hr.goto("/talent-pool");
+  await hr.getByRole("button", { name: "Add applicant" }).click();
+  await waitForHydration(hr, "input[name=fullName]");
+  await hr.getByRole("dialog").getByLabel("Full name").fill(name);
+  await hr.getByRole("dialog").getByRole("button", { name: "Add to the pool" }).click();
+  await expect(hr.getByRole("dialog")).toBeHidden(slow);
+  await hr.getByRole("link", { name }).first().click();
+  await hr.waitForURL(/\/talent-pool\/[0-9a-f-]{36}/, slow);
+
+  const files = hr.getByRole("region", { name: "Files" });
+  await expect(files.getByText("Never upload client records or anything with patient details.")).toBeVisible(slow);
+  await expect(files.getByText("No resume yet.")).toBeVisible();
+  await expect(files.getByText("No video resume yet.")).toBeVisible();
+
+  // A resume (PDF), shown in the page
+  const pdf = Buffer.from(await makePdf(["Joy Reyes", "Medical virtual assistant"]));
+  await waitForHydration(hr, "input[type=file][accept='.pdf,.docx']");
+  await files.locator("input[type=file][accept='.pdf,.docx']").first().setInputFiles({ name: "joy-reyes-cv.pdf", mimeType: "application/pdf", buffer: pdf });
+  await expect(files.getByText("joy-reyes-cv.pdf")).toBeVisible(slow);
+  await expect(files.getByText("No resume yet.")).toHaveCount(0);
+  await files.getByRole("button", { name: "View" }).first().click();
+  const frame = files.locator("iframe[title='joy-reyes-cv.pdf']");
+  await expect(frame).toHaveAttribute("src", /\/api\/talent-pool\/files\/[0-9a-f-]{36}\?mode=preview/);
+  const preview = await hr.request.get((await frame.getAttribute("src"))!);
+  expect(preview.status()).toBe(200);
+  expect(preview.headers()["content-type"]).toBe("application/pdf");
+
+  // A video resume, played from our own route
+  await files.locator("input[type=file][accept^='video/']").setInputFiles({ name: "intro.mp4", mimeType: "video/mp4", buffer: TINY_MP4 });
+  await expect(files.getByText("intro.mp4")).toBeVisible(slow);
+  await expect(files.locator("video")).toHaveAttribute("src", /\/api\/talent-pool\/files\/[0-9a-f-]{36}\?mode=play/);
+
+  // The list shows the video
+  await hr.goto(`/talent-pool?q=${stamp}&view=cards`);
+  await expect(hr.getByText("Video ready")).toBeVisible(slow);
+  await hr.goBack();
+
+  // Archiving the resume takes it off the profile
+  const resumeItem = hr.getByRole("region", { name: "Files" }).getByRole("listitem").filter({ hasText: "joy-reyes-cv.pdf" });
+  await resumeItem.getByRole("button", { name: "Archive" }).click();
+  await hr.getByRole("alertdialog").getByRole("button", { name: /Archive/ }).click();
+  await expect(hr.getByRole("region", { name: "Files" }).getByText("No resume yet.")).toBeVisible(slow);
 });
