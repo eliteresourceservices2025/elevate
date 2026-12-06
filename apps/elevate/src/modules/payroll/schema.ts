@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, jsonb, pgSchema, smallint, text, time, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, jsonb, numeric, pgSchema, smallint, text, time, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "@/modules/core/schema";
 import { clients, employees } from "@/modules/people/schema";
 
@@ -44,7 +44,8 @@ export const payLines = payroll
         .references(() => employees.id),
       clientId: uuid("client_id").references(() => clients.id),
       alias: text("alias"),
-      hoursPerDay: smallint("hours_per_day").notNull(),
+      // Hours in the person's workday, as a number (7.5 is a real answer). It was a whole-number smallint until migration 0200.
+      hoursPerDay: numeric("hours_per_day", { precision: 4, scale: 2, mode: "number" }).notNull(),
       paymentMethod: text("payment_method").notNull().default("remitly"),
       endsOn: date("ends_on"),
       effectiveFrom: date("effective_from").notNull(),

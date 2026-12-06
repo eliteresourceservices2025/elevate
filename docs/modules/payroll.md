@@ -2,6 +2,12 @@
 
 Design: `docs/superpowers/specs/2026-11-04-payroll-design.md`. Plan: `docs/superpowers/plans/`. Real names and pay figures never enter the repo, tests or a development database. Code: `apps/elevate/src/modules/payroll/`. Every label comes from `constants.ts`.
 
+## Hours per day can be a half or a quarter hour (2026-12-06; a VA reported it)
+
+- A VA who works 7.5 hours a day had a rate that could only say 7 or 8, and her payment statement printed 7. **Hours per day on a rate (`payroll.pay_lines.hours_per_day`) is now `numeric(4,2)`** (migration 0200; it was a whole-number smallint, the check 1 to 12 is unchanged), the rate forms step by 0.25, and the server (`validators.ts`, `lineFields`) accepts whole or quarter hours from 1 to 12 only (7, 7.25, 7.5). Existing rates convert unchanged (8 becomes 8.00).
+- The pay calculator already kept hours per day in hundredths, so nothing else changed: the hourly rate, late time, part days and the statement's "Hours per day" row all use the exact number (7.5 prints as 7.5). Drizzle reads the column as a number (`mode: "number"`).
+- Tests: `hours-per-day.test.ts` (validators), `payslip.test.ts` (the statement row), `tests/integration/payroll-hours-per-day.test.ts` (saved, listed, in the run and the statement view, database limit; periods in 2049).
+
 ## Bank status of a payment and the internal team's own list (2026-12-03; owner decision, executive's request)
 
 - **Bank status.** Each recorded payment shows where it stands at the bank: **Pending** (yellow: sent in Remitly, waiting), **Cleared** (green: reached the person's bank) or **Failed** (red: bounced or returned). "Not paid yet" stays grey. The colour is always paired with the word (and a dot), so it never carries meaning on its own. Table `payroll.pay_payment_statuses` (migration 0186): `payment_id`, `run_id`, `employee_id`, `status` (CHECK pending/cleared/failed), `reason_enc` (optional, only on a failure, context `pay_payment_status:<id>`), `set_by`, `created_at`. Append-only (`payroll.reject_change()`; deleted only by the purge of archived test runs, which 0186 extends to delete these rows before the payments); a trigger refuses a row whose run or person differ from its payment's. **The newest row per payment wins, and a payment with no row is pending**, so a new payment starts pending by itself.

@@ -17,7 +17,7 @@ export const PAYROLL_HINTS = {
   linePerson: "Who is paid by this line. Someone who works for two clients has two lines.",
   lineClient: "The client this person works for on this line. It is printed on their statement. Optional.",
   lineAlias: "A short label, such as the role or account name, that tells two lines of the same person apart. Printed on their statement. Optional.",
-  lineHours: "How many hours are in this person's normal workday (1 to 12). The hourly rate is the daily rate ÷ this number. It is used for overtime, late time and part days.",
+  lineHours: "How many hours are in this person's normal workday (1 to 12, halves and quarters allowed, such as 7.5). It is printed on their statement. The hourly rate is the daily rate ÷ this number. It is used for overtime, late time and part days.",
   lineMonthly: "The person's full monthly rate in pesos. Each cutoff pays half of it.",
   lineBasis: "A contractor is paid a monthly rate. A member of the internal team (the ELITE Resource Services team) can instead be paid per FTE: each cutoff pays the run's total FTE times the amount below.",
   linePerFte: "The amount in pesos for one FTE for one cutoff. The cutoff pay is the run's total FTE times this amount (28 FTE times 1,500.00 is 42,000.00).",

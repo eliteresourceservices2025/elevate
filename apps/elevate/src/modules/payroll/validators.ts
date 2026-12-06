@@ -42,7 +42,12 @@ const fteField = z.preprocess(
 const lineFields = {
   clientId: z.preprocess((v) => (v === "" ? null : v), uuid.nullish()),
   alias: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(80).nullish()),
-  hoursPerDay: z.number().int().min(1).max(12),
+  // Whole or quarter hours (7, 7.5, 7.25): a person's workday is often not a whole number of hours, and the pay calculator keeps hundredths.
+  hoursPerDay: z
+    .number()
+    .min(1)
+    .max(12)
+    .refine((n) => Number.isInteger(n * 4), "Use whole or quarter hours, such as 7.5"),
   paymentMethod: z.enum(PAYMENT_METHODS),
   effectiveFrom: isoDate,
   endsOn: z.preprocess((v) => (v === "" ? null : v), isoDate.nullish()),
