@@ -127,7 +127,7 @@ function DetailFields({ value, onChange, idPrefix, withClient, showFte = true, s
       ) : null}
       <div className="space-y-1">
         <HintedLabel htmlFor={`${idPrefix}-hours`} hint={PAYROLL_HINTS.lineHours}>Hours per day</HintedLabel>
-        <Input id={`${idPrefix}-hours`} type="number" inputMode="numeric" min={1} max={12} step={1} value={value.hoursPerDay} onChange={(e) => set("hoursPerDay", e.target.value)} required />
+        <Input id={`${idPrefix}-hours`} type="number" inputMode="decimal" min={1} max={12} step={0.25} value={value.hoursPerDay} onChange={(e) => set("hoursPerDay", e.target.value)} required />
       </div>
       <div className="space-y-1">
         <HintedLabel htmlFor={`${idPrefix}-method`} hint={PAYROLL_HINTS.lineMethod}>Payment method</HintedLabel>

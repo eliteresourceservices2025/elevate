@@ -314,7 +314,7 @@ describe("pay line input is checked on the server", () => {
   it.each([
     ["zero hours a day", { hoursPerDay: 0 }],
     ["13 hours a day", { hoursPerDay: 13 }],
-    ["fractional hours a day", { hoursPerDay: 7.5 }],
+    ["hours a day that are not whole or quarter hours", { hoursPerDay: 7.3 }], // 7.5 and 7.25 are allowed (hours-per-day.test.ts)
     ["an unknown payment method", { paymentMethod: "crypto" }],
     ["a date that is not real", { effectiveFrom: "2030-02-31" }],
     ["an end before the start", { endsOn: "2030-10-01" }],

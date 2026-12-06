@@ -4,7 +4,7 @@ summary: For Preparers. Set the rates, add pay lines, start a run for a pay peri
 category: payroll
 audience: payroll
 order: 2
-updated: 2026-12-03
+updated: 2026-12-06
 ---
 
 This guide is for people a Super Admin chose as a **Preparer**. If you do not see **Payroll** under **Admin** in the left menu, you have not been chosen, and you cannot open these pages. All names and amounts in this guide and its pictures are made up. For the big picture first, read "How payroll works".
@@ -31,7 +31,7 @@ A rate says what one person is paid. Someone who works for two clients has one r
 
 1. Open the **Rates** tab. It shows one row for each rate in force.
 2. Click **Add contractor**.
-3. Choose the **Person**, the **Client** if there is one, and the **Monthly rate (pesos)**. Set the **FTE** too: 1 for a full-time person on that client, 0.5 for half-time, or 0 when the line does not count. FTE only sets the pay of the internal team and is never shown to a contractor; leave it **Not set** if you don't know yet. **Paying from** already has the cutoff being prepared chosen; pick the next one if the rate should wait. **More options** has hours per day, alias, payment method and overtime. Allowances are not set here: you add them by name on each run.
+3. Choose the **Person**, the **Client** if there is one, and the **Monthly rate (pesos)**. Set the **FTE** too: 1 for a full-time person on that client, 0.5 for half-time, or 0 when the line does not count. FTE only sets the pay of the internal team and is never shown to a contractor; leave it **Not set** if you don't know yet. **Paying from** already has the cutoff being prepared chosen; pick the next one if the rate should wait. **More options** has hours per day (halves and quarters are fine, for example 7.5, and it is printed on the person's statement), alias, payment method and overtime. Allowances are not set here: you add them by name on each run.
 4. Click **Add contractor**.
 
 If the person already has a rate for the same client, the window tells you to use **Update rate** on that row instead.

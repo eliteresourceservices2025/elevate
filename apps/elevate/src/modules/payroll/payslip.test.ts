@@ -103,6 +103,18 @@ describe("payslipView", () => {
     ]);
   });
 
+  it("prints a workday of 7.5 hours as 7.5 and works the hourly rate out from it", () => {
+    const [one] = payslipView(slip([lineOf(null, { hoursPerDay: 7.5 })])).lines;
+    // 22,000 a month is 1,000 a day, and 1,000 / 7.5 hours is 133.33 an hour.
+    expect(one.computation).toEqual([
+      { label: "Monthly rate", detail: "", amount: "22,000.00" },
+      { label: "Daily rate", detail: "", amount: "1,000.00" },
+      { label: "Hourly rate", detail: "", amount: "133.33" },
+      { label: "Hours per day", detail: "", amount: "7.5" },
+    ]);
+    expect(row(one.computation, "Hours per day")?.amount).not.toBe("7");
+  });
+
   it("puts each itemized line under the name it was given, with its kind", () => {
     const line = lineOf(null, {
       allowances: [
