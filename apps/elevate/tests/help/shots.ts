@@ -1073,7 +1073,7 @@ export const SHOTS: Shot[] = [
     path: "/attendance?tab=rules",
     viewport: { width: 1280, height: 1250 },
     ready: (p) => p.getByText("Rules apply per team").first(),
-    targets: { "allowed IPs": (p) => p.getByLabel("Allowed IP addresses or ranges (one per line)").first(), "idle prompt": (p) => p.getByLabel("Idle prompt after (minutes)").first(), "late grace": (p) => p.getByLabel("Late and early-leave grace (minutes)").first(), "selfie": (p) => p.getByLabel(/Require a selfie/).first(), "Save rules": (p) => p.getByRole("button", { name: "Save rules" }).first() },
+    targets: { "allowed IPs": (p) => p.getByLabel("Allowed IP addresses or ranges (one per line)").first(), "idle prompt": (p) => p.getByLabel("Idle prompt after (minutes)").first(), "shift end grace": (p) => p.getByLabel("Grace after shift end (minutes)").first(), "selfie": (p) => p.getByLabel(/Require a selfie/).first(), "Save rules": (p) => p.getByRole("button", { name: "Save rules" }).first() },
   },
   {
     article: "check-training-status",

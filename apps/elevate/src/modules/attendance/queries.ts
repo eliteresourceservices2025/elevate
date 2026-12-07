@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DEFAULT_TIMEZONE, formatInZone, resolveTimeZone } from "@/lib/time";
 import { holidaysInRange } from "@/modules/timeoff/request-service";
+import { historicalHolidayDatesFor } from "@/modules/timeoff/service";
 import { timeDownlineEmployeeIds, timeChainUserIds, reportName, todayInZone } from "@/modules/org/service";
 import { teams } from "@/modules/org/schema";
 import { employees } from "@/modules/people/schema";
@@ -15,8 +16,11 @@ import { computeStopLimit } from "./auto-stop-limit";
 import { breakLeftToday } from "./break-left";
 import { clockSourceOf } from "./clock-source";
 import { approvedWindows } from "./extra-hours-service";
+import { shiftNow, type SessionBilling, type ShiftNow } from "./billing";
+import { loadRuleBook } from "./rule-book";
+import { timeRulesFrom } from "./time-rules";
 import { assignedClientsWithProjects, loadCurrentWork } from "./work-log";
-import { describeSchedule, extraMinutes, hasScheduleAround, shiftOn, shiftRange, type ScheduleLite } from "./schedule";
+import { describeSchedule, extraMinutes, hasScheduleAround, shiftOn, shiftRange, shiftsForWork, type ScheduleLite } from "./schedule";
 import { nextChange, toEntry, weekChips, weekView, type DayChip, type DayHours, type ScheduleEntry, type WeekViewDay } from "./schedule-view";
 import { clockRules } from "./schema";
 import { loadDayChangesFor, loadEffectiveSchedules, loadSchedules, loadSchedulesFor } from "./schedule-service";
@@ -52,8 +56,12 @@ export type ClockStatus = {
   zone: string;
   /** A waiting "I stopped at ..." request: the clock-out time asked for. Other clock actions wait until it is decided or cancelled. */
   pendingClockOut: { id: string; atMs: number } | null;
-  /** The end of the shift this session belongs to (or today's shift when not working); null with no schedule or on a rest day. */
+  /** The end of the shift this session belongs to (or today's shift when not working), moved by any grace used; null with no schedule or on a rest day. */
   shiftEndMs: number | null;
+  /** The 5 minute break grace is in force (it applies with or without a fixed shift). */
+  breakGrace: boolean;
+  /** The shift the grace rules apply to now; null before they start, on a day with no shift, on a holiday and on the Jibble clock. */
+  shift: ShiftNow | null;
   /** Approved extra hours windows around now, so the header knows when the person is allowed to keep working. */
   extraWindows: { startMs: number; endMs: number }[];
   /** The clients the person is assigned to today. With two or more they choose one when clocking in and can switch while working. */
@@ -83,6 +91,8 @@ export async function getClockStatus(): Promise<ClockStatus | null> {
   const prefs = await prefsFor(db, me.id);
   const monitoring = await monitoringPolicyPublished(db);
   const openBreak = live?.breaks.find((b) => b.endAt === null) ?? null;
+  const clockSource = await clockSourceOf(db, me.id);
+  const around = await currentShift(me.id, prefs.zone, replay, live?.startAt ?? null);
   return {
     state: replay.state,
     sessionStartMs: live?.startAt ?? null,
@@ -96,12 +106,14 @@ export async function getClockStatus(): Promise<ClockStatus | null> {
     locationOn: prefs.shareLocation && monitoring,
     zone: prefs.zone,
     pendingClockOut: replay.state === "out" ? null : await pendingClockOut(db, me.id),
-    shiftEndMs: await currentShiftEnd(me.id, prefs.zone, live?.startAt ?? Date.now()),
+    shiftEndMs: clockSource === "elevate" && around.shift ? around.shift.finishMs : around.endMs,
+    shift: clockSource === "elevate" ? around.shift : null,
+    breakGrace: around.breakGrace,
     extraWindows: (await approvedWindows(db, me.id, Date.now() - 12 * 3_600_000, Date.now() + DAY_MS)).map((w) => ({ startMs: w.startMs, endMs: w.endMs })),
     clients: await assignedClientsWithProjects(db, me.id),
     currentProjectId: live ? (live.switches.length > 0 ? live.switches[live.switches.length - 1].projectId : live.projectId) : null,
     currentClientId: live ? (live.switches[live.switches.length - 1]?.clientId ?? live.clientId) : null,
-    clockSource: await clockSourceOf(db, me.id),
+    clockSource,
     ...(await stopTimes(me.id, replay, rules.autoStopWarnMinutes)),
   };
 }
@@ -112,9 +124,26 @@ async function stopTimes(employeeId: string, replay: ReturnType<typeof replayClo
   return limit ? { stopAtMs: limit.limitMs, warnAtMs: limit.limitMs - warnMinutes * 60_000 } : { stopAtMs: null, warnAtMs: null };
 }
 
-async function currentShiftEnd(employeeId: string, zone: string, aroundMs: number): Promise<number | null> {
-  const shift = shiftOn(await loadEffectiveSchedules(db, employeeId), zone, formatInZone(aroundMs, zone, "yyyy-MM-dd"));
-  return shift?.endMs ?? null;
+async function todayShiftFor(employeeId: string, zone: string): Promise<MyTime["todayShift"]> {
+  if ((await clockSourceOf(db, employeeId)) === "jibble") return null;
+  const replay = replayClock(await loadRecentEvents(db, employeeId));
+  const open = replay.sessions.find((s) => s.endAt === null);
+  const { shift } = await currentShift(employeeId, zone, replay, open?.startAt ?? null);
+  if (!shift) return null;
+  const rules = await rulesFor(db, employeeId);
+  return { ...shift, breakLeftMinutes: await breakLeftToday(db, { employeeId, zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() }) };
+}
+
+/** The shift end for the day being worked, and (once the grace rules are on) what the clock shows about it. */
+async function currentShift(employeeId: string, zone: string, replay: ReturnType<typeof replayClock>, sessionStartMs: number | null): Promise<{ endMs: number | null; shift: ShiftNow | null; breakGrace: boolean }> {
+  const now = Date.now();
+  const work = shiftsForWork(await loadEffectiveSchedules(db, employeeId), zone, sessionStartMs ?? now);
+  const endMs = work.shifts.length > 0 ? work.shifts[work.shifts.length - 1].endMs : null;
+  const rulesFrom = await timeRulesFrom(db);
+  const breakGrace = rulesFrom !== null && work.day >= rulesFrom;
+  if (!breakGrace || (await historicalHolidayDatesFor(db, employeeId, work.day, work.day)).has(work.day)) return { endMs, shift: null, breakGrace };
+  const sessions = replay.sessions.filter((s) => (s.endAt ?? now) > work.startMs);
+  return { endMs, shift: shiftNow({ sessions, shifts: work.shifts, nowMs: now }), breakGrace };
 }
 
 export type EvidenceItem = { id: string; mime: string; purged: boolean };
@@ -165,10 +194,15 @@ export type CorrectionItem = {
   hrOnly: boolean;
 };
 
+/** The recorded times behind a billable day, shown on request. */
+export type DayActual = { firstIn: number; lastOut: number | null; workedMinutes: number; graceMinutes: number };
+
 export type MyTime = {
   zone: string;
   weekStart: string;
-  days: { date: string; weekday: string; workedMinutes: number; breakMinutes: number; overbreakMinutes: number; sessions: number; firstIn: number | null; lastOut: number | null; open: boolean; sessionList: SessionDetail[]; scheduledMinutes: number | null; extraMinutes: number; approvedExtraMinutes: number; shift: { range: string; clientRange: string; zone: string } | null; holiday: boolean }[];
+  days: { date: string; weekday: string; workedMinutes: number; breakMinutes: number; overbreakMinutes: number; sessions: number; /** What the timesheet reads (billable once the grace rules apply to the day). */ firstIn: number | null; lastOut: number | null; /** The recorded clicks, when the rules apply to the day (null otherwise). */ actual: DayActual | null; /** What each session reads, when the rules apply to the day. */ sessionTimes: SessionBilling[] | null; open: boolean; sessionList: SessionDetail[]; scheduledMinutes: number | null; extraMinutes: number; approvedExtraMinutes: number; shift: { range: string; clientRange: string; zone: string } | null; holiday: boolean }[];
+  /** The shift being worked or coming up, with the break left; null when the grace rules do not apply to this person today. */
+  todayShift: (ShiftNow & { breakLeftMinutes: number }) | null;
   /** Every schedule in force during the week shown. */
   schedules: ScheduleEntry[];
   weekMinutes: number;
@@ -202,7 +236,8 @@ export async function getMyTime(weekStartInput?: string): Promise<MyTime | null>
   // A day boundary in the person's zone can sit a day either side of UTC, so look a day wide.
   const from = Date.parse(`${addDays(weekStart, -1)}T00:00:00Z`);
   const to = Date.parse(`${addDays(weekStart, 8)}T00:00:00Z`);
-  const byDate = new Map(buildDays(await loadEventsBetween(db, me.id, from, to), prefs.zone, Date.now()).map((d) => [d.date, d]));
+  const ruleBook = await loadRuleBook(db, me.id, prefs.zone, from, to);
+  const byDate = new Map(buildDays(await loadEventsBetween(db, me.id, from, to), prefs.zone, Date.now(), ruleBook).map((d) => [d.date, d]));
   const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
   const schedules = await loadEffectiveSchedules(db, me.id);
   const holidays = new Set((await holidaysInRange(db, me.id, weekStart, addDays(weekStart, 6))).map((h) => h.date));
@@ -221,8 +256,10 @@ export async function getMyTime(weekStartInput?: string): Promise<MyTime | null>
       breakMinutes: d?.breakMinutes ?? 0,
       overbreakMinutes: d?.overbreakMinutes ?? 0,
       sessions: d?.sessions ?? 0,
-      firstIn: d?.firstIn ?? null,
-      lastOut: d?.lastOut ?? null,
+      firstIn: d?.billing ? d.billing.billableIn : (d?.firstIn ?? null),
+      lastOut: d?.billing ? (d.open ? null : d.billing.billableOut) : (d?.lastOut ?? null),
+      actual: d?.billing ? { firstIn: d.firstIn, lastOut: d.lastOut, workedMinutes: d.billing.actualWorkedMinutes, graceMinutes: d.billing.graceMinutes } : null,
+      sessionTimes: d?.billing?.sessions ?? null,
       open: d?.open ?? false,
       sessionList: d?.sessionList ?? [],
       scheduledMinutes: shift?.scheduledMinutes ?? null,
@@ -246,6 +283,7 @@ export async function getMyTime(weekStartInput?: string): Promise<MyTime | null>
   const sessionIds = days.flatMap((d) => d.sessionList.map((s) => s.eventId).filter((id): id is string => Boolean(id)));
   const noteRows = sessionIds.length === 0 ? [] : ((await db.execute(sql`select session_event_id, body, edited from time.shift_notes where employee_id = ${me.id} and session_event_id in (${list(sessionIds)})`)) as unknown as { session_event_id: string; body: string; edited: boolean }[]);
   return {
+    todayShift: await todayShiftFor(me.id, prefs.zone),
     schedules: inWeek.map((x) => toEntry(x, todayInZone(), clientNames)),
     notes: Object.fromEntries(noteRows.map((n) => [n.session_event_id, { body: n.body, edited: n.edited }])),
     serverNowMs: Date.now(),
@@ -400,7 +438,7 @@ export async function listCorrectionQueue(): Promise<{ items: CorrectionItem[]; 
   return { items, scope };
 }
 
-export type RulesRow = { teamId: string; teamName: string; allowedCidrs: string[]; selfieRequired: boolean; idleMinutes: number | null; graceMinutes: number; eodExpected: boolean; jibbleMirror: boolean; lateGraceMinutes: number; hasRow: boolean };
+export type RulesRow = { teamId: string; teamName: string; allowedCidrs: string[]; selfieRequired: boolean; idleMinutes: number | null; graceMinutes: number; eodExpected: boolean; jibbleMirror: boolean; hasRow: boolean };
 
 /** Every team with its clock rules (defaults for teams without a row). HR only. */
 export async function listClockRules(): Promise<{ rows: RulesRow[]; monitoringPublished: boolean }> {
@@ -413,7 +451,7 @@ export async function listClockRules(): Promise<{ rows: RulesRow[]; monitoringPu
     monitoringPublished: await monitoringPolicyPublished(db),
     rows: all.map((t) => {
       const r = byTeam.get(t.id);
-      return { teamId: t.id, teamName: t.name, allowedCidrs: r?.allowedCidrs ?? [], selfieRequired: r?.selfieRequired ?? false, idleMinutes: r ? r.idleMinutes : 30, graceMinutes: r?.graceMinutes ?? 60, eodExpected: r?.eodExpected ?? false, jibbleMirror: r?.jibbleMirror ?? false, lateGraceMinutes: r?.lateGraceMinutes ?? 10, hasRow: Boolean(r) };
+      return { teamId: t.id, teamName: t.name, allowedCidrs: r?.allowedCidrs ?? [], selfieRequired: r?.selfieRequired ?? false, idleMinutes: r ? r.idleMinutes : 30, graceMinutes: r?.graceMinutes ?? 60, eodExpected: r?.eodExpected ?? false, jibbleMirror: r?.jibbleMirror ?? false, hasRow: Boolean(r) };
     }),
   };
 }

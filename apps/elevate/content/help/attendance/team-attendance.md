@@ -23,7 +23,7 @@ The **Working now** list shows each person who is clocked in, their team, status
 
 The **Flags** list shows days that need a look. They are rebuilt every night from the clock events. Common flags:
 
-- **Late** and **left early**, beyond the team's grace time.
+- **Late**, more than 5 minutes after the shift start, and **left early**, before the day's finish time.
 - **Absent**, a scheduled day with no clocking, no approved leave and no holiday.
 - **Over 12 hours**, a very long day. This often means someone forgot to clock out.
 - **Outside IP range**, clocked in from a place the team does not allow.

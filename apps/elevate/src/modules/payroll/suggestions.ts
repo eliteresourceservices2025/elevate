@@ -75,6 +75,8 @@ export async function applyRefresh(tx: Tx, actor: Actor, runId: string): Promise
       flags: d.flags,
       lateMinutes: d.lateMinutes,
       earlyLeaveMinutes: d.earlyLeaveMinutes,
+      // Overbreak counts toward the suggestion only for days under the grace rules (earlier days never did).
+      overbreakMinutes: d.graceMinutes === null ? 0 : d.overbreakMinutes,
       holiday: holidays.has(d.date),
     }));
     const s = suggestFromDays(days);

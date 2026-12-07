@@ -76,7 +76,9 @@ describe("stopLimit", () => {
 
   it("stops when the client's allotted minutes are used up, if that comes first", () => {
     const worked = new Map([["A", 200 * MIN]]);
-    const r = stopLimit(input({ nowMs: ms("11:00"), workedMsByClient: worked, workedMsToday: 200 * MIN }));
+    // 4 hours for the client inside a 5 hour shift.
+    const longer = shiftsOn([{ ...clientA, endTime: "14:00" }], PHX, DATE);
+    const r = stopLimit(input({ shifts: longer, nowMs: ms("11:00"), workedMsByClient: worked, workedMsToday: 200 * MIN }));
     expect(r).toEqual({ limitMs: ms("11:40"), reason: "client_allotment", overrunMs: 0 });
   });
 
@@ -175,7 +177,8 @@ describe("stopLimit overrun (how long past the limit the person already is)", ()
   });
 
   it("is the time past the client's allotment", () => {
-    const r = stopLimit({ ...base, nowMs: ms("12:00"), workedMsByClient: new Map([["A", 250 * MIN]]), workedMsToday: 250 * MIN });
+    const longer = shiftsOn([{ ...clientA, endTime: "14:00" }], PHX, DATE);
+    const r = stopLimit({ ...base, shifts: longer, nowMs: ms("12:00"), workedMsByClient: new Map([["A", 250 * MIN]]), workedMsToday: 250 * MIN });
     expect(r).toMatchObject({ reason: "client_allotment", overrunMs: 10 * MIN });
   });
 
@@ -277,6 +280,43 @@ describe("shiftsForWork: a shift that began the day before (final review)", () =
   });
 });
 
+describe("client hours that cover the whole shift never stop the clock early (the 4:59 stop)", () => {
+  const full: ScheduleLite = { ...base, endTime: "17:00", breakMinutes: 60, allottedMinutesPerDay: 420 };
+  const shifts = shiftsOn([full], PHX, DATE);
+  // Back from a 59 minute 20 second break: counting the allotted 7 hours would stop at 16:59:20.
+  const stretches = [
+    { from: ms("09:00"), to: ms("12:00"), clientId: "A" },
+    { from: ms("12:59") + 20_000, to: ms("13:00"), clientId: "A" },
+  ];
+  const input = (over: Partial<StopLimitInput> = {}): StopLimitInput => ({ nowMs: ms("13:00"), hasSchedule: true, shifts, clientId: "A", workedMsByClient: new Map(), stretches, workedMsToday: 0, dailyCapMinutes: null, companyDefaultCapMinutes: 480, approvedWindows: [], ...over });
+
+  it("runs to the end of the shift when the break was shorter than scheduled", () => {
+    expect(stopLimit(input())).toEqual({ limitMs: ms("17:00"), reason: "shift_end", overrunMs: 0 });
+  });
+
+  it("runs to the end when the allotted hours are more than the shift", () => {
+    const wide = shiftsOn([{ ...full, allottedMinutesPerDay: 480 }], PHX, DATE);
+    expect(stopLimit(input({ shifts: wide })).limitMs).toBe(ms("17:00"));
+  });
+
+  it("still stops early when the client has fewer hours than the shift", () => {
+    const less = shiftsOn([{ ...full, allottedMinutesPerDay: 300 }], PHX, DATE);
+    expect(stopLimit(input({ shifts: less })).reason).toBe("client_allotment");
+  });
+});
+
+describe("a break within grace does not use up the allowance", () => {
+  it("counts only the chosen length when the break ran 5 minutes over or less", () => {
+    const breaks: Break[] = [{ startAt: ms("10:00"), endAt: ms("10:19"), plannedMinutes: 15 }];
+    expect(breakAllowanceLeft({ allowanceMinutes: 30, breaks, nowMs: ms("11:00"), graceMinutes: 5 })).toBe(15);
+  });
+
+  it("counts it all once past the grace", () => {
+    const breaks: Break[] = [{ startAt: ms("10:00"), endAt: ms("10:21"), plannedMinutes: 15 }];
+    expect(breakAllowanceLeft({ allowanceMinutes: 30, breaks, nowMs: ms("11:00"), graceMinutes: 5 })).toBe(9);
+  });
+});
+
 describe("hoursOverlap across zones (final review)", () => {
   it("sees two schedules in different zones that cover the same real hours", async () => {
     const { hoursOverlap } = await import("./schedule");
@@ -322,8 +362,8 @@ describe("clocking in early", () => {
     stopLimit({ nowMs: ms(nowTime), hasSchedule: true, shifts: shiftsOn([schedule], PHX, DATE), clientId: "A", workedMsByClient: new Map(), stretches, workedMsToday: 0, dailyCapMinutes: null, companyDefaultCapMinutes: 480, approvedWindows: [] });
 
   it("never stops the clock before the shift ends", () => {
-    // In at 7:45, lunch 12:00 to 13:00. Before lunch the limit is the same as for someone on time.
-    expect(limit("07:45", []).limitMs).toBe(ms("16:00"));
+    // In at 7:45, lunch 12:00 to 13:00. Client hours cover the whole shift, so the shift's end is the only limit.
+    expect(limit("07:45", []).limitMs).toBe(ms("17:00"));
     expect(limit("13:00", [{ from: ms("07:45"), to: ms("12:00"), clientId: "A" }])).toMatchObject({ limitMs: ms("17:00"), overrunMs: 0 });
     expect(limit("16:45", [{ from: ms("07:45"), to: ms("12:00"), clientId: "A" }, { from: ms("13:00"), to: ms("16:45"), clientId: "A" }]).limitMs).toBe(ms("17:00"));
   });

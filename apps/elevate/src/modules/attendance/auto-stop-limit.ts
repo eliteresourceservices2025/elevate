@@ -3,12 +3,15 @@ import { sql } from "drizzle-orm";
 import type { db } from "@/lib/db";
 import { segmentMs, workLog, type Replay } from "./clock";
 import { clockSourceOf } from "./clock-source";
+import { graceSlides } from "./billing";
 import { stopLimit, type StopLimit } from "./day-limits";
 import { approvedWindows } from "./extra-hours-service";
 import { approvedMakeupWindows } from "./makeup-service";
 import { hasScheduleAround, offClientsOn, shiftsForWork } from "./schedule";
 import { loadEffectiveSchedules } from "./schedule-service";
 import { prefsFor, rulesFor } from "./service";
+import { timeRulesFrom } from "./time-rules";
+import { historicalHolidayDatesFor } from "@/modules/timeoff/service";
 
 type Executor = Pick<typeof db, "execute" | "insert" | "select" | "update" | "delete">;
 
@@ -62,10 +65,18 @@ export async function computeStopLimit(executor: Executor, employeeId: string, n
   const [override] = (await executor.execute(sql`select minutes from time.daily_hours where employee_id = ${employeeId} and date = ${day}::date`)) as unknown as { minutes: number }[];
   const dayHours = override ? Number(override.minutes) : null;
 
+  // A start or a break within grace moves the finish by the same minutes (not on a holiday, which has no grace rules).
+  let shifts = work.shifts;
+  const rulesFrom = await timeRulesFrom(executor);
+  if (rulesFrom !== null && day >= rulesFrom && !(await historicalHolidayDatesFor(executor, employeeId, day, day)).has(day)) {
+    const slides = graceSlides({ sessions: replay.sessions.filter((s) => (s.endAt ?? nowMs) > dayStart), shifts, nowMs });
+    shifts = shifts.map((s) => ({ ...s, endMs: s.endMs + (slides.get(s.startMs) ?? 0) }));
+  }
+
   return stopLimit({
     nowMs,
     hasSchedule: hasScheduleAround(schedules, day),
-    shifts: work.shifts,
+    shifts,
     offClientIds: offClientsOn(schedules, prefs.zone, day),
     clientId,
     workedMsByClient,

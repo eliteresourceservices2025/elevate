@@ -13,10 +13,12 @@ import { hasScheduleAround } from "./schedule";
 import { splitByDay } from "./work-log-days";
 import { loadWorkLog, type NamedStretch } from "./work-log";
 import { MAX_SESSION_MS, buildDays, type DayTotals } from "./clock";
+import type { DayActual } from "./queries";
 import { loadEventsBetween } from "./service";
 import { REFRESH_DAYS } from "./hours-refresh";
 import { loadEffectiveSchedulesFor } from "./schedule-service";
 import { hoursSettings } from "./schema";
+import { loadRuleBook } from "./rule-book";
 
 // Every query starts with requireUser() and authorize(). Pages wrap them in orNotFound().
 
@@ -38,6 +40,8 @@ export type ReviewDay = {
   flags: string[];
   firstIn: number | null;
   lastOut: number | null;
+  /** The recorded clicks behind the billable times, when the grace rules apply to the day. */
+  actual: DayActual | null;
   state: DayState;
   /** The day's worked and break time by client, when some of it belongs to a client (empty otherwise). */
   clients: { clientId: string | null; name: string; workedMinutes: number; breakMinutes: number }[];
@@ -123,8 +127,10 @@ export async function getTeamReview(weekStartInput?: string): Promise<TeamReview
   // Days still being worked: the stored day is a snapshot, so count the time so far from the clock events.
   const live = new Map<string, DayTotals>();
   for (const id of new Set(days.filter((d) => d.flags.includes("open_session")).map((d) => d.employeeId))) {
-    const events = await loadEventsBetween(db, id, Date.parse(`${weekStart}T00:00:00Z`) - 2 * 86_400_000, now);
-    for (const t of buildDays(events, resolveTimeZone(zones.get(id)), now)) {
+    const since = Date.parse(`${weekStart}T00:00:00Z`) - 2 * 86_400_000;
+    const events = await loadEventsBetween(db, id, since, now);
+    const zone = resolveTimeZone(zones.get(id));
+    for (const t of buildDays(events, zone, now, await loadRuleBook(db, id, zone, since, now))) {
       const open = t.sessionList.find((x) => x.endAt === null);
       // A session open for longer than any shift can be is a forgotten clock-out, not someone working.
       if (open && now - open.startAt < MAX_SESSION_MS) live.set(`${id}|${t.date}`, t);
@@ -158,6 +164,7 @@ export async function getTeamReview(weekStartInput?: string): Promise<TeamReview
         flags: d.flags,
         firstIn: d.firstIn?.getTime() ?? null,
         lastOut: d.lastOut?.getTime() ?? null,
+        actual: d.actualFirstIn ? { firstIn: d.actualFirstIn.getTime(), lastOut: d.actualLastOut?.getTime() ?? null, workedMinutes: d.actualWorkedMinutes ?? 0, graceMinutes: d.graceMinutes ?? 0 } : null,
         state: dayState(d, approvals.get(approvalKey(id, d.date))),
         clients: d.clientSplit.map((c) => ({ clientId: c.clientId, name: c.clientId ? (clientNames.get(c.clientId) ?? "Client") : "No client", workedMinutes: c.workedMinutes, breakMinutes: c.breakMinutes })),
         work: (workByDay[d.date] ?? []).filter((w) => w.clientId !== null).map((w) => ({ start: w.from, end: w.to, client: w.clientName, project: w.projectName })),

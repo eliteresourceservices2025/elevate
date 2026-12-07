@@ -2,6 +2,7 @@
 // Times are milliseconds since the epoch (UTC); calendar days are computed in a named time zone.
 
 import { formatInZone } from "@/lib/time";
+import type { DayBilling, DayRuleBook } from "./billing";
 
 export type ClockType = "clock_in" | "break_start" | "break_end" | "clock_out" | "switch_client";
 export type ClockState = "out" | "working" | "break";
@@ -198,6 +199,8 @@ export type DayTotals = {
    * per-client split exists only for people who clock in for a client. The parts add up to the day's totals.
    */
   clients: ClientMinutes[];
+  /** The grace and billable rules, when they apply to this day: the totals above are then what the timesheet reads. */
+  billing?: DayBilling;
 };
 
 /**
@@ -205,10 +208,12 @@ export type DayTotals = {
  * shift stays one day. Every session stays visible in `sessionList`. An open session is flagged; it counts toward the totals
  * only when `openUntil` is given (the person's own live view counts it up to now). The nightly rebuild leaves it out.
  */
-export function buildDays(events: readonly ClockEventLite[], zone: string, openUntil?: number): DayTotals[] {
+export function buildDays(events: readonly ClockEventLite[], zone: string, openUntil?: number, rules?: DayRuleBook): DayTotals[] {
   const days = new Map<string, DayTotals>();
+  const sessionsOf = new Map<string, Session[]>();
   for (const s of replayClock(events).sessions) {
-    const date = formatInZone(s.startAt, zone, "yyyy-MM-dd");
+    const date = rules ? rules.dateOf(s.startAt) : formatInZone(s.startAt, zone, "yyyy-MM-dd");
+    sessionsOf.set(date, [...(sessionsOf.get(date) ?? []), s]);
     const day = days.get(date) ?? { date, sessions: 0, workedMinutes: 0, breakMinutes: 0, overbreakMinutes: 0, firstIn: s.startAt, lastOut: null, open: false, sessionList: [], clients: [] };
     day.sessions += 1;
     day.firstIn = Math.min(day.firstIn, s.startAt);
@@ -265,11 +270,33 @@ export function buildDays(events: readonly ClockEventLite[], zone: string, openU
       }
     }
     day.clients = [...merged.values()].some((c) => c.clientId !== null) ? [...merged.values()] : [];
+    const billing = rules?.bill(day.date, sessionsOf.get(day.date)!, openUntil);
+    if (billing) {
+      day.billing = billing;
+      day.workedMinutes = billing.workedMinutes;
+      day.breakMinutes = billing.breakMinutes;
+      day.overbreakMinutes = billing.overbreakMinutes;
+      day.clients = billing.clients;
+      for (const session of day.sessionList) {
+        for (const b of session.breaks) b.overMinutes = recordedOver(b, openUntil);
+        session.overbreakMinutes = session.breaks.reduce((n, b) => n + b.overMinutes, 0);
+      }
+    }
   }
   return [...days.values()].sort((x, y) => x.date.localeCompare(y.date));
 }
 
+/** A finished (or still counted) break's recorded minutes over, with the 5 minute grace: whole minutes, all of them once past it. */
+function recordedOver(b: BreakDetail, openUntil?: number): number {
+  const end = b.endAt ?? openUntil;
+  if (b.plannedMinutes === null || end === undefined) return 0;
+  const over = Math.floor(end / MINUTE) - Math.floor(b.startAt / MINUTE) - b.plannedMinutes;
+  return over > BREAK_GRACE_MINUTES ? over : 0;
+}
+
 export const BREAK_CHOICES = [15, 30, 60] as const;
+/** A break may run this many minutes over its chosen length before it is an overbreak. */
+export const BREAK_GRACE_MINUTES = 5;
 export const breakLabel = (minutes: number | null) => (minutes === null ? "No time limit" : minutes === 60 ? "1 hour" : `${minutes} minutes`);
 
 // --- Network ranges ---------------------------------------------------------------------------------

@@ -616,10 +616,10 @@ describe("timed breaks and overbreaks", () => {
     expect(flagged?.overbreakMinutes).toBeGreaterThanOrEqual(34);
   });
 
-  it("does not count a break that ends within the one-minute grace, or one with no limit", async () => {
+  it("does not count a break that ends within the five-minute grace, or one with no limit", async () => {
     const { lead, worker } = await setup();
     await event(worker.employeeId, "clock_in", iso(3 * HOUR));
-    await event(worker.employeeId, "break_start", iso(15 * MIN + 30_000), { planned: 15 });
+    await event(worker.employeeId, "break_start", iso(19 * MIN + 30_000), { planned: 15 });
     as(worker.user);
     expect((await actions.endBreak()).ok).toBe(true);
     // An old open-ended break (from before open-ended breaks were removed) is still never counted as over.
@@ -632,7 +632,7 @@ describe("timed breaks and overbreaks", () => {
   it("tells the lead while the break is still running past its length, once, and not again when it ends", async () => {
     const { lead, worker } = await setup();
     await event(worker.employeeId, "clock_in", iso(2 * HOUR));
-    await event(worker.employeeId, "break_start", iso(20 * MIN), { planned: 15 });
+    await event(worker.employeeId, "break_start", iso(25 * MIN), { planned: 15 });
     const quiet = await person("BrkQuiet"); // a break still inside its time: nothing
     await event(quiet.employeeId, "clock_in", iso(HOUR));
     await event(quiet.employeeId, "break_start", iso(10 * MIN), { planned: 15 });

@@ -98,8 +98,6 @@ export const rulesSchema = z.object({
   eodExpected: z.boolean().default(false),
   /** Use Jibble screenshots for this team. Needs the monitoring policy. */
   jibbleMirror: z.boolean().default(false),
-  /** Minutes after the shift start (or before its end) before a late arrival or early leave is flagged. */
-  lateGraceMinutes: z.preprocess(toNumber, z.number().int().min(0, "Zero or more").max(120, "120 at most")).default(10),
 });
 
 export const weekSchema = z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });

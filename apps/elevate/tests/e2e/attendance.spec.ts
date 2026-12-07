@@ -108,11 +108,11 @@ test("a break that runs past its length shows a pop-up, is recorded as an overbr
   const lead = await createEmployeeAccount("Lia", `BreakLead${stamp}`, { roles: ["team_lead"] });
   const worker = await createEmployeeAccount("Bo", `Over${stamp}`, { managerId: lead.employeeId });
 
-  // Bo clocked in an hour ago and started a 15 minute break 20 minutes ago
+  // Bo clocked in an hour ago and started a 15 minute break 25 minutes ago (10 over, past the 5 minute grace)
   const sql = postgres(process.env.DATABASE_URL_DIRECT!, { prepare: false, onnotice: () => {} });
   try {
     await sql`insert into time.clock_events (employee_id, type, occurred_at) values (${worker.employeeId}, 'clock_in', now() - interval '1 hour')`;
-    await sql`insert into time.clock_events (employee_id, type, occurred_at, planned_break_minutes) values (${worker.employeeId}, 'break_start', now() - interval '20 minutes', 15)`;
+    await sql`insert into time.clock_events (employee_id, type, occurred_at, planned_break_minutes) values (${worker.employeeId}, 'break_start', now() - interval '25 minutes', 15)`;
   } finally {
     await sql.end();
   }

@@ -3,14 +3,18 @@ import { Fragment, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { formatDateOnly, formatInZone } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { actualDiffers, BREAK_GRACE_MINUTES } from "../billing";
 import { formatDuration, MINUTE } from "../clock";
 import { mondayOf, type MyTime } from "../queries";
+import { ActualTimes } from "./actual-times";
 import { ShiftNote } from "./attendance-forms";
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const dur = (minutes: number) => formatDuration(minutes * MINUTE);
 
 type Day = MyTime["days"][number];
+
+const COLUMNS = "md:grid-cols-[13rem_1fr_6rem_6rem_12rem_3rem]";
 
 function SummaryCard({ label, children, className, ...props }: { label: string; children: ReactNode; className?: string } & React.ComponentProps<"section">) {
   return (
@@ -30,6 +34,43 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function Tile({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="rounded-xl border bg-secondary/40 px-2.5 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd>
+        <span className="block font-heading text-lg font-bold tabular-nums">{value}</span>
+        <span className="block text-xs text-muted-foreground">{note}</span>
+      </dd>
+    </div>
+  );
+}
+
+/** Where today's counting starts, the break left, and where the clock will stop. */
+function ShiftTiles({ shift, zone, nowMs }: { shift: NonNullable<MyTime["todayShift"]>; zone: string; nowMs: number }) {
+  const time = (ms: number) => formatInZone(ms, zone, "h:mm a");
+  const clicked = shift.clickedInMs;
+  const note =
+    clicked === null
+      ? nowMs < shift.startMs
+        ? "Not clocked in yet"
+        : "Shift has started"
+      : shift.lateMinutes > 0
+        ? `Late by ${shift.lateMinutes} min`
+        : clicked < shift.startMs
+          ? `Clicked ${time(clicked)}, early`
+          : `Clicked ${time(clicked)}, on time`;
+  return (
+    <div className="@container mt-3">
+      <dl className="grid gap-2 @xs:grid-cols-3">
+        <Tile label="Counting from" value={time(shift.readsFromMs ?? shift.startMs)} note={note} />
+        <Tile label="Break left" value={`${shift.breakLeftMinutes}m`} note={`${BREAK_GRACE_MINUTES} min grace`} />
+        <Tile label="Finish at" value={time(shift.finishMs)} note={shift.slideMinutes ? `+${shift.slideMinutes} min added` : "Scheduled end"} />
+      </dl>
+    </div>
+  );
+}
+
 /** Today (when the shown week holds today), the week so far, and the schedule, side by side. */
 function Summary({ mine }: { mine: MyTime }) {
   const today = formatInZone(mine.serverNowMs, mine.zone, "yyyy-MM-dd");
@@ -40,7 +81,7 @@ function Summary({ mine }: { mine: MyTime }) {
   const daysWorked = mine.days.filter((d) => d.workedMinutes > 0 || d.open).length;
   const openSession = day?.sessionList.find((s) => s.endAt === null);
   return (
-    <div className={cn("grid gap-4", day ? "lg:grid-cols-3" : "lg:grid-cols-2")}>
+    <div className={cn("grid gap-4", day ? (mine.todayShift ? "lg:grid-cols-[1.4fr_1fr_1fr]" : "lg:grid-cols-3") : "lg:grid-cols-2")}>
       {day ? (
         <SummaryCard label={`Today · ${day.weekday}, ${formatDateOnly(day.date)}`} aria-label="Today">
           <p className="mt-1 font-heading text-3xl font-bold tabular-nums">{dur(day.workedMinutes)}</p>
@@ -48,7 +89,11 @@ function Summary({ mine }: { mine: MyTime }) {
             {day.open ? (
               <>
                 <span className="size-2.5 rounded-full bg-success" aria-hidden />
-                {openSession ? `Working since ${formatInZone(openSession.startAt, mine.zone, "h:mm a")}` : "Working"}
+                {mine.todayShift && mine.serverNowMs < mine.todayShift.startMs
+                  ? `Clocked in. Counting starts ${formatInZone(mine.todayShift.startMs, mine.zone, "h:mm a")}`
+                  : openSession
+                    ? `Working since ${formatInZone(mine.todayShift?.readsFromMs ?? openSession.startAt, mine.zone, "h:mm a")}`
+                    : "Working"}
               </>
             ) : day.workedMinutes > 0 ? (
               "Clocked out for now"
@@ -56,6 +101,7 @@ function Summary({ mine }: { mine: MyTime }) {
               <span className="font-normal text-muted-foreground">Not clocked in yet</span>
             )}
           </p>
+          {mine.todayShift ? <ShiftTiles shift={mine.todayShift} zone={mine.zone} nowMs={mine.serverNowMs} /> : null}
           <Fact label="Breaks">{day.breakMinutes ? dur(day.breakMinutes) : "None"}</Fact>
           <Fact label="Shift">{day.shift ? day.shift.range : day.holiday ? "Holiday" : mine.schedules.length > 0 ? "Rest day" : "No schedule"}</Fact>
         </SummaryCard>
@@ -134,8 +180,9 @@ function DayRow({ d, mine, isToday }: { d: Day; mine: MyTime; isToday: boolean }
   ) : null;
   const inTime = d.firstIn ? formatInZone(d.firstIn, mine.zone, "h:mm a") : "—";
   const outTime = d.open ? null : d.lastOut ? formatInZone(d.lastOut, mine.zone, "h:mm a") : "—";
+  const actual = d.actual && actualDiffers(d, d.actual) ? d.actual : null;
   const row = (
-    <div className={cn("grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 md:grid-cols-[13rem_1fr_6rem_6rem_12rem]", quiet && "text-muted-foreground")}>
+    <div className={cn("grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5", COLUMNS, quiet && "text-muted-foreground")}>
       <div>
         <p className={cn("text-sm font-medium", !quiet && "text-foreground")}>
           {d.weekday}, {formatDateOnly(d.date)}
@@ -156,6 +203,8 @@ function DayRow({ d, mine, isToday }: { d: Day; mine: MyTime; isToday: boolean }
         <p className={cn("text-sm", d.workedMinutes ? "font-semibold text-foreground" : "")}>{d.workedMinutes ? dur(d.workedMinutes) : "—"}</p>
         <DayFlags d={d} />
       </div>
+      {/* Room for the Actual button, which sits outside the row's own toggle. */}
+      <span className="hidden md:block" aria-hidden />
       <p className="col-span-2 text-xs text-muted-foreground md:hidden">
         {quiet ? null : (
           <>
@@ -170,18 +219,31 @@ function DayRow({ d, mine, isToday }: { d: Day; mine: MyTime; isToday: boolean }
   // A day with a note, or one where the note can still be written, opens by itself so nothing the person may want to do is hidden.
   const sessionsWithNotes = d.sessionList.filter((s) => s.eventId && (mine.notes[s.eventId] || (s.endAt !== null && mine.serverNowMs - s.endAt <= mine.noteWindowMs)));
   return (
+    <div className="relative">
+    {actual ? <ActualTimes date={d.date} actual={actual} zone={mine.zone} className="absolute top-4 right-5 z-10 hidden md:block" /> : null}
     <details className="group" open={isToday || sessionsWithNotes.length > 0}>
       <summary className="cursor-pointer list-none outline-none transition-colors hover:bg-secondary/40 focus-visible:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">{row}</summary>
       <ul className="space-y-3 border-t border-dashed bg-muted/30 px-5 py-3 text-sm">
         {d.sessionList.map((sess, i) => {
           const note = sess.eventId ? mine.notes[sess.eventId] : undefined;
           const canEdit = Boolean(sess.eventId && sess.endAt !== null && mine.serverNowMs - sess.endAt <= mine.noteWindowMs);
+          // With the grace rules a session reads its timesheet times; the recorded clicks are behind "Actual".
+          const read = d.sessionTimes?.find((t) => t.startAt === sess.startAt);
+          const from = read ? read.billableIn : sess.startAt;
+          const to = read ? read.billableOut : sess.endAt;
+          const worked = read ? (d.sessionList.length === 1 ? d.workedMinutes : read.workedMinutes) : sess.workedMinutes;
           return (
             <Fragment key={`${d.date}-${sess.startAt}`}>
               <li data-session className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
                 <span className="w-20 text-muted-foreground">Session {i + 1}</span>
                 <span>
-                  {formatInZone(sess.startAt, mine.zone, "h:mm a")} to {sess.endAt ? formatInZone(sess.endAt, mine.zone, "h:mm a") : <Badge variant="secondary">In progress</Badge>}
+                  {from === null ? (
+                    "Not counted (before your shift)"
+                  ) : (
+                    <>
+                      {formatInZone(from, mine.zone, "h:mm a")} to {sess.endAt && to ? formatInZone(to, mine.zone, "h:mm a") : <Badge variant="secondary">In progress</Badge>}
+                    </>
+                  )}
                 </span>
                 <span className="text-muted-foreground">
                   {sess.breaks.length === 0
@@ -194,7 +256,7 @@ function DayRow({ d, mine, isToday }: { d: Day; mine: MyTime; isToday: boolean }
                         </span>
                       ))}
                 </span>
-                <span className="ml-auto font-medium">{sess.workedMinutes ? dur(sess.workedMinutes) : "—"}</span>
+                <span className="ml-auto font-medium">{worked ? dur(worked) : "—"}</span>
               </li>
               {sess.eventId && (note || canEdit) ? (
                 <li className="pl-0 sm:pl-[6.5rem]">
@@ -204,8 +266,14 @@ function DayRow({ d, mine, isToday }: { d: Day; mine: MyTime; isToday: boolean }
             </Fragment>
           );
         })}
+        {actual ? (
+          <li className="md:hidden">
+            <ActualTimes date={d.date} actual={actual} zone={mine.zone} />
+          </li>
+        ) : null}
       </ul>
     </details>
+    </div>
   );
 }
 
@@ -237,12 +305,13 @@ export function WeekList({ mine }: { mine: MyTime }) {
         </div>
       </div>
       <div className="overflow-clip rounded-2xl border bg-card shadow-sm">
-        <div className="hidden grid-cols-[13rem_1fr_6rem_6rem_12rem] gap-x-4 border-b bg-secondary/40 px-5 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase md:grid" role="presentation">
+        <div className={cn("hidden gap-x-4 border-b bg-secondary/40 px-5 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase md:grid", COLUMNS)} role="presentation">
           <span>Day</span>
           <span />
           <span>First in</span>
           <span>Last out</span>
           <span className="text-right">Worked</span>
+          <span />
         </div>
         <ul className="divide-y">
           {mine.days.map((d) => (

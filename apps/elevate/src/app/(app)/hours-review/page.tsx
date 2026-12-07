@@ -30,6 +30,7 @@ const sampleDays = (flagsByDate: Record<string, string[]> = {}, approved = false
     flags: flagsByDate[date] ?? [],
     firstIn: Date.parse(`${date}T09:00:00-07:00`),
     lastOut: Date.parse(`${date}T17:30:00-07:00`),
+    actual: null,
     state: approved ? "approved" : "none",
     finished: true,
   }));

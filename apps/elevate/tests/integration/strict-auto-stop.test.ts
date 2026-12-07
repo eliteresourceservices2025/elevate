@@ -250,3 +250,25 @@ describe("approved extra hours", () => {
     expect((await actions.clockIn({})).ok).toBe(true);
   });
 });
+
+describe("auto-stop with a start within grace", () => {
+  it("stops at the shift end moved by the minutes the person started late", async () => {
+    const [before] = await rows<{ d: string }>(sql`select time_rules_from::text as d from time.hours_settings where id = 1`);
+    await db.execute(sql`update time.hours_settings set time_rules_from = current_date - 30 where id = 1`);
+    try {
+      const w = await worker("gracestop", 720);
+      // A shift that started five hours ago and ended an hour ago, in whole minutes.
+      const start = Math.floor(Date.now() / MIN) * MIN - 300 * MIN;
+      const end = start + 240 * MIN;
+      const hhmm = (ms: number) => formatInTimeZone(ms, "America/Phoenix", "HH:mm");
+      await db.execute(sql`insert into time.schedules (employee_id, effective_from, start_time, end_time, weekdays, break_minutes, zone)
+        values (${w.employeeId}, current_date - 20, ${hhmm(start)}, ${hhmm(end)}, array[1,2,3,4,5,6,7]::smallint[], 0, 'America/Phoenix')`);
+      await event(w.employeeId, "clock_in", new Date(start + 4 * MIN).toISOString());
+      expect(await runAutoStop(w.employeeId)).toMatchObject({ status: "stopped" });
+      const ev = await eventsOf(w.employeeId);
+      expect(ev[1]).toMatchObject({ type: "clock_out", source: "auto_stop", at: end + 4 * MIN });
+    } finally {
+      await db.execute(sql`update time.hours_settings set time_rules_from = ${before.d}::date where id = 1`);
+    }
+  });
+});

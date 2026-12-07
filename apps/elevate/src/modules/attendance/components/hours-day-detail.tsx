@@ -10,11 +10,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateOnly, formatInZone } from "@/lib/time";
+import { actualDiffers } from "../billing";
 import { MINUTE, formatDuration } from "../clock";
 import { FLAG_HELP } from "../flag-labels";
 import { CLEAN_FLAGS, flagSeverity, worstSeverity } from "../flag-severity";
 import { markTestDay, reopenApprovedHours } from "../hours-actions";
 import type { ReviewDay, ReviewRow } from "../hours-queries";
+import { ActualTimes } from "./actual-times";
 import { useRun } from "./use-run";
 
 const hours = (minutes: number) => (minutes ? formatDuration(minutes * MINUTE) : "-");
@@ -241,6 +243,7 @@ export function DayList({ row, canMarkTest, previewMode, label }: { row: ReviewR
               <span>
                 <span className="text-muted-foreground md:hidden">In to out: </span>
                 {d.firstIn ? formatInZone(d.firstIn, row.zone, "h:mm a") : "-"} to {d.working ? "now" : d.lastOut ? formatInZone(d.lastOut, row.zone, "h:mm a") : "-"}
+                {d.actual && actualDiffers(d, d.actual) ? <ActualTimes date={d.date} actual={d.actual} zone={row.zone} className="ml-2 md:ml-0 md:block" /> : null}
               </span>
               <span className="md:text-right">
                 <span className="text-muted-foreground md:hidden">Worked: </span>

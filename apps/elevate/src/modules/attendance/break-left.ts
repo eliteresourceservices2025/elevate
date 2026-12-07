@@ -1,6 +1,8 @@
 import "server-only";
 import type { db } from "@/lib/db";
 import type { Replay } from "./clock";
+import { BREAK_GRACE_MINUTES } from "./billing";
+import { timeRulesFrom } from "./time-rules";
 import { breakAllowanceLeft, dailyBreakAllowance } from "./day-limits";
 import { loadEffectiveSchedules } from "./schedule-service";
 import { shiftsForWork } from "./schedule";
@@ -18,5 +20,7 @@ export async function breakLeftToday(executor: Executor, input: { employeeId: st
   const allowanceMinutes = dailyBreakAllowance({ shifts: work.shifts, defaultBreakMinutes: input.defaultBreakMinutes });
   const dayStart = work.startMs;
   const breaks = input.replay.sessions.filter((s) => s.startAt >= dayStart).flatMap((s) => s.breaks);
-  return breakAllowanceLeft({ allowanceMinutes, breaks, nowMs: input.nowMs });
+  const rulesFrom = await timeRulesFrom(executor);
+  const graceMinutes = rulesFrom !== null && work.day >= rulesFrom ? BREAK_GRACE_MINUTES : 0;
+  return breakAllowanceLeft({ allowanceMinutes, breaks, nowMs: input.nowMs, graceMinutes });
 }

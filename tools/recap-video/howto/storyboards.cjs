@@ -269,7 +269,7 @@ module.exports = [
       S("set-team-clock-rules/01-rules", null, "Attendance, then Rules", "Click Attendance, then the Rules tab. Rules are set for each team."),
       S("set-team-clock-rules/01-rules", "allowed IPs", "Allowed addresses", "Type the I P addresses people should clock in from, one per line. Leave it empty for no restriction. A clock in from elsewhere is flagged for the lead, never blocked."),
       S("set-team-clock-rules/01-rules", "idle prompt", "The idle prompt", "The idle prompt asks, are you still working, after the minutes you set. It never clocks anyone out."),
-      S("set-team-clock-rules/01-rules", "late grace", "Late and early grace", "The grace is how many minutes early or late is not flagged."),
+      S("set-team-clock-rules/01-rules", "shift end grace", "Grace after shift end", "This is how long someone can stay clocked in after the shift before a missed clock out notice. Lateness is not set here. Everyone has five minutes of grace."),
       S("set-team-clock-rules/01-rules", "selfie", "Selfie and Jibble", "A selfie, or the Jibble mirror, needs the monitoring policy to be published first."),
       S("set-team-clock-rules/01-rules", "Save rules", "Save the rules", "Click Save rules for that team."),
     ],
