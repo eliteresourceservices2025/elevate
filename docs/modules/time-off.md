@@ -28,3 +28,11 @@
 
 ## Screenshots are shown in the page (2026-11-25)
 Time evidence (corrections, extra hours, technical issues and a time off request's proof) opens as thumbnails and a full-size viewer (`EvidenceGallery`, `src/components/reports/evidence-gallery.tsx`) through our own signed-in route `GET /api/attendance/evidence/[evidenceId]` (same access rules as the download link, `authorizeEvidenceView` in `attendance/service.ts`; the type is judged by the file's bytes; never cached; sandboxed). Thumbnails are not audited; the viewer asks with `?view=1` and is audited once per open as `clock.evidence_view` (ids only). "Download" still uses `openEvidence`'s 60-second link.
+
+## Half days in attendance (owner decisions 2026-12-07)
+Design: `docs/superpowers/specs/2026-12-07-half-day-attendance-design.md`.
+- A half day says which half is off (`leave_requests.half_day_off`, required for new requests, HR filing too).
+- The half being worked is the shift: half the paid hours with no scheduled break, taken from the start (second half off) or the end (first half off). `shiftsOn` does this from the approved half days that `loadEffectiveSchedules` attaches, so marks, grace, auto-stop, clock-in, scheduled hours and extra hours all agree. Never judge work from `loadSchedules`.
+- Half days with no half recorded: no late or left early when at least half the scheduled hours were worked (`unchosenHalfMarks`); the clock is unchanged.
+- Approving or cancelling a half day whose day has begun rebuilds that person's days.
+- A half-day person who never clocks in is not marked absent.

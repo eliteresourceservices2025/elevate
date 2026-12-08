@@ -79,6 +79,8 @@ Design: `docs/superpowers/specs/2026-12-07-clock-grace-billable-timesheets-desig
 - A client allotment stops the clock only when it is smaller than the shift's scheduled minutes (it used to stop a minute early after a short break).
 - A clock-in up to 4 hours before a shift just after midnight belongs to that shift's day (`workDayOf`).
 
+- On an approved half day the shift is only the half being worked (see "Half days in attendance" in `time-off.md`).
+
 ## Early clock-in and changing a client (owner decision 2026-11-25)
 - No limit on how early someone may clock in. Since 2026-12-07 the time before the shift is not counted at all (see below); approved extra or make-up hours are the way to be paid for it.
 - HR and Super Admin (and a lead, as a proposal) can change the client of a recorded clock-in or switch in **Change someone's time**: the old event is voided and the same one added with the new client. The client must be assigned to the person that day. Jibble-imported entries are refused (map them on the Jibble page, or the import brings them back). Lead proposals keep the client through approval, including adjusted times.

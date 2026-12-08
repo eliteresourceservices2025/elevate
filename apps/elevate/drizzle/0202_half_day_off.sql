@@ -1,0 +1,2 @@
+ALTER TABLE "time"."leave_requests" ADD COLUMN "half_day_off" text;--> statement-breakpoint
+ALTER TABLE "time"."leave_requests" ADD CONSTRAINT "leave_requests_half_off_chk" CHECK ("time"."leave_requests"."half_day_off" is null or ("time"."leave_requests"."half_day" and "time"."leave_requests"."half_day_off" in ('first', 'second')));

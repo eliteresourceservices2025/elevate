@@ -82,4 +82,17 @@ test("an employee asks for a day off, the lead and HR approve it, and it shows o
   const ics = fs.readFileSync((await download.path())!, "utf8");
   expect(ics).toContain("BEGIN:VCALENDAR");
   expect(ics).toContain(`DTSTART;VALUE=DATE:${day.replace(/-/g, "")}`);
+
+  // --- A half day on the following week says which half is off ---
+  const later = new Date(Date.parse(`${day}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  await (await hydrated(empPage.getByRole("button", { name: "Request time off" }))).click();
+  await waitForHydration(empPage, "#rq-start");
+  await empPage.getByLabel("First day").fill(later);
+  await empPage.getByLabel("Half day (only for a single day)").check();
+  await attachClientApproval(empPage);
+  await expect(empPage.getByRole("button", { name: "Send request" })).toBeDisabled(); // no half chosen yet
+  await empPage.getByLabel("Which half is off").selectOption("second");
+  await empPage.getByRole("button", { name: "Send request" }).click();
+  await expect(empPage.getByText("Request sent.")).toBeVisible();
+  await expect(empPage.getByRole("region", { name: "My requests" }).getByText("(half day, second half off)")).toBeVisible();
 });

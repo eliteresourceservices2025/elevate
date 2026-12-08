@@ -40,7 +40,16 @@ export type ScheduleLite = {
   dayChange?: boolean;
   /** A day change that turns the shift off: no work for that client. The times say which shift it was. */
   off?: boolean;
+  /** The person's approved half days (see `withHalfDays`), the same map on each of their entries. */
+  halfDays?: ReadonlyMap<string, HalfDayOff>;
 };
+
+/** Which half of a half-day leave the person is off; "unknown" for requests made before it was asked. */
+export type HalfDayOff = "first" | "second" | "unknown";
+
+/** The schedules with the person's approved half days (keyed by the day in their own zone), so every shift built from them is the half worked. */
+export const withHalfDays = <T extends ScheduleLite>(schedules: readonly T[], halfDays: ReadonlyMap<string, HalfDayOff>): T[] =>
+  halfDays.size === 0 ? [...schedules] : schedules.map((s) => ({ ...s, halfDays }));
 
 export type Shift = { date: string; startMs: number; endMs: number; scheduledMinutes: number; schedule: ScheduleLite };
 
@@ -49,6 +58,9 @@ export const isValidTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v
 const parse = (date: string) => Date.parse(`${date}T00:00:00Z`);
 export const addDays = (date: string, n: number) => new Date(parse(date) + n * DAY_MS).toISOString().slice(0, 10);
 export const isoWeekday = (date: string) => ((new Date(parse(date)).getUTCDay() + 6) % 7) + 1;
+
+/** Which half of this day (in the person's own zone) is off, when there is an approved half day. */
+export const halfDayOn = (schedules: readonly ScheduleLite[], date: string): HalfDayOff | undefined => schedules.find((s) => s.halfDays)?.halfDays?.get(date);
 
 /** The schedule in force on a calendar date of the schedule zone (the latest one that started). */
 export function scheduleFor(schedules: readonly ScheduleLite[], date: string): ScheduleLite | null {
@@ -112,7 +124,36 @@ export function shiftsOn(schedules: readonly ScheduleLite[], personZone: string,
       }
     }
   }
-  return shifts.sort((a, b) => a.startMs - b.startMs);
+  shifts.sort((a, b) => a.startMs - b.startMs);
+  const off = halfDayOn(schedules, date);
+  return off === "first" || off === "second" ? workedHalf(shifts, off) : shifts;
+}
+
+/**
+ * The half of the day still worked on a half-day leave: half the paid minutes, taken from the start of the day when the second half is off and
+ * from the end when the first is. A shift cut short has no scheduled break and its client allotment shrinks with it.
+ */
+function workedHalf(shifts: readonly Shift[], off: "first" | "second"): Shift[] {
+  let left = Math.floor(shifts.reduce((sum, s) => sum + s.scheduledMinutes, 0) / 2);
+  const kept: Shift[] = [];
+  for (const shift of off === "second" ? shifts : [...shifts].reverse()) {
+    if (left <= 0) break;
+    const take = Math.min(left, shift.scheduledMinutes);
+    left -= take;
+    if (take === shift.scheduledMinutes) {
+      kept.push(shift);
+      continue;
+    }
+    const allotted = shift.schedule.allottedMinutesPerDay;
+    kept.push({
+      ...shift,
+      startMs: off === "first" ? shift.endMs - take * MINUTE : shift.startMs,
+      endMs: off === "second" ? shift.startMs + take * MINUTE : shift.endMs,
+      scheduledMinutes: take,
+      schedule: { ...shift.schedule, breakMinutes: 0, allottedMinutesPerDay: allotted == null ? allotted : Math.floor((allotted * take) / shift.scheduledMinutes) },
+    });
+  }
+  return off === "second" ? kept : kept.reverse();
 }
 
 /**
@@ -144,11 +185,15 @@ function earlyForNextDay(schedules: readonly ScheduleLite[], personZone: string,
   return first && first.startMs - refMs <= EARLY_NEXT_DAY_MS ? next : null;
 }
 
+/** Yesterday's shift that is running at `refMs`, or about to start (only the later half of a night shift starts on the next calendar day). */
+const runningFrom = (schedules: readonly ScheduleLite[], personZone: string, yesterday: string, refMs: number): Shift[] =>
+  shiftsOn(schedules, personZone, yesterday).filter((s) => s.startMs - refMs <= (s.startMs > refMs ? EARLY_NEXT_DAY_MS : 0) && s.endMs > refMs);
+
 /** The day a clock-in belongs to: its shift's day, even when the clock-in fell just before or after midnight; else the calendar day. */
 export function workDayOf(schedules: readonly ScheduleLite[], personZone: string, refMs: number): string {
   const day = formatInTimeZone(refMs, personZone, "yyyy-MM-dd");
   const yesterday = addDays(day, -1);
-  if (shiftsOn(schedules, personZone, yesterday).some((s) => s.startMs <= refMs && s.endMs > refMs)) return yesterday;
+  if (runningFrom(schedules, personZone, yesterday, refMs).length > 0) return yesterday;
   return earlyForNextDay(schedules, personZone, day, refMs) ?? day;
 }
 
@@ -159,14 +204,17 @@ export function workDayOf(schedules: readonly ScheduleLite[], personZone: string
  */
 export function shiftsForWork(schedules: readonly ScheduleLite[], personZone: string, refMs: number): { day: string; shifts: Shift[]; startMs: number } {
   const day = formatInTimeZone(refMs, personZone, "yyyy-MM-dd");
-  const running = shiftsOn(schedules, personZone, addDays(day, -1)).filter((s) => s.startMs <= refMs && s.endMs > refMs);
+  const running = runningFrom(schedules, personZone, addDays(day, -1), refMs);
   const ahead = running.length === 0 ? earlyForNextDay(schedules, personZone, day, refMs) : null;
   if (ahead) {
     const next = shiftsOn(schedules, personZone, ahead);
     return { day: ahead, shifts: next, startMs: next[0].startMs - EARLY_NEXT_DAY_MS };
   }
   const shifts = [...running, ...shiftsOn(schedules, personZone, day)].sort((a, b) => a.startMs - b.startMs);
-  const startMs = running.length > 0 ? Math.min(...running.map((s) => s.startMs)) : fromZonedTime(`${day}T00:00:00`, personZone).getTime();
+  const midnight = fromZonedTime(`${day}T00:00:00`, personZone).getTime();
+  let startMs = running.length > 0 ? Math.min(...running.map((s) => s.startMs)) : midnight;
+  // The later half of a night shift starts after midnight: count from far enough back to include a clock-in made just before it.
+  if (running.length > 0 && startMs > midnight) startMs -= EARLY_NEXT_DAY_MS;
   return { day, shifts, startMs };
 }
 

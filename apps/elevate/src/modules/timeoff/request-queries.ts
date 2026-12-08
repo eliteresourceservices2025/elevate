@@ -26,6 +26,8 @@ export type RequestItem = {
   startDate: string;
   endDate: string;
   halfDay: boolean;
+  /** Which half is off; null on whole days and on half days requested before it was asked. */
+  halfDayOff: "first" | "second" | null;
   days: number;
   note: string | null;
   status: RequestStatus;
@@ -64,7 +66,7 @@ async function evidenceFor(requestIds: string[]): Promise<Map<string, RequestIte
 
 const SELECT = sql`
   select r.id, r.employee_id, e.user_id, e.legal_first_name as first, e.legal_last_name as last, e.preferred_name as preferred,
-         e.employee_number, t.name as type_name, r.start_date::text as start_date, r.end_date::text as end_date, r.half_day,
+         e.employee_number, t.name as type_name, r.start_date::text as start_date, r.end_date::text as end_date, r.half_day, r.half_day_off,
          r.days::float8 as days, r.note, r.status, r.filed_by, r.created_at, r.cancel_reason
   from time.leave_requests r
   join core.employees e on e.id = r.employee_id
@@ -89,6 +91,7 @@ async function toItems(rows: Row[], viewer: Awaited<ReturnType<typeof requireUse
       startDate: String(r.start_date),
       endDate: String(r.end_date),
       halfDay: Boolean(r.half_day),
+      halfDayOff: (r.half_day_off as "first" | "second" | null) ?? null,
       days: Number(r.days),
       note: (r.note as string | null) ?? null,
       status,

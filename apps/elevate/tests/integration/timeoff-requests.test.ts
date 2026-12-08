@@ -279,7 +279,7 @@ describe("making a request", () => {
 
     // A half day works, and reserves only half
     const [half] = await workdays(1);
-    expect((await ask({ startDate: half, endDate: half, halfDay: true })).ok).toBe(true);
+    expect((await ask({ startDate: half, endDate: half, halfDay: true, halfDayOff: "first" })).ok).toBe(true);
     const [next] = await workdays(1);
     const rest = await ask({ startDate: next, endDate: next });
     expect(rest.ok).toBe(false);
