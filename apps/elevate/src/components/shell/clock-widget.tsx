@@ -12,9 +12,8 @@ import type { ActionResult } from "@/lib/run-action";
 import { formatInZone } from "@/lib/time";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
-import { BREAK_GRACE_MINUTES } from "@/modules/attendance/billing";
-import { BREAK_CHOICES, EOD_TEMPLATE, HEARTBEAT_MS, MINUTE, breakLabel, formatClock, formatDuration, needsWelcomeBack } from "@/modules/attendance/clock";
-import { coveringWindow } from "@/modules/attendance/extra-hours";
+import { EOD_TEMPLATE, HEARTBEAT_MS, MINUTE, breakChoiceLabel, breakLabel, needsWelcomeBack } from "@/modules/attendance/clock";
+import { BREAK_GRACE_MINUTES, coveringWindow, formatClock, headerClock, leaveEarlyText } from "@/modules/attendance/header-clock";
 import { EvidenceField, uploadEvidence } from "@/modules/attendance/components/evidence-field";
 import { answerIdlePrompt, cancelCorrection, clockIn, clockOut, endBreak, pingPresence, refreshClockStatus, reportIdlePrompt, requestClockSelfie, requestCorrection, saveShiftNote, startBreak, switchClient } from "@/modules/attendance/actions";
 import { clockStatusChanged } from "@/modules/attendance/clock-status-change";
@@ -500,24 +499,10 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
 
   const nowMs = now ?? status.serverNowMs;
   const onBreak = status.state === "break";
-  // With a shift under the grace rules the timer shows what will count: nothing before the shift starts, and no more than the scheduled hours.
-  // Approved extra or make-up hours covering now are counted as clocked.
-  const shift = working && !coveringWindow(status.extraWindows, nowMs) ? status.shift : null;
-  const waitingForStart = shift !== null && nowMs < shift.startMs;
-  const countFromMs = shift?.countFromMs ?? status.sessionStartMs;
-  const elapsed = countFromMs === null ? 0 : Math.max(0, nowMs - countFromMs - status.breakDoneMs - (status.breakStartMs ? nowMs - status.breakStartMs : 0));
-  const worked = shift && nowMs <= shift.finishMs ? Math.min(elapsed, shift.scheduledMinutes * MINUTE) : elapsed;
-  /** Whole minutes left until the finish: leaving now is recorded as leaving early by this much. */
-  const minutesEarly = shift ? Math.max(0, Math.round((shift.finishMs - (nowMs - (nowMs % MINUTE))) / MINUTE)) : 0;
-
-  // On a timed break the clock counts down; past zero it counts how far over the person is. Open breaks count up.
-  const plannedMs = status.breakPlannedMinutes === null ? null : status.breakPlannedMinutes * MINUTE;
-  const breakElapsed = onBreak && status.breakStartMs ? nowMs - status.breakStartMs : 0;
-  const remaining = plannedMs === null ? null : plannedMs - breakElapsed;
-  const over = remaining !== null && remaining < 0;
-  const inGrace = over && status.breakGrace && -remaining! < (BREAK_GRACE_MINUTES + 1) * MINUTE;
-  const overRed = over && !inGrace;
-  const showBreakUp = onBreak && remaining !== null && remaining <= 0 && dismissedBreak !== status.breakStartMs;
+  // The numbers are worked out by headerClock, which the Tracker App uses too.
+  const clock = headerClock({ ...status, state: working ? status.state : "out" }, nowMs);
+  const { shift, waitingForStart, minutesEarly, overRed } = clock;
+  const showBreakUp = onBreak && clock.remainingMs !== null && clock.remainingMs <= 0 && dismissedBreak !== status.breakStartMs;
 
   // Past the end of the shift with no approved extra hours: ask whether they are working extra. Near the end of approved extra hours: remind them.
   // Neither ever clocks anyone out.
@@ -528,16 +513,8 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
   const showStopWarning = working && !onBreak && status.stopAtMs !== null && status.warnAtMs !== null && nowMs >= status.warnAtMs && nowMs < status.stopAtMs && dismissedStopWarning !== status.stopAtMs;
   const showWindowReminder = working && covered !== null && covered.endMs - nowMs <= 5 * MINUTE && dismissedWindowEnd !== covered.endMs;
 
-  const shownTime = onBreak
-    ? remaining === null
-      ? formatClock(breakElapsed)
-      : over
-        ? `+${formatClock(-remaining)}`
-        : formatClock(remaining)
-    : waitingForStart
-      ? formatInZone(shift.startMs, status.zone, "h:mm a")
-      : formatClock(worked);
-  const shownLabel = onBreak ? (remaining === null ? "On break" : inGrace ? "Break grace" : over ? "Over break by" : "Break left") : waitingForStart ? "Starts" : "Working";
+  const shownTime = clock.label === "Starts" ? formatInZone(shift!.startMs, status.zone, "h:mm a") : `${clock.label === "Over break by" || clock.label === "Break grace" ? "+" : ""}${formatClock(clock.timeMs)}`;
+  const leaveEarly = leaveEarlyText(clock, (ms) => formatInZone(ms, status.zone, "h:mm a"));
 
   const doClockOut = () => {
     setLeavingEarly(false);
@@ -557,7 +534,7 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
         <span className="hidden flex-col items-end whitespace-nowrap leading-tight sm:flex">
           <span className="flex items-center gap-1.5 text-sm" aria-live="off">
             <span className={cn("size-2.5 rounded-full", onBreak ? (overRed ? "bg-destructive" : "bg-warning") : waitingForStart ? "bg-info" : "bg-success")} aria-hidden />
-            <span className={cn("font-medium", overRed && "text-destructive")}>{shownLabel}</span>
+            <span className={cn("font-medium", overRed && "text-destructive")}>{clock.label}</span>
             <span className={cn("text-base font-semibold tabular-nums", overRed ? "text-destructive" : "text-foreground")} suppressHydrationWarning>
               {shownTime}
             </span>
@@ -674,21 +651,21 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
               </Button>
               {breakMenu ? (
                 <div role="menu" aria-label="Choose a break" className="absolute right-0 top-full z-50 mt-1 w-48 overflow-hidden rounded-xl border bg-popover py-1 shadow-lg">
-                  {BREAK_CHOICES.filter((m) => !waitingForStart && m <= status.breakLeftMinutes).map((m) => (
+                  {(waitingForStart ? [] : status.breakChoices).map((c) => (
                     <button
-                      key={m}
+                      key={c.minutes}
                       type="button"
                       role="menuitem"
                       className="block w-full px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                       onClick={() => {
                         setBreakMenu(false);
-                        run(() => startBreak({ breakMinutes: m }), "Break started.");
+                        run(() => startBreak({ breakMinutes: c.minutes }), "Break started.");
                       }}
                     >
-                      {breakLabel(m)}
+                      {breakChoiceLabel(c)}
                     </button>
                   ))}
-                  <p className="px-3 py-2 text-xs text-muted-foreground">{waitingForStart ? `Breaks start with your shift at ${formatInZone(shift.startMs, status.zone, "h:mm a")}` : status.breakLeftMinutes > 0 ? `${status.breakLeftMinutes} minutes of break left today` : "No break time left today"}</p>
+                  <p className="px-3 py-2 text-xs text-muted-foreground">{waitingForStart ? `Breaks start with your shift at ${formatInZone(shift!.startMs, status.zone, "h:mm a")}` : status.breakLeftMinutes > 0 ? `${status.breakLeftMinutes} minutes of break left today` : "No break time left today"}</p>
                 </div>
               ) : null}
             </div>
@@ -709,16 +686,14 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
 
       {selfie ? <SelfieCapture onCancel={() => setSelfie(false)} onDone={(path) => void doClockIn(path)} /> : null}
 
-      {leavingEarly && shift && minutesEarly > 0 ? (
+      {leavingEarly && leaveEarly ? (
         <div role="alertdialog" aria-modal="true" aria-labelledby="leave-early-title" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-sm space-y-4 rounded-2xl bg-card p-6 shadow-2xl">
             <h2 id="leave-early-title" className="text-xl font-bold">
               Clock out early?
             </h2>
             <p className="text-sm">
-              {waitingForStart
-                ? `Your shift starts at ${formatInZone(shift.startMs, status.zone, "h:mm a")}. If you clock out now, nothing is counted.`
-                : `Your finish time today is ${formatInZone(shift.finishMs, status.zone, "h:mm a")}. Clocking out now records ${formatDuration(minutesEarly * MINUTE)} as leaving early.`}
+              {leaveEarly}
             </p>
             <div className="flex flex-col gap-2">
               <Button size="lg" className="h-11 text-base font-semibold" onClick={() => setLeavingEarly(false)}>
@@ -739,7 +714,7 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
               Your break is up
             </h2>
             <p className="text-sm">
-              Your {breakLabel(status.breakPlannedMinutes)} break has ended. Please end your break and get back to work.{" "}
+              Your {breakLabel(status.breakPieceMinutes ?? status.breakPlannedMinutes)} break has ended. Please end your break and get back to work.{" "}
               {status.breakGrace
                 ? `You have ${BREAK_GRACE_MINUTES} minutes of grace${status.shift ? ", added to your finish time" : ""}. After that all the extra time is recorded, and your team lead is told.`
                 : "Time past your break is recorded on your timesheet, and your team lead is told if you stay on break."}

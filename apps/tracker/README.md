@@ -19,7 +19,7 @@ the plan this was built from, `docs/superpowers/plans/2026-11-20-elevate-tracker
 ```powershell
 pnpm install
 pnpm --filter elevate-tracker tauri dev        # the app, talking to http://localhost:3000 (a debug build only)
-pnpm --filter elevate-tracker dev              # just the window in a browser; ?mock=working|break|out|offline|blocked|signedout|update|whatsnew
+pnpm --filter elevate-tracker dev              # just the window in a browser; ?mock=working|early|break|out|offline|blocked|signedout|update|whatsnew
 pnpm --filter elevate-tracker typecheck        # the window's TypeScript (this is what CI runs for everyone)
 pnpm --filter elevate-tracker test:rust        # the Rust tests (they need no desktop and no ELEVATE)
 cargo test --manifest-path apps/tracker/src-tauri/Cargo.toml -- --ignored   # tests that need a real desktop / Credential Manager

@@ -109,9 +109,16 @@ fn on_menu(app: &AppHandle, id: &str) {
         "break_15" => clock_from_menu(app, ClockAction::StartBreak { minutes: Some(15) }, "Break started."),
         "break_30" => clock_from_menu(app, ClockAction::StartBreak { minutes: Some(30) }, "Break started."),
         "break_60" => clock_from_menu(app, ClockAction::StartBreak { minutes: Some(60) }, "Break started."),
-        "break_none" => clock_from_menu(app, ClockAction::StartBreak { minutes: None }, "Break started."),
         "end_break" => clock_from_menu(app, ClockAction::EndBreak, "Break ended."),
-        "clock_out" => clock_from_menu(app, ClockAction::ClockOut, "Clocked out."),
+        "clock_out" => {
+            // Before the finish time the window asks first, as the web does.
+            let asked = app.try_state::<Arc<Core>>().is_some_and(|core| core.controller.ask_before_clock_out(crate::commands::now_ms()));
+            if asked {
+                show_window(app);
+            } else {
+                clock_from_menu(app, ClockAction::ClockOut, "Clocked out.");
+            }
+        }
         "updates" => {
             if let Some(core) = app.try_state::<Arc<Core>>() {
                 core.update_notify.notify_one();

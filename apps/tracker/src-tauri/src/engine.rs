@@ -224,6 +224,10 @@ impl Engine {
                     s.clock_blocked_reason = cs.clock_blocked_reason;
                     s.today = cs.today;
                     s.today_received_ms = Some(now);
+                    s.header = cs.header;
+                    s.break_choices = cs.break_choices;
+                    // Clocked out somewhere else: there is nothing left to ask.
+                    s.ask_clock_out &= cs.state != WorkState::Out;
                     s.idle_timeout_secs = cs.settings.idle_timeout_seconds;
                     came_back
                 };

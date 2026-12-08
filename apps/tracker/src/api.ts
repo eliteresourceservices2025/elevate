@@ -1,13 +1,18 @@
 // The window's only door to the app: Tauri commands. Outside Tauri (a plain browser, for looking at the screens) a small stand-in answers,
-// chosen with ?mock=working|break|out|offline|blocked|signedout|update in the address.
+// chosen with ?mock=working|early|break|out|offline|blocked|signedout|update in the address.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { HeaderClockInput } from "../../elevate/src/modules/attendance/header-clock";
 
 export type WorkState = "working" | "break" | "out";
 export type Project = { id: string; name: string };
 export type ClientChoice = { id: string; name: string; projects: Project[]; /** false: "No specific project" is not offered for this client (missing means it is). */ allowNoProject?: boolean };
 /** Today's worked time (breaks left out), as ELEVATE counted it; the window keeps counting from the moment it arrived. */
 export type TodayWork = { asOf: string; totalMs: number; byWork: { clientId: string; projectId: string | null; ms: number }[] };
+/** What the running clock is worked out from, as ELEVATE sent it: every time here is ELEVATE's clock. */
+export type Header = Omit<HeaderClockInput, "state"> & { serverNowMs: number; zone: string };
+/** A break ELEVATE will accept now; `allowedMinutes` is less than `minutes` when it finishes one ended early. */
+export type BreakChoice = { minutes: number; allowedMinutes: number; resumes: boolean };
 export type StatusView = {
   signedIn: boolean;
   state: WorkState | null;
@@ -26,6 +31,12 @@ export type StatusView = {
   today: TodayWork | null;
   /** When (this computer's clock, in ms) `today` arrived, so a wrong computer clock cannot skew the timer. */
   todayReceivedMs: number | null;
+  /** Arrived together with `today`; null from an older ELEVATE. */
+  header: Header | null;
+  /** While working: the breaks that can be started; null from an older ELEVATE. */
+  breakChoices: BreakChoice[] | null;
+  /** A tray click would clock out early: ask first. */
+  askClockOut: boolean;
   /** False when the system has not let the app see the screen yet (macOS Screen Recording). */
   permissionsOk: boolean;
   /** True when the app installs its own updates (Windows); on a Mac the person downloads the new version from ELEVATE. */
@@ -41,6 +52,27 @@ const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 // ---- the stand-in used only outside Tauri ----
 const mockMode = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("mock") ?? "working") : "working";
 const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+// A shift that started with this session (or, for ?mock=early, one that starts in ten minutes).
+function mockHeader(): Header {
+  const now = Date.now();
+  const startMs = mockMode === "early" ? now + 10 * 60_000 : now - 95 * 60_000;
+  const onBreak = mockMode === "break";
+  return {
+    serverNowMs: now,
+    zone: "America/Phoenix",
+    sessionStartMs: now - (mockMode === "early" ? 5 : 95) * 60_000,
+    breakDoneMs: 0,
+    breakStartMs: onBreak ? now - 12 * 60_000 : null,
+    breakPlannedMinutes: onBreak ? 30 : null,
+    breakGrace: true,
+    shift: { startMs, finishMs: startMs + 8 * 3_600_000, scheduledMinutes: 450, countFromMs: startMs },
+    extraWindows: [],
+  };
+}
+// Breaks as ELEVATE keeps them: one ended early leaves the rest of that length for next time.
+const mockUnused = new Map<number, number>(mockMode === "working" ? [[15, 10]] : []);
+let mockPiece = { minutes: 30, allowed: 30 };
+const mockChoices = (): BreakChoice[] => [15, 30, 60].map((minutes) => ({ minutes, allowedMinutes: mockUnused.get(minutes) || minutes, resumes: (mockUnused.get(minutes) ?? 0) > 0 }));
 let mockState: StatusView = {
   signedIn: mockMode !== "signedout",
   state: mockMode === "out" ? "out" : mockMode === "break" ? "break" : "working",
@@ -71,6 +103,9 @@ let mockState: StatusView = {
     ],
   },
   todayReceivedMs: Date.now(),
+  header: mockMode === "out" ? null : mockHeader(),
+  breakChoices: mockChoices(),
+  askClockOut: false,
   permissionsOk: mockMode !== "noperm",
   autoUpdate: mockMode !== "mac",
   hasShot: true,
@@ -86,7 +121,18 @@ const mockWork = (clientId?: string, projectId?: string) => {
   const project = client?.projects.find((p) => p.id === projectId);
   return client ? { clientId: client.id, clientName: client.name, projectId: project?.id ?? null, projectName: project?.name ?? null, since: iso(0) } : null;
 };
+// The running clock after a click, so the stand-in's timer counts as the real one does.
+function mockClock(state: WorkState): Header | null {
+  const now = Date.now();
+  if (state === "out") return null;
+  const header = mockState.header ?? { ...mockHeader(), sessionStartMs: now };
+  const ran = header.breakStartMs === null ? 0 : now - header.breakStartMs;
+  if (state === "break") return { ...header, serverNowMs: now, breakStartMs: now, breakPlannedMinutes: mockPiece.allowed };
+  if (ran > 0) mockUnused.set(mockPiece.minutes, Math.max(0, mockPiece.allowed - Math.round(ran / 60_000)));
+  return { ...header, serverNowMs: now, breakDoneMs: header.breakDoneMs + ran, breakStartMs: null, breakPlannedMinutes: null };
+}
 const mockNote = (state: WorkState, text: string, work?: StatusView["current"]) => {
+  const header = mockClock(state);
   const today = mockState.today && mockState.todayReceivedMs !== null ? { ...mockState.today, totalMs: mockState.today.totalMs + (mockState.state === "working" ? Date.now() - mockState.todayReceivedMs : 0) } : mockState.today;
   mockState = {
     ...mockState,
@@ -94,7 +140,9 @@ const mockNote = (state: WorkState, text: string, work?: StatusView["current"]) 
     today,
     todayReceivedMs: Date.now(),
     workingSince: state === "out" ? null : (mockState.workingSince ?? iso(0)),
-    onBreak: state === "break" ? { startedAt: iso(0), plannedMinutes: 30 } : null,
+    onBreak: state === "break" ? { startedAt: iso(0), plannedMinutes: mockPiece.allowed } : null,
+    header,
+    breakChoices: mockChoices(),
     current: state === "out" ? null : (work ?? mockState.current),
   };
   return text;
@@ -115,13 +163,18 @@ export async function switchClient(clientId?: string, projectId?: string): Promi
   return inTauri ? invoke<string>("switch_client", { clientId, projectId }) : mockNote("working", "Switched.", mockWork(clientId, projectId));
 }
 export async function startBreak(minutes?: number): Promise<string> {
-  return inTauri ? invoke<string>("start_break", { minutes }) : mockNote("break", "Break started.");
+  if (inTauri) return invoke<string>("start_break", { minutes });
+  mockPiece = { minutes: minutes ?? 15, allowed: mockUnused.get(minutes ?? 15) || (minutes ?? 15) };
+  return mockNote("break", "Break started.");
 }
 export async function endBreak(): Promise<string> {
   return inTauri ? invoke<string>("end_break") : mockNote("working", "Break ended.");
 }
 export async function clockOut(): Promise<string> {
   return inTauri ? invoke<string>("clock_out") : mockNote("out", "Clocked out.");
+}
+export async function keepWorking(): Promise<void> {
+  if (inTauri) await invoke("keep_working");
 }
 export async function capturedToday(): Promise<CapturedApp[]> {
   return inTauri ? invoke<CapturedApp[]>("captured_today_list") : mockCaptured;

@@ -43,6 +43,8 @@ Breaks are unpaid. They are taken out of your worked time.
 2. Choose how long: **15**, **30** or **60** minutes.
 3. When you are back, click to end the break. A message says **Break ended.**
 
+If you come back early, the rest of that break is kept for later. After 5 minutes of a 15 minute break, the menu shows **15 minutes · 10 min left**. The two parts count as one break, with one grace.
+
 If you stay on a break longer than you chose, a pop-up says **Your break is up**. You have 5 minutes of grace, which are added to your finish time. After that your lead is told, and all the extra minutes show on your timesheet as **Over break**.
 
 # Clock out

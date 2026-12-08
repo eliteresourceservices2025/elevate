@@ -3,6 +3,9 @@
 
 import { formatInZone } from "@/lib/time";
 import type { DayBilling, DayRuleBook } from "./billing";
+import { BREAK_GRACE_MINUTES, formatClock, formatDuration } from "./header-clock";
+
+export { BREAK_GRACE_MINUTES, formatClock, formatDuration };
 
 export type ClockType = "clock_in" | "break_start" | "break_end" | "clock_out" | "switch_client";
 export type ClockState = "out" | "working" | "break";
@@ -14,6 +17,8 @@ export type ClockEventLite = {
   createdAtMs?: number;
   /** break_start only: 15, 30 or 60, or null/undefined for an open-ended break. */
   plannedBreakMinutes?: number | null;
+  /** break_start only: the length chosen, when the break finishes one that was ended early (then `plannedBreakMinutes` is what was left). */
+  breakPieceMinutes?: number | null;
   /** clock_in and switch_client: the client the time that follows belongs to (null or left out: none). */
   clientId?: string | null;
   /** clock_in and switch_client, with a client: the client's project the time belongs to (null or left out: no specific project). */
@@ -29,7 +34,7 @@ export function transition(state: ClockState, type: ClockType): ClockState | nul
 
 const byTime = (a: ClockEventLite, b: ClockEventLite) => a.at - b.at || (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0) || (a.id ?? "").localeCompare(b.id ?? "");
 
-export type Break = { startAt: number; endAt: number | null; plannedMinutes: number | null; startEventId?: string };
+export type Break = { startAt: number; endAt: number | null; plannedMinutes: number | null; pieceMinutes?: number | null; startEventId?: string };
 
 /** A change of client inside a session: the time from `at` on belongs to `clientId`. */
 export type ClientSwitch = { at: number; clientId: string | null; projectId: string | null; eventId?: string };
@@ -65,7 +70,7 @@ export function replayClock(events: readonly ClockEventLite[]): Replay {
     const current = sessions[sessions.length - 1];
     if (e.type === "clock_in") sessions.push({ startAt: e.at, endAt: null, breaks: [], clientId: e.clientId ?? null, projectId: e.projectId ?? null, switches: [], startEventId: e.id });
     else if (e.type === "switch_client") current.switches.push({ at: e.at, clientId: e.clientId ?? null, projectId: e.projectId ?? null, eventId: e.id });
-    else if (e.type === "break_start") current.breaks.push({ startAt: e.at, endAt: null, plannedMinutes: e.plannedBreakMinutes ?? null, startEventId: e.id });
+    else if (e.type === "break_start") current.breaks.push({ startAt: e.at, endAt: null, plannedMinutes: e.plannedBreakMinutes ?? null, pieceMinutes: e.breakPieceMinutes ?? null, startEventId: e.id });
     else if (e.type === "break_end") current.breaks[current.breaks.length - 1].endAt = e.at;
     else {
       current.endAt = e.at;
@@ -295,9 +300,9 @@ function recordedOver(b: BreakDetail, openUntil?: number): number {
 }
 
 export const BREAK_CHOICES = [15, 30, 60] as const;
-/** A break may run this many minutes over its chosen length before it is an overbreak. */
-export const BREAK_GRACE_MINUTES = 5;
 export const breakLabel = (minutes: number | null) => (minutes === null ? "No time limit" : minutes === 60 ? "1 hour" : `${minutes} minutes`);
+/** A break in the menu: its length, and what is left of it when it finishes one ended early. */
+export const breakChoiceLabel = (c: { minutes: number; allowedMinutes: number; resumes: boolean }) => (c.resumes ? `${breakLabel(c.minutes)} · ${c.allowedMinutes} min left` : breakLabel(c.minutes));
 
 // --- Network ranges ---------------------------------------------------------------------------------
 
@@ -341,22 +346,6 @@ export const roundCoordinate = (n: number) => Math.round(n * 100) / 100;
 export const validCoordinates = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
 // --- Formatting -------------------------------------------------------------------------------------
-
-export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / MINUTE));
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
-}
-
-/** A running clock: 0:00:42 or 1:23:45. */
-export function formatClock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 // --- Connection and presence ------------------------------------------------------------------------
 

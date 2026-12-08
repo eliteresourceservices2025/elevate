@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use crate::api::{ApiClient, ClientChoice, CurrentWork, OnBreak, TodayWork, WorkState};
+use crate::api::{ApiClient, BreakChoice, ClientChoice, CurrentWork, HeaderClock, OnBreak, TodayWork, WorkState};
 use crate::log::Logger;
 use crate::platform::Platform;
 use crate::queue::{Queue, SEGMENT_MAX_AGE_MS};
@@ -75,6 +75,12 @@ pub struct Status {
     /// Today's worked time as ELEVATE last counted it, and the moment (this computer's clock) it arrived, so the window can keep counting.
     pub today: Option<TodayWork>,
     pub today_received_ms: Option<i64>,
+    /// What the running clock is worked out from (arrived with `today`).
+    pub header: Option<HeaderClock>,
+    /// The breaks that can be started now; None from an older ELEVATE.
+    pub break_choices: Option<Vec<BreakChoice>>,
+    /// A tray click would clock out early: the window is asking before anything is sent.
+    pub ask_clock_out: bool,
     /// False when the system has not let the app see the screen yet (macOS Screen Recording).
     pub permissions_ok: bool,
     pub idle_timeout_secs: u32,
@@ -101,6 +107,9 @@ impl Default for Status {
             clock_blocked_reason: None,
             today: None,
             today_received_ms: None,
+            header: None,
+            break_choices: None,
+            ask_clock_out: false,
             permissions_ok: true,
             idle_timeout_secs: 180,
             last_shot: None,
@@ -134,6 +143,9 @@ pub struct StatusView {
     pub clock_blocked_reason: Option<String>,
     pub today: Option<TodayWork>,
     pub today_received_ms: Option<i64>,
+    pub header: Option<HeaderClock>,
+    pub break_choices: Option<Vec<BreakChoice>>,
+    pub ask_clock_out: bool,
     pub permissions_ok: bool,
     /// Whether this app installs its own updates (Windows). On a Mac the person downloads the new version from ELEVATE.
     pub auto_update: bool,
@@ -159,6 +171,9 @@ impl Status {
             clock_blocked_reason: self.clock_blocked_reason.clone(),
             today: self.today.clone(),
             today_received_ms: self.today_received_ms,
+            header: self.header.clone(),
+            break_choices: self.break_choices.clone(),
+            ask_clock_out: self.ask_clock_out,
             permissions_ok: self.permissions_ok,
             auto_update: cfg!(windows),
             has_shot: self.last_shot.is_some(),

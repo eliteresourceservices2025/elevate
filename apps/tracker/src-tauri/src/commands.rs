@@ -82,6 +82,12 @@ pub async fn clock_out(core: State<'_, Arc<Core>>) -> Result<String, String> {
     click(core.inner(), ClockAction::ClockOut, "Clocked out.").await
 }
 
+/// The person answered "Keep working" to the early clock-out question.
+#[tauri::command]
+pub fn keep_working(core: State<'_, Arc<Core>>) {
+    core.controller.keep_working();
+}
+
 /// App names and minutes of the last 24 hours, for "What was captured".
 #[tauri::command]
 pub fn captured_today_list(core: State<'_, Arc<Core>>) -> Vec<CapturedApp> {

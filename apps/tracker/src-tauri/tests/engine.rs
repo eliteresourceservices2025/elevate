@@ -540,3 +540,72 @@ async fn a_missing_screen_permission_is_shown_in_the_window_and_reported_to_elev
     r.run(135, 200, 5).await;
     assert!(r.shared.lock().unwrap().view("1.0.3").permissions_ok, "allowing it clears the notice");
 }
+
+/// A working state with the header block ELEVATE sends: a shift that finishes 60 minutes after the server's "now".
+fn state_with_header(state: &str, extra_windows: Value) -> Value {
+    let mut body = state_body(state, true);
+    body["header"] = json!({
+        "serverNowMs": T0, "zone": "America/Phoenix", "sessionStartMs": T0 - 600_000, "breakDoneMs": 0, "breakStartMs": null,
+        "breakPlannedMinutes": null, "breakGrace": true,
+        "shift": { "startMs": T0 - 3_600_000, "finishMs": T0 + 3_600_000, "scheduledMinutes": 120, "countFromMs": T0 - 600_000 },
+        "extraWindows": extra_windows
+    });
+    body
+}
+
+#[tokio::test]
+async fn the_header_from_elevate_reaches_the_window() {
+    let mut r = rig(true).await;
+    says_status(&r.server, 200, state_with_header("working", json!([]))).await;
+    r.run(0, 5, 5).await;
+    let view = serde_json::to_value(r.shared.lock().unwrap().view("1.1.0")).unwrap();
+    assert_eq!(view["header"]["zone"], "America/Phoenix");
+    assert_eq!(view["header"]["shift"]["finishMs"], T0 + 3_600_000);
+    assert_eq!(view["askClockOut"], false);
+}
+
+#[tokio::test]
+async fn a_tray_clock_out_before_the_finish_asks_first_and_after_it_does_not() {
+    let mut r = rig(true).await;
+    says_status(&r.server, 200, state_with_header("working", json!([]))).await;
+    r.run(0, 0, 1).await;
+    assert!(r.controller.ask_before_clock_out(T0), "an hour early");
+    assert!(r.shared.lock().unwrap().view("1.1.0").ask_clock_out);
+    r.controller.keep_working();
+    assert!(!r.shared.lock().unwrap().view("1.1.0").ask_clock_out);
+    // The minutes pass on this computer: at the finish there is nothing left to ask.
+    assert!(!r.controller.ask_before_clock_out(T0 + 3_600_000));
+}
+
+#[tokio::test]
+async fn approved_extra_hours_or_no_shift_never_ask() {
+    let mut r = rig(true).await;
+    says_status(&r.server, 200, state_with_header("working", json!([{ "startMs": T0 - 60_000, "endMs": T0 + 600_000 }]))).await;
+    r.run(0, 0, 1).await;
+    assert!(!r.controller.ask_before_clock_out(T0));
+    says_status(&r.server, 200, state_body("working", true)).await;
+    r.poll_now.store(true, Ordering::SeqCst);
+    r.run(1, 1, 1).await;
+    assert!(!r.controller.ask_before_clock_out(T0), "an older ELEVATE sends no header");
+}
+
+#[tokio::test]
+async fn clocking_out_closes_the_question() {
+    let mut r = rig(true).await;
+    says_status(&r.server, 200, state_with_header("working", json!([]))).await;
+    r.run(0, 0, 1).await;
+    assert!(r.controller.ask_before_clock_out(T0));
+    r.controller.clock(ClockAction::ClockOut).await.unwrap();
+    assert!(!r.shared.lock().unwrap().view("1.1.0").ask_clock_out);
+}
+
+#[tokio::test]
+async fn the_breaks_elevate_offers_reach_the_window() {
+    let mut r = rig(true).await;
+    let mut body = state_body("working", true);
+    body["breakChoices"] = json!([{ "minutes": 15, "allowedMinutes": 10, "resumes": true }]);
+    says_status(&r.server, 200, body).await;
+    r.run(0, 5, 5).await;
+    let view = serde_json::to_value(r.shared.lock().unwrap().view("1.0.4")).unwrap();
+    assert_eq!(view["breakChoices"], json!([{ "minutes": 15, "allowedMinutes": 10, "resumes": true }]));
+}

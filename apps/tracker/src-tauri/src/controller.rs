@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::api::{ApiError, ClockAction, ClockReply};
+use crate::api::{ApiError, ClockAction, ClockReply, WorkState};
 use crate::log::{ClockKind, Event};
 use crate::state::Deps;
 
@@ -29,6 +29,29 @@ impl Controller {
 
     fn changed(&self) {
         (self.d.on_change)();
+    }
+
+    /// For a clock-out that did not come from the window (the tray): true, and the window now asks, when it would be recorded as
+    /// leaving early. Nothing is sent.
+    pub fn ask_before_clock_out(&self, now_ms: i64) -> bool {
+        let early = self.d.shared.lock().is_ok_and(|mut s| {
+            let elapsed = now_ms - s.today_received_ms.unwrap_or(now_ms);
+            let early = s.work_state != Some(WorkState::Out) && s.header.as_ref().is_some_and(|h| h.leaves_early(elapsed));
+            s.ask_clock_out = early;
+            early
+        });
+        if early {
+            self.changed();
+        }
+        early
+    }
+
+    /// The person chose to keep working.
+    pub fn keep_working(&self) {
+        if let Ok(mut s) = self.d.shared.lock() {
+            s.ask_clock_out = false;
+        }
+        self.changed();
     }
 
     /// Trades the typed code for this computer's sign-in and stores it.
@@ -111,6 +134,9 @@ impl Controller {
         match self.d.api.clock(&token, &action).await {
             Ok(reply) => {
                 self.d.logger.log_event(Event::Clock(kind));
+                if let Ok(mut s) = self.d.shared.lock() {
+                    s.ask_clock_out = false;
+                }
                 self.d.poll_now.store(true, Ordering::SeqCst);
                 self.changed();
                 Ok(reply)

@@ -3,15 +3,15 @@ import { randomUUID } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { clientProjects, clients as clientsTable } from "@/modules/people/schema";
 import { db } from "@/lib/db";
-import { replayClock } from "@/modules/attendance/clock";
+import { buildDays, replayClock } from "@/modules/attendance/clock";
+import { loadRunningClock } from "@/modules/attendance/current-shift";
+import { breaksToday } from "@/modules/attendance/break-left";
+import { loadRuleBook } from "@/modules/attendance/rule-book";
 import { computeStopLimit } from "@/modules/attendance/auto-stop-limit";
 import { clockSourceOf } from "@/modules/attendance/clock-source";
-import { loadEventsBetween, monitoringPolicyPublished, rulesFor } from "@/modules/attendance/service";
-import { fromZonedTime } from "date-fns-tz";
-import { formatInZone } from "@/lib/time";
-import { prefsFor } from "@/modules/attendance/service";
-import { summarizeToday } from "@/modules/attendance/today-totals";
-import { assignedClientsWithProjects, loadWorkLog } from "@/modules/attendance/work-log";
+import { loadEventsBetween, loadRecentEvents, monitoringPolicyPublished, prefsFor, rulesFor } from "@/modules/attendance/service";
+import { billableToday } from "@/modules/attendance/today-totals";
+import { assignedClientsWithProjects } from "@/modules/attendance/work-log";
 import { sniffFileKind } from "@/modules/documents/files";
 import { BUCKETS, getDocumentStorage } from "@/modules/documents/storage";
 import { MAX_AGE_MS, SHOT_WINDOW_MS, clipToIntervals, dropOverlaps, sanitizeApp, shotWindow, validateSegment, workingIntervals, type Interval, type RawSegment } from "./logic";
@@ -30,6 +30,34 @@ export type DeviceAuth = { deviceId: string; employeeId: string };
 async function sessionsFor(employeeId: string, nowMs: number) {
   const events = await loadEventsBetween(db, employeeId, nowMs - MAX_AGE_MS - 60 * 60_000, nowMs + 60_000);
   return replayClock(events);
+}
+
+/** Today as the timesheet reads it: the day being worked (a night shift stays whole), by the same rules as My time. */
+async function todayFor(employeeId: string, zone: string, nowMs: number) {
+  const from = nowMs - 3 * 86_400_000;
+  const events = await loadEventsBetween(db, employeeId, from, nowMs + 60_000);
+  const book = await loadRuleBook(db, employeeId, zone, from, nowMs);
+  const { sessions } = replayClock(events);
+  const open = sessions.find((s) => s.endAt === null);
+  const date = book.dateOf(open?.startAt ?? nowMs);
+  return billableToday(buildDays(events, zone, nowMs, book).find((d) => d.date === date), sessions, nowMs);
+}
+
+/** The web header's clock inputs in whole numbers, which is all the app reads. */
+async function headerFor(employeeId: string, zone: string) {
+  const run = await loadRunningClock(employeeId, zone, replayClock(await loadRecentEvents(db, employeeId)));
+  const whole = (ms: number | null) => (ms === null ? null : Math.round(ms));
+  return {
+    serverNowMs: Date.now(),
+    zone,
+    sessionStartMs: whole(run.sessionStartMs),
+    breakDoneMs: Math.round(run.breakDoneMs),
+    breakStartMs: whole(run.breakStartMs),
+    breakPlannedMinutes: run.breakPlannedMinutes,
+    breakGrace: run.breakGrace,
+    shift: run.shift && { startMs: Math.round(run.shift.startMs), finishMs: Math.round(run.shift.finishMs), scheduledMinutes: Math.round(run.shift.scheduledMinutes), countFromMs: whole(run.shift.countFromMs) },
+    extraWindows: run.extraWindows.map((w) => ({ startMs: Math.round(w.startMs), endMs: Math.round(w.endMs) })),
+  };
 }
 
 /** What the app needs to know before and while recording. */
@@ -52,10 +80,11 @@ export async function clockStateFor(employeeId: string, now = new Date()) {
     const [project] = projectId ? await db.select({ name: clientProjects.name }).from(clientProjects).where(eq(clientProjects.id, projectId)).limit(1) : [];
     current = { clientId, clientName: client?.name ?? null, projectId, projectName: project?.name ?? null, since: new Date(last ? last.at : open.startAt).toISOString() };
   }
-  // Today (in the person's own zone): the total worked and the time for each client and project, as of now, so the app can keep counting.
   const { zone } = await prefsFor(db, employeeId);
-  const dayStart = fromZonedTime(`${formatInZone(now, zone, "yyyy-MM-dd")}T00:00:00`, zone).getTime();
-  const today = { asOf: now.toISOString(), ...summarizeToday(await loadWorkLog(db, employeeId, dayStart, nowMs)) };
+  const today = { asOf: now.toISOString(), ...(await todayFor(employeeId, zone, nowMs)) };
+  const header = replay.state === "out" ? null : await headerFor(employeeId, zone);
+  // Worked out from the same recent events as the web header's.
+  const breakChoices = replay.state === "working" ? (await breaksToday(db, { employeeId, zone, replay: replayClock(await loadRecentEvents(db, employeeId)), defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() })).choices : null;
   const clockBlockedReason: "jibble" | "selfie" | null = (await clockSourceOf(db, employeeId)) === "jibble" ? "jibble" : rules.selfieRequired && policy ? "selfie" : null;
   // When the clock will stop by itself (the person's hours run out), so the app can warn; null when not working or on the Jibble clock.
   const stopLimit = replay.state === "out" ? null : await computeStopLimit(db, employeeId, nowMs, { replay });
@@ -71,6 +100,10 @@ export async function clockStateFor(employeeId: string, now = new Date()) {
     current,
     /** Today's worked time (breaks left out): the total and each client and project, as of `asOf`. Evidence for the person's own screen, never hours. */
     today,
+    /** While clocked in: what the running clock is worked out from, the same as the web header's (see attendance/header-clock.ts). */
+    header,
+    /** While working: the breaks that can be started now, each with the minutes it gives (a break ended early is finished first). */
+    breakChoices,
     /** Why the app's clock buttons are off: a Jibble-clock person, or a team that needs a selfie (the app cannot take one). */
     clockBlockedReason,
     stopAt: stopLimit ? new Date(stopLimit.limitMs).toISOString() : null,

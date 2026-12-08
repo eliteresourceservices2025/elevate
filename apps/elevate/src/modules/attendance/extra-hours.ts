@@ -5,7 +5,10 @@
 // the clock: this only decides how the hours are labelled.
 
 import { formatInTimeZone } from "date-fns-tz";
+import { coveringWindow } from "./header-clock";
 import { EXTRA_THRESHOLD_MINUTES } from "./schedule";
+
+export { coveringWindow };
 
 const MINUTE = 60_000;
 const DAY_MS = 86_400_000;
@@ -104,14 +107,6 @@ export function grantedByDate(requests: readonly { startMs: number; minutes: num
     out.set(date, (out.get(date) ?? 0) + r.minutes);
   }
   return out;
-}
-
-/**
- * The approved window that covers now (or starts within the lead time), so the header does not nag someone who is
- * allowed to be working. Null when none.
- */
-export function coveringWindow(windows: readonly Window[], nowMs: number, leadMs = 5 * MINUTE): Window | null {
-  return windows.filter((w) => w.startMs <= nowMs + leadMs && w.endMs > nowMs).sort((a, b) => b.endMs - a.endMs)[0] ?? null;
 }
 
 /**
