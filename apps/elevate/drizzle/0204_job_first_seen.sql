@@ -1,0 +1,1 @@
+ALTER TABLE "ops"."job_runs" ADD COLUMN "first_seen_at" timestamp with time zone DEFAULT now();

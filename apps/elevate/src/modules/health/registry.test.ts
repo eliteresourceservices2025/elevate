@@ -25,6 +25,15 @@ describe("how a job is doing", () => {
     expect(jobState({ ...base, lastSuccessMs: null, lastErrorMs: null })).toBe("waiting");
     expect(jobState({ ...base, lastSuccessMs: null, lastErrorMs: NOW - MIN })).toBe("failing");
   });
+
+  it("says a job never ran once ELEVATE has known of it for longer than it may go quiet", () => {
+    const never = { ...base, lastSuccessMs: null, lastErrorMs: null };
+    expect(jobState({ ...never, firstSeenMs: NOW - 29 * MIN })).toBe("waiting"); // 10 x 2.5 + 5 = 30
+    expect(jobState({ ...never, firstSeenMs: NOW - 31 * MIN })).toBe("never");
+    expect(jobState({ ...never, firstSeenMs: null })).toBe("waiting"); // not noted yet
+    expect(jobState({ ...base, lastSuccessMs: NOW - 2 * MIN, lastErrorMs: null, firstSeenMs: NOW - 90 * MIN })).toBe("ok");
+    expect(jobState({ ...base, lastSuccessMs: null, lastErrorMs: NOW - MIN, firstSeenMs: NOW - 90 * MIN })).toBe("failing");
+  });
 });
 
 describe("the host's scheduler", () => {
@@ -52,6 +61,11 @@ describe("the job list", () => {
     const scheduled = [...source.matchAll(/\{ id: "([a-z-]+)"/g)].map((m) => m[1]).sort();
     expect(scheduled.length).toBeGreaterThan(20);
     expect(Object.keys(JOBS).sort()).toEqual(scheduled);
+  });
+
+  it("checks in the Jibble import even when nobody is on the Jibble clock", () => {
+    const source = readFileSync("src/inngest/functions.ts", "utf8");
+    expect(source).toContain('if (due.length === 0) await step.run("idle", () => track("jibble-import"');
   });
 
   it("checks in every scheduled function", () => {

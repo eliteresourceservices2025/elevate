@@ -124,6 +124,27 @@ describe("the health check", () => {
     await db.execute(sql`delete from time.jibble_link_log where employee_id = ${emp.id}`);
   });
 
+  it("tells HR about a job that has never run, after giving it time to", async () => {
+    await db.execute(sql`delete from ops.notifications where kind = 'system.health'`);
+    await db.execute(sql`delete from ops.job_runs`);
+    await db.execute(sql`delete from time.jibble_link_log`);
+
+    // The first check notes every job; none is overdue yet.
+    expect(await service.runHealthCheck()).toMatchObject({ lateJobs: [], alerted: false });
+    expect((await jobOf("auto-stop")).state).toBe("waiting");
+    expect((await rows<{ runs: number }>(sql`select runs from ops.job_runs where job = 'auto-stop'`))[0].runs).toBe(0);
+
+    await db.execute(sql`update ops.job_runs set first_seen_at = now() - interval '2 hours' where job = 'auto-stop'`); // every 30 minutes: allowed 80
+    const check = await service.runHealthCheck();
+    expect(check.lateJobs).toEqual(["auto-stop"]);
+    expect(check.alerted).toBe(true);
+    expect((await alertsFor(hr.id))[0].body).toContain("Clock stops when hours run out");
+    expect((await jobOf("auto-stop")).state).toBe("never");
+
+    await service.trackJob("auto-stop", async () => 1); // a run clears the warning
+    expect((await jobOf("auto-stop")).state).toBe("ok");
+  });
+
   it("says nothing when everything is fine", async () => {
     await db.execute(sql`delete from ops.notifications where kind = 'system.health'`);
     await db.execute(sql`update ops.job_runs set last_success_at = now(), last_error_at = null`);

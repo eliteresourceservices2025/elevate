@@ -65,12 +65,22 @@ export const JOBS: Record<string, JobInfo> = {
   "analytics-nightly": { label: "Nightly People analytics summaries", everyMinutes: DAILY },
 };
 
-export type JobState = "ok" | "late" | "failing" | "waiting";
+export type JobState = "ok" | "late" | "failing" | "waiting" | "never";
 
-/** ok = succeeded in time; late = has not succeeded for too long; failing = the last run failed (and it is not yet late); waiting = never run yet. */
-export function jobState(input: { everyMinutes: number; lastSuccessMs: number | null; lastErrorMs: number | null; nowMs: number }): JobState {
+/** Whether a job needs a person to look: stopped, never started, or failing. */
+export const needsALook = (state: JobState): boolean => state === "late" || state === "never" || state === "failing";
+
+/**
+ * ok = succeeded in time; late = has not succeeded for too long; failing = the last run failed (and it is not yet late); waiting =
+ * not run yet, and not yet due; never = not run, although ELEVATE has known of it (firstSeenMs) for longer than it may go quiet,
+ * which is what a job the job service was never told about looks like.
+ */
+export function jobState(input: { everyMinutes: number; lastSuccessMs: number | null; lastErrorMs: number | null; nowMs: number; firstSeenMs?: number | null }): JobState {
   const allowed = input.everyMinutes * 2.5 + 5; // minutes
-  if (input.lastSuccessMs === null) return input.lastErrorMs !== null ? "failing" : "waiting";
+  if (input.lastSuccessMs === null) {
+    if (input.lastErrorMs !== null) return "failing";
+    return input.firstSeenMs != null && input.nowMs - input.firstSeenMs > allowed * 60_000 ? "never" : "waiting";
+  }
   if (input.nowMs - input.lastSuccessMs > allowed * 60_000) return "late";
   if (input.lastErrorMs !== null && input.lastErrorMs > input.lastSuccessMs) return "failing";
   return "ok";

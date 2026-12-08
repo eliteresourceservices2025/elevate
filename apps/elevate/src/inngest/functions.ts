@@ -241,6 +241,8 @@ export const jibbleImport = inngest.createFunction(
     const days = typeof data.days === "number" ? data.days : undefined;
     const due = await step.run("list", () => listJibbleImportPeople());
     const ids = requested ? due.filter((id) => requested.includes(id)) : due;
+    // With nobody to read, the run still checks in: otherwise the job looks as if it never ran.
+    if (due.length === 0) await step.run("idle", () => track("jibble-import", async () => ({ people: 0 })));
     // A few people per step, so each step is short and one slow person cannot stop the rest.
     const runs: ImportRun[] = [];
     for (let i = 0; i < ids.length; i += 8) {

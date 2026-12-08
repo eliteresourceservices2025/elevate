@@ -9,6 +9,7 @@ import { listExtraHoursQueue } from "@/modules/attendance/extra-hours-queries";
 import { getTeamReview } from "@/modules/attendance/hours-queries";
 import { credentialCounts } from "@/modules/credentials/queries";
 import { getTrainingCounts } from "@/modules/learn/queries";
+import { needsALook } from "@/modules/health/registry";
 import { jobHealth } from "@/modules/health/service";
 import { listMyTasks } from "@/modules/onboarding/queries";
 import { countDesk } from "@/modules/support/ticket-queries";
@@ -95,7 +96,7 @@ export async function getAttention(lens: Lens): Promise<AttentionItem[]> {
     if (t.expiring > 0) add({ id: `training-soon-${t.course}`, severity: "info", title: `${plural(t.expiring, "certificate expires", "certificates expire")} in the next 30 days (${t.label})`, href: `/training?${q.replace(/&$/, "")}`, lenses: ["admin", "hr", "team_lead"] });
   }
 
-  const lateJobs = jobs.filter((j) => j.state === "late" || j.state === "failing").length;
+  const lateJobs = jobs.filter((j) => needsALook(j.state)).length;
   if (lateJobs > 0) add({ id: "jobs-late", severity: "urgent", title: `${plural(lateJobs, "background job is", "background jobs are")} late or failing`, detail: "Scheduled work such as the nightly hours rebuild may not have run.", href: "/attendance?tab=health", lenses: ["admin", "hr"] });
 
   const overdueTasks = tasks.filter((t) => t.overdue).length;

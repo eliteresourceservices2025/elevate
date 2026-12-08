@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { PERMISSIONS } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { userRoles, users } from "@/modules/core/schema";
@@ -101,7 +101,7 @@ export async function purgeStalePipelineImports(now = new Date()): Promise<numbe
   const rows = await db
     .update(b)
     .set({ payloadEnc: null, status: "discarded", discardedAt: now })
-    .where(and(eq(b.status, "preview"), sql`${b.createdAt} < ${cutoff}`))
+    .where(and(eq(b.status, "preview"), lt(b.createdAt, cutoff)))
     .returning({ id: b.id });
   return rows.length;
 }
