@@ -3,6 +3,9 @@
 
 import { formatInZone } from "@/lib/time";
 import type { DayBilling, DayRuleBook } from "./billing";
+import { BREAK_GRACE_MINUTES, formatClock, formatDuration } from "./header-clock";
+
+export { BREAK_GRACE_MINUTES, formatClock, formatDuration };
 
 export type ClockType = "clock_in" | "break_start" | "break_end" | "clock_out" | "switch_client";
 export type ClockState = "out" | "working" | "break";
@@ -295,8 +298,6 @@ function recordedOver(b: BreakDetail, openUntil?: number): number {
 }
 
 export const BREAK_CHOICES = [15, 30, 60] as const;
-/** A break may run this many minutes over its chosen length before it is an overbreak. */
-export const BREAK_GRACE_MINUTES = 5;
 export const breakLabel = (minutes: number | null) => (minutes === null ? "No time limit" : minutes === 60 ? "1 hour" : `${minutes} minutes`);
 
 // --- Network ranges ---------------------------------------------------------------------------------
@@ -341,22 +342,6 @@ export const roundCoordinate = (n: number) => Math.round(n * 100) / 100;
 export const validCoordinates = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
 // --- Formatting -------------------------------------------------------------------------------------
-
-export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / MINUTE));
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
-}
-
-/** A running clock: 0:00:42 or 1:23:45. */
-export function formatClock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 // --- Connection and presence ------------------------------------------------------------------------
 

@@ -1,13 +1,16 @@
 // The window's only door to the app: Tauri commands. Outside Tauri (a plain browser, for looking at the screens) a small stand-in answers,
-// chosen with ?mock=working|break|out|offline|blocked|signedout|update in the address.
+// chosen with ?mock=working|early|break|out|offline|blocked|signedout|update in the address.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { HeaderClockInput } from "../../elevate/src/modules/attendance/header-clock";
 
 export type WorkState = "working" | "break" | "out";
 export type Project = { id: string; name: string };
 export type ClientChoice = { id: string; name: string; projects: Project[]; /** false: "No specific project" is not offered for this client (missing means it is). */ allowNoProject?: boolean };
 /** Today's worked time (breaks left out), as ELEVATE counted it; the window keeps counting from the moment it arrived. */
 export type TodayWork = { asOf: string; totalMs: number; byWork: { clientId: string; projectId: string | null; ms: number }[] };
+/** What the running clock is worked out from, as ELEVATE sent it: every time here is ELEVATE's clock. */
+export type Header = Omit<HeaderClockInput, "state"> & { serverNowMs: number; zone: string };
 export type StatusView = {
   signedIn: boolean;
   state: WorkState | null;
@@ -26,6 +29,10 @@ export type StatusView = {
   today: TodayWork | null;
   /** When (this computer's clock, in ms) `today` arrived, so a wrong computer clock cannot skew the timer. */
   todayReceivedMs: number | null;
+  /** Arrived together with `today`; null from an older ELEVATE. */
+  header: Header | null;
+  /** A tray click would clock out early: ask first. */
+  askClockOut: boolean;
   /** False when the system has not let the app see the screen yet (macOS Screen Recording). */
   permissionsOk: boolean;
   /** True when the app installs its own updates (Windows); on a Mac the person downloads the new version from ELEVATE. */
@@ -41,6 +48,23 @@ const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 // ---- the stand-in used only outside Tauri ----
 const mockMode = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("mock") ?? "working") : "working";
 const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+// A shift that started with this session (or, for ?mock=early, one that starts in ten minutes).
+function mockHeader(): Header {
+  const now = Date.now();
+  const startMs = mockMode === "early" ? now + 10 * 60_000 : now - 95 * 60_000;
+  const onBreak = mockMode === "break";
+  return {
+    serverNowMs: now,
+    zone: "America/Phoenix",
+    sessionStartMs: now - (mockMode === "early" ? 5 : 95) * 60_000,
+    breakDoneMs: 0,
+    breakStartMs: onBreak ? now - 12 * 60_000 : null,
+    breakPlannedMinutes: onBreak ? 30 : null,
+    breakGrace: true,
+    shift: { startMs, finishMs: startMs + 8 * 3_600_000, scheduledMinutes: 450, countFromMs: startMs },
+    extraWindows: [],
+  };
+}
 let mockState: StatusView = {
   signedIn: mockMode !== "signedout",
   state: mockMode === "out" ? "out" : mockMode === "break" ? "break" : "working",
@@ -71,6 +95,8 @@ let mockState: StatusView = {
     ],
   },
   todayReceivedMs: Date.now(),
+  header: mockMode === "out" ? null : mockHeader(),
+  askClockOut: false,
   permissionsOk: mockMode !== "noperm",
   autoUpdate: mockMode !== "mac",
   hasShot: true,
@@ -122,6 +148,9 @@ export async function endBreak(): Promise<string> {
 }
 export async function clockOut(): Promise<string> {
   return inTauri ? invoke<string>("clock_out") : mockNote("out", "Clocked out.");
+}
+export async function keepWorking(): Promise<void> {
+  if (inTauri) await invoke("keep_working");
 }
 export async function capturedToday(): Promise<CapturedApp[]> {
   return inTauri ? invoke<CapturedApp[]>("captured_today_list") : mockCaptured;

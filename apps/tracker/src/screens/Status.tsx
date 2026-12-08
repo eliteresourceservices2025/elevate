@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { clockIn, clockOut, clockText, endBreak, hoursMinutes, openPermissionSettings, startBreak, switchClient, timeOf, workChoices, type Choice, type Notice, type StatusView } from "../api";
+import { headerClock, leaveEarlyText } from "../../../elevate/src/modules/attendance/header-clock";
+import { clockIn, clockOut, clockText, endBreak, hoursMinutes, keepWorking, openPermissionSettings, startBreak, switchClient, timeOf, workChoices, type Choice, type Notice, type StatusView } from "../api";
 import { CoffeeIcon, PlayIcon, SearchIcon, StopIcon, SwitchIcon } from "../icons";
 
 const BLOCKED: Record<string, string> = {
@@ -13,6 +14,9 @@ const BREAKS: { label: string; minutes: number | undefined }[] = [
 ];
 /** With more choices than this, a search box appears above the list. */
 const SEARCH_FROM = 6;
+
+/** A time of day in the person's own zone, written as the web header writes it. */
+const timeIn = (zone: string) => (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone });
 
 const keyOf = (c: { clientId: string; projectId?: string | null }) => `${c.clientId}:${c.projectId ?? ""}`;
 
@@ -47,6 +51,8 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
   const [query, setQuery] = useState("");
   const [breakOpen, setBreakOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The person pressed Clock out before the finish time: waiting for their answer. */
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!choices.some((c) => keyOf(c) === picked)) setPicked(choices[0] ? keyOf(choices[0]) : "");
@@ -59,9 +65,16 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
   const disabled = busy || Boolean(blocked) || !status.online;
   const chosen = choices.find((c) => keyOf(c) === picked);
 
-  // Today: the total ELEVATE counted, plus the time since it arrived while working (this computer's own clock, so a wrong date cannot skew it).
+  // Time since ELEVATE's answer arrived, by this computer's own clock, so a wrong date cannot skew the timer.
   const since = status.todayReceivedMs === null ? 0 : Math.max(0, now - status.todayReceivedMs);
-  const live = working ? since : 0;
+  // The running clock, worked out exactly as the web header does it. An older ELEVATE sends no header.
+  const header = status.header;
+  const input = header && { ...header, state: status.state ?? ("out" as const) };
+  const clock = input ? headerClock(input, header.serverNowMs + since) : null;
+  const time = timeIn(header?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const leaveEarly = clock ? leaveEarlyText(clock, time) : null;
+  // Today: the total ELEVATE counted, plus what has counted since it arrived.
+  const live = !working ? 0 : clock && input ? Math.max(0, clock.workedMs - headerClock(input, header!.serverNowMs).workedMs) : since;
   const total = (status.today?.totalMs ?? 0) + live;
   const lineMs = (c: { clientId: string; projectId?: string | null }) => {
     const base = status.today?.byWork.find((l) => l.clientId === c.clientId && (l.projectId ?? null) === (c.projectId ?? null))?.ms ?? 0;
@@ -90,8 +103,23 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
 
   const pickLabel = (c: Choice | undefined) => (c ? (c.grouped ? `${c.clientName} · ${c.title}` : c.title) : "");
 
+  // Clocked out here or somewhere else: the question is gone, and does not come back at the next clock-in.
+  useEffect(() => {
+    if (out) setLeaving(false);
+  }, [out]);
+  const askingToLeave = !out && (leaving || status.askClockOut) && leaveEarly !== null;
+  const answerLeaving = () => {
+    setLeaving(false);
+    if (status.askClockOut) void keepWorking().then(onChanged);
+  };
+  const doClockOut = () => (leaveEarly ? setLeaving(true) : void run(clockOut));
+
+  // The timer: while clocked in, what the web header reads; otherwise today's total.
+  const running = !out && clock;
+  const digits = !running ? clockText(total) : clock.label === "Starts" ? time(clock.shift!.startMs) : `${clock.label === "Over break by" || clock.label === "Break grace" ? "+" : ""}${clockText(clock.timeMs)}`;
+
   // The big button: clock in (play), end the break (play) or clock out (stop).
-  const bigAction = out ? () => run(() => clockIn(chosen?.clientId, chosen?.projectId)) : onBreak ? () => run(endBreak) : () => run(clockOut);
+  const bigAction = out ? () => run(() => clockIn(chosen?.clientId, chosen?.projectId)) : onBreak ? () => run(endBreak) : doClockOut;
   const bigLabel = out ? (choices.length > 1 ? `Clock in for ${pickLabel(chosen)}` : "Clock in") : onBreak ? "End break" : "Clock out";
 
   return (
@@ -101,16 +129,16 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
           <button type="button" className={`big ${out || onBreak ? "play" : "stop"}`} disabled={disabled} onClick={bigAction} aria-label={bigLabel} title={bigLabel}>
             {out || onBreak ? <PlayIcon size={30} /> : <StopIcon size={28} />}
           </button>
-          <div className={`timer ${working ? "live" : ""}`} role="timer" aria-label="Time worked today">
-            <span className="digits">{clockText(total)}</span>
-            <span className="caption">Worked today</span>
+          <div className={`timer ${working && !clock?.waitingForStart ? "live" : ""}`} role="timer" aria-label={running ? clock.label : "Time worked today"}>
+            <span className="digits">{digits}</span>
+            <span className="caption">{running ? clock.label : "Worked today"}</span>
           </div>
           {working ? (
             <button type="button" className="side" disabled={disabled} aria-expanded={breakOpen} aria-label="Start a break" title="Start a break" onClick={() => setBreakOpen((v) => !v)}>
               <CoffeeIcon size={22} />
             </button>
           ) : onBreak ? (
-            <button type="button" className="side stop" disabled={disabled} aria-label="Clock out" title="Clock out" onClick={() => run(clockOut)}>
+            <button type="button" className="side stop" disabled={disabled} aria-label="Clock out" title="Clock out" onClick={doClockOut}>
               <StopIcon size={20} />
             </button>
           ) : (
@@ -118,7 +146,15 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
           )}
         </div>
 
-        {breakOpen ? (
+        {running ? (
+          <p className="muted center">
+            {header?.shift ? <>Finish at {time(header.shift.finishMs)} · </> : null}Worked today {hoursMinutes(total)}
+          </p>
+        ) : null}
+
+        {breakOpen && clock?.waitingForStart ? (
+          <p className="muted center">Breaks start with your shift at {time(clock.shift!.startMs)}</p>
+        ) : breakOpen ? (
           <div className="chips" role="group" aria-label="How long a break?">
             {BREAKS.map((b) => (
               <button key={b.label} type="button" className="chip" disabled={disabled} onClick={() => run(() => startBreak(b.minutes))}>
@@ -130,7 +166,7 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
 
         <div className="who">
           <p className={`state ${status.state ?? "out"}`}>
-            {working ? <>Working since {timeOf(status.workingSince)}</> : onBreak ? breakText(status, now) : "Clocked out"}
+            {working ? <>Working since {timeOf(status.workingSince)}</> : onBreak ? (clock ? "On a break" : breakText(status, now)) : "Clocked out"}
           </p>
           {(working || onBreak) && status.current && (status.current.clientName || status.current.projectName) ? (
             <>
@@ -141,6 +177,19 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
             <p className="muted">{choices.length > 1 ? "Pick what you are working on, then press play." : `Ready to clock in for ${pickLabel(chosen)}.`}</p>
           ) : null}
         </div>
+
+        {askingToLeave ? (
+          <div className="notice warn stack" role="alertdialog" aria-labelledby="leave-early-title">
+            <h2 id="leave-early-title">Clock out early?</h2>
+            <p>{leaveEarly}</p>
+            <button type="button" className="primary" autoFocus onClick={answerLeaving}>
+              Keep working
+            </button>
+            <button type="button" disabled={disabled} onClick={() => { setLeaving(false); void run(clockOut); }}>
+              Clock out anyway
+            </button>
+          </div>
+        ) : null}
 
         {!status.online ? <p className="notice warn">You are offline. What you do is saved here and sent when you are connected again.</p> : null}
         {blocked ? <p className="notice info">{blocked}</p> : null}

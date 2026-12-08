@@ -70,6 +70,7 @@ pub fn run() {
             commands::start_break,
             commands::end_break,
             commands::clock_out,
+            commands::keep_working,
             commands::captured_today_list,
             commands::last_shot_thumbnail,
             commands::disconnect,

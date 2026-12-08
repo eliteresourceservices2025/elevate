@@ -37,6 +37,12 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  // A tray click that would clock out early asks on the Clock tab.
+  const asking = status?.askClockOut ?? false;
+  useEffect(() => {
+    if (asking) setTab("status");
+  }, [asking]);
+
   if (!status) return <main className="app"><p className="muted">Loading…</p></main>;
 
   return (

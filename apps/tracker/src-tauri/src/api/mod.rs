@@ -84,6 +84,52 @@ pub struct TodayWork {
     pub by_work: Vec<TodayLine>,
 }
 
+/// The shift the grace rules apply to now, as the web header gets it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderShift {
+    pub start_ms: i64,
+    /// The scheduled end moved by any grace used.
+    pub finish_ms: i64,
+    pub scheduled_minutes: u32,
+    pub count_from_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeWindow {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// What the running clock is worked out from. The window does the working out with the same code as the web header
+/// (`attendance/header-clock.ts`); every time here is ELEVATE's clock.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderClock {
+    pub server_now_ms: i64,
+    pub zone: String,
+    pub session_start_ms: Option<i64>,
+    pub break_done_ms: i64,
+    pub break_start_ms: Option<i64>,
+    pub break_planned_minutes: Option<u32>,
+    pub break_grace: bool,
+    pub shift: Option<HeaderShift>,
+    #[serde(default)]
+    pub extra_windows: Vec<TimeWindow>,
+}
+
+impl HeaderClock {
+    /// Whether a clock-out `elapsed_ms` after this arrived would be recorded as leaving early. The tray's own copy of the rule in
+    /// `header-clock.ts` (`minutesEarly`), because a tray click has no window to work it out in.
+    pub fn leaves_early(&self, elapsed_ms: i64) -> bool {
+        let now = self.server_now_ms + elapsed_ms.max(0);
+        let covered = self.extra_windows.iter().any(|w| w.start_ms <= now + 300_000 && w.end_ms > now);
+        // Half a minute or more between this whole minute and the finish rounds to at least one minute early.
+        !covered && self.shift.as_ref().is_some_and(|s| s.finish_ms - (now - now.rem_euclid(60_000)) >= 30_000)
+    }
+}
+
 /// What ELEVATE says about this person right now.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +152,9 @@ pub struct ClockState {
     /// An older ELEVATE sends nothing here.
     #[serde(default)]
     pub today: Option<TodayWork>,
+    /// An older ELEVATE sends nothing here.
+    #[serde(default)]
+    pub header: Option<HeaderClock>,
     /// The version this app must update to. The app still gets the clock state (time keeping is never blocked by the version floor),
     /// but records and sends nothing until it is updated.
     #[serde(default)]

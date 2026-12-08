@@ -16,7 +16,8 @@ import { computeStopLimit } from "./auto-stop-limit";
 import { breakLeftToday } from "./break-left";
 import { clockSourceOf } from "./clock-source";
 import { approvedWindows } from "./extra-hours-service";
-import { shiftNow, type SessionBilling, type ShiftNow } from "./billing";
+import type { SessionBilling, ShiftNow } from "./billing";
+import { currentShift, loadRunningClock } from "./current-shift";
 import { loadRuleBook } from "./rule-book";
 import { timeRulesFrom } from "./time-rules";
 import { assignedClientsWithProjects, loadCurrentWork } from "./work-log";
@@ -90,15 +91,9 @@ export async function getClockStatus(): Promise<ClockStatus | null> {
   const rules = await rulesFor(db, me.id);
   const prefs = await prefsFor(db, me.id);
   const monitoring = await monitoringPolicyPublished(db);
-  const openBreak = live?.breaks.find((b) => b.endAt === null) ?? null;
-  const clockSource = await clockSourceOf(db, me.id);
-  const around = await currentShift(me.id, prefs.zone, replay, live?.startAt ?? null);
+  const running = await loadRunningClock(me.id, prefs.zone, replay);
   return {
-    state: replay.state,
-    sessionStartMs: live?.startAt ?? null,
-    breakDoneMs: live ? live.breaks.filter((b) => b.endAt !== null).reduce((sum, b) => sum + (b.endAt! - b.startAt), 0) : 0,
-    breakStartMs: openBreak?.startAt ?? null,
-    breakPlannedMinutes: openBreak?.plannedMinutes ?? null,
+    ...running,
     breakLeftMinutes: await breakLeftToday(db, { employeeId: me.id, zone: prefs.zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() }),
     serverNowMs: Date.now(),
     idleMinutes: rules.idleMinutes,
@@ -106,14 +101,9 @@ export async function getClockStatus(): Promise<ClockStatus | null> {
     locationOn: prefs.shareLocation && monitoring,
     zone: prefs.zone,
     pendingClockOut: replay.state === "out" ? null : await pendingClockOut(db, me.id),
-    shiftEndMs: clockSource === "elevate" && around.shift ? around.shift.finishMs : around.endMs,
-    shift: clockSource === "elevate" ? around.shift : null,
-    breakGrace: around.breakGrace,
-    extraWindows: (await approvedWindows(db, me.id, Date.now() - 12 * 3_600_000, Date.now() + DAY_MS)).map((w) => ({ startMs: w.startMs, endMs: w.endMs })),
     clients: await assignedClientsWithProjects(db, me.id),
     currentProjectId: live ? (live.switches.length > 0 ? live.switches[live.switches.length - 1].projectId : live.projectId) : null,
     currentClientId: live ? (live.switches[live.switches.length - 1]?.clientId ?? live.clientId) : null,
-    clockSource,
     ...(await stopTimes(me.id, replay, rules.autoStopWarnMinutes)),
   };
 }
@@ -132,18 +122,6 @@ async function todayShiftFor(employeeId: string, zone: string): Promise<MyTime["
   if (!shift) return null;
   const rules = await rulesFor(db, employeeId);
   return { ...shift, breakLeftMinutes: await breakLeftToday(db, { employeeId, zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() }) };
-}
-
-/** The shift end for the day being worked, and (once the grace rules are on) what the clock shows about it. */
-async function currentShift(employeeId: string, zone: string, replay: ReturnType<typeof replayClock>, sessionStartMs: number | null): Promise<{ endMs: number | null; shift: ShiftNow | null; breakGrace: boolean }> {
-  const now = Date.now();
-  const work = shiftsForWork(await loadEffectiveSchedules(db, employeeId), zone, sessionStartMs ?? now);
-  const endMs = work.shifts.length > 0 ? work.shifts[work.shifts.length - 1].endMs : null;
-  const rulesFrom = await timeRulesFrom(db);
-  const breakGrace = rulesFrom !== null && work.day >= rulesFrom;
-  if (!breakGrace || (await historicalHolidayDatesFor(db, employeeId, work.day, work.day)).has(work.day)) return { endMs, shift: null, breakGrace };
-  const sessions = replay.sessions.filter((s) => (s.endAt ?? now) > work.startMs);
-  return { endMs, shift: shiftNow({ sessions, shifts: work.shifts, nowMs: now }), breakGrace };
 }
 
 export type EvidenceItem = { id: string; mime: string; purged: boolean };
