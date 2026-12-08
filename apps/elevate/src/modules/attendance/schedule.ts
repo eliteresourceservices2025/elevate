@@ -133,6 +133,25 @@ export function shiftOn(schedules: readonly ScheduleLite[], personZone: string, 
   };
 }
 
+/** A clock-in this long before a shift that starts after midnight still belongs to that shift's day. */
+export const EARLY_NEXT_DAY_MS = 4 * 60 * MINUTE;
+
+/** The next day's date when `refMs` is a clock-in ahead of its first shift: today has no shift still to come and that one starts within 4 hours. */
+function earlyForNextDay(schedules: readonly ScheduleLite[], personZone: string, day: string, refMs: number): string | null {
+  if (shiftsOn(schedules, personZone, day).some((s) => s.endMs > refMs)) return null;
+  const next = addDays(day, 1);
+  const first = shiftsOn(schedules, personZone, next)[0];
+  return first && first.startMs - refMs <= EARLY_NEXT_DAY_MS ? next : null;
+}
+
+/** The day a clock-in belongs to: its shift's day, even when the clock-in fell just before or after midnight; else the calendar day. */
+export function workDayOf(schedules: readonly ScheduleLite[], personZone: string, refMs: number): string {
+  const day = formatInTimeZone(refMs, personZone, "yyyy-MM-dd");
+  const yesterday = addDays(day, -1);
+  if (shiftsOn(schedules, personZone, yesterday).some((s) => s.startMs <= refMs && s.endMs > refMs)) return yesterday;
+  return earlyForNextDay(schedules, personZone, day, refMs) ?? day;
+}
+
 /**
  * The shifts that matter for work happening at `refMs` in the person's own zone: the shifts that start on that day, plus a shift that began
  * the day before and is still running (a night shift worked after midnight in the person's zone). `startMs` is where the day's limits start
@@ -141,6 +160,11 @@ export function shiftOn(schedules: readonly ScheduleLite[], personZone: string, 
 export function shiftsForWork(schedules: readonly ScheduleLite[], personZone: string, refMs: number): { day: string; shifts: Shift[]; startMs: number } {
   const day = formatInTimeZone(refMs, personZone, "yyyy-MM-dd");
   const running = shiftsOn(schedules, personZone, addDays(day, -1)).filter((s) => s.startMs <= refMs && s.endMs > refMs);
+  const ahead = running.length === 0 ? earlyForNextDay(schedules, personZone, day, refMs) : null;
+  if (ahead) {
+    const next = shiftsOn(schedules, personZone, ahead);
+    return { day: ahead, shifts: next, startMs: next[0].startMs - EARLY_NEXT_DAY_MS };
+  }
   const shifts = [...running, ...shiftsOn(schedules, personZone, day)].sort((a, b) => a.startMs - b.startMs);
   const startMs = running.length > 0 ? Math.min(...running.map((s) => s.startMs)) : fromZonedTime(`${day}T00:00:00`, personZone).getTime();
   return { day, shifts, startMs };

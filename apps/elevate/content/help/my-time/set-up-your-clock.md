@@ -35,7 +35,7 @@ HR sets some clock rules for each team. They are not your choice, but you should
 - **Allowed IP addresses.** If you clock in from somewhere else, the clock is not blocked, but your lead is told.
 - **Idle prompt.** After a while with no activity you see **Are you still working?** It never clocks you out.
 - **Selfie.** If your team asks for one, you take a photo when you clock in. It is deleted after 30 days.
-- **Late and early-leave grace.** Arriving or leaving within a few minutes of the shift is not flagged.
+- **Grace.** Everyone has 5 minutes to clock in after the shift starts, and 5 minutes to come back from a break. See "Clock in and out".
 
 Selfies and location are monitoring, so they are only used after a monitoring policy is published and you have acknowledged it.
 

@@ -303,8 +303,15 @@ export const attendanceDays = time
       approvedExtraMinutes: integer("approved_extra_minutes").notNull().default(0),
       /** Worked minutes inside an approved make-up window: straight time, never extra hours (they are taken out of the extra minutes above). */
       makeupMinutes: integer("makeup_minutes").notNull().default(0),
+      /** What the timesheet reads. For days under the grace rules these are the billable times; before them, the recorded ones. */
       firstIn: timestamp("first_in", { withTimezone: true }),
       lastOut: timestamp("last_out", { withTimezone: true }),
+      /** The recorded clock times and hours, and the minutes the finish moved for grace. Null for days before the grace rules. */
+      actualFirstIn: timestamp("actual_first_in", { withTimezone: true }),
+      actualLastOut: timestamp("actual_last_out", { withTimezone: true }),
+      actualWorkedMinutes: integer("actual_worked_minutes"),
+      actualBreakMinutes: integer("actual_break_minutes"),
+      graceMinutes: integer("grace_minutes"),
       /** Flags: open_session, outside_range, corrected, idle_unanswered, on_leave. Late, overtime and absence arrive with schedules. */
       flags: text("flags").array().notNull().default(sql`'{}'::text[]`),
       builtAt: timestamp("built_at", { withTimezone: true }).notNull().defaultNow(),
@@ -642,6 +649,8 @@ export const hoursSettings = time
       payPeriodKind: text("pay_period_kind").notNull().default("semi_monthly"),
       /** For every-two-weeks periods: the Monday a period starts on. */
       biweeklyAnchor: date("biweekly_anchor", { mode: "string" }).notNull().default("2026-01-05"),
+      /** The first day the grace and billable timesheet rules apply (2026-12-07 design); null = not yet. Set once by the migration. */
+      timeRulesFrom: date("time_rules_from", { mode: "string" }),
       updatedBy: uuid("updated_by"),
       updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     },

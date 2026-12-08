@@ -37,6 +37,10 @@ describe("suggestFromDays", () => {
     expect(suggestFromDays([day({ lateMinutes: 10, earlyLeaveMinutes: 5 }), day({ date: "2026-03-03", lateMinutes: 20 })]).lateMinutes).toBe(35);
   });
 
+  it("adds overbreak minutes to late and early-leave", () => {
+    expect(suggestFromDays([day({ lateMinutes: 6, earlyLeaveMinutes: 4, overbreakMinutes: 7 })]).lateMinutes).toBe(17);
+  });
+
   it("counts approved extra minutes only, never unapproved extra", () => {
     const r = suggestFromDays([day({ workedMinutes: 600, approvedExtraMinutes: 45 }), day({ date: "2026-03-03", workedMinutes: 600, approvedExtraMinutes: 0 })]);
     expect(r.extra.regular).toBe(45);

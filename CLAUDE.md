@@ -124,6 +124,7 @@ Clock events, breaks, corrections, time claims, end-of-day notes.
 - `attendance_days` is rebuilt from events, never hand-edited; the clock is online-only on purpose.
 - Location and selfie are monitoring: only under a published monitoring policy; screenshots in claims are proof, never hours.
 - **Strict time rules (owner decision 2026-11-24):** breaks are a daily allowance taken in 15/30/60 minute pieces (no open-ended breaks); the clock stops by itself, stamped when the limit was reached (`source = 'auto_stop'`, through `performClock`), when the shift, the client's allotted hours or the person's daily cap (`core.employees.daily_cap_minutes`, company default 8 h) run out, unless extra or make-up hours are approved; clock-in with no hours left is refused; people on the Jibble clock are never stopped. Auto-stop is an event-driven Inngest run plus a 30-minute sweep and the host backstop, never a faster poller. Details: `docs/modules/time-clock.md`.
+- **Grace and billable timesheets (owner decision 2026-12-07):** on a day with a fixed shift, time before the shift is not counted; 5 minutes of grace for clock-in and each break moves the finish by the same minutes; past it every minute is recorded; leaving early has no grace. `attendance_days` holds billable values, with the recorded ones in `actual_*`. All rules live in `attendance/billing.ts`; clock events are never edited.
 
 ### The Jibble link — `docs/modules/jibble.md`
 Jibble mirror, repair job, safety lock, pause switch.

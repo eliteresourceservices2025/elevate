@@ -14,6 +14,8 @@ export type SuggestDay = {
   flags: string[];
   lateMinutes: number;
   earlyLeaveMinutes: number;
+  /** Break time past the grace, on days under the grace rules. */
+  overbreakMinutes?: number;
   /** A verified holiday on the person's calendar. */
   holiday: boolean;
 };
@@ -36,7 +38,7 @@ export function suggestFromDays(days: SuggestDay[]): Suggestion {
       continue;
     }
     if (d.flags.includes("absent") && !d.flags.includes("on_leave")) out.absenceDayHundredths += 100;
-    out.lateMinutes += d.lateMinutes + d.earlyLeaveMinutes;
+    out.lateMinutes += d.lateMinutes + d.earlyLeaveMinutes + (d.overbreakMinutes ?? 0);
 
     const extra = Math.max(0, d.approvedExtraMinutes);
     if (extra === 0) continue;

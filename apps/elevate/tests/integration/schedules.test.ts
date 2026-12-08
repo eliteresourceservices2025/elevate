@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fromZonedTime } from "date-fns-tz";
 import { sql } from "drizzle-orm";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RoleSlug } from "@/lib/roles";
 
 // Real-database tests for schedules (Phase 2.5, part A): assigning them, the nightly flags against a shift (late, left early,
@@ -444,24 +444,89 @@ describe("leave days follow the schedule", () => {
   });
 });
 
-describe("the team rule for late grace", () => {
-  it("saves and reads the late and early-leave grace for a team", async () => {
+describe("grace and billable timesheets", () => {
+  const rulesFrom = (date: string) => db.execute(sql`update time.hours_settings set time_rules_from = ${date}::date where id = 1`);
+  const billed = async (employeeId: string, date: string) =>
+    (await rows<{ first_in: string; last_out: string; actual_first_in: string | null; actual_last_out: string | null; worked_minutes: number; actual_worked_minutes: number | null; grace_minutes: number | null; late_minutes: number; early_leave_minutes: number; overbreak_minutes: number; flags: string[] }>(sql`
+      select first_in, last_out, actual_first_in, actual_last_out, worked_minutes, actual_worked_minutes, grace_minutes, late_minutes, early_leave_minutes, overbreak_minutes, flags
+      from time.attendance_days where employee_id = ${employeeId} and date = ${date}::date`))[0];
+  const iso = (v: string | null) => (v === null ? null : new Date(v).toISOString());
+  const breakStart = (employeeId: string, when: string, planned: number) => db.execute(sql`insert into time.clock_events (employee_id, type, occurred_at, planned_break_minutes) values (${employeeId}, 'break_start', ${when}, ${planned})`);
+  let original: string;
+  beforeAll(async () => {
+    original = (await rows<{ d: string }>(sql`select time_rules_from::text as d from time.hours_settings where id = 1`))[0].d;
+  });
+  afterAll(async () => {
+    await rulesFrom(original);
+  });
+
+  it("is switched on by the migration, from the day it ran", () => {
+    expect(original).toBe(day(0));
+  });
+
+  it("stores billable times beside the recorded ones, with the finish moved by a start within grace", async () => {
+    await rulesFrom(day(-30));
+    const p = await person("GraceSlide");
+    await schedule(p.employeeId);
+    const Y = day(-1);
+    await event(p.employeeId, "clock_in", at(Y, "09:04"));
+    await breakStart(p.employeeId, at(Y, "12:00"), 60);
+    await event(p.employeeId, "break_end", at(Y, "13:00"));
+    await event(p.employeeId, "clock_out", at(Y, "17:04"));
+    await jobs.rebuildAttendanceDays();
+    const r = await billed(p.employeeId, Y);
+    expect(r).toMatchObject({ worked_minutes: 420, actual_worked_minutes: 420, grace_minutes: 4, late_minutes: 0, early_leave_minutes: 0, overbreak_minutes: 0 });
+    expect([iso(r.first_in), iso(r.last_out)]).toEqual([at(Y, "09:00"), at(Y, "17:00")]);
+    expect([iso(r.actual_first_in), iso(r.actual_last_out)]).toEqual([at(Y, "09:04"), at(Y, "17:04")]);
+    expect(r.flags).not.toContain("late");
+  });
+
+  it("does not count early waiting, and records lateness and overbreak past five minutes", async () => {
+    await rulesFrom(day(-30));
+    const early = await person("GraceEarly");
+    const late = await person("GraceLate");
+    for (const p of [early, late]) await schedule(p.employeeId);
+    const Y = day(-1);
+    await event(early.employeeId, "clock_in", at(Y, "08:50"));
+    await event(early.employeeId, "clock_out", at(Y, "17:00"));
+    await event(late.employeeId, "clock_in", at(Y, "09:06"));
+    await breakStart(late.employeeId, at(Y, "12:00"), 30);
+    await event(late.employeeId, "break_end", at(Y, "12:37"));
+    await event(late.employeeId, "clock_out", at(Y, "17:00"));
+    await jobs.rebuildAttendanceDays();
+    expect(await billed(early.employeeId, Y)).toMatchObject({ late_minutes: 0, actual_worked_minutes: 490 });
+    expect(iso((await billed(early.employeeId, Y)).first_in)).toBe(at(Y, "09:00"));
+    const r = await billed(late.employeeId, Y);
+    expect(r).toMatchObject({ late_minutes: 6, overbreak_minutes: 7, grace_minutes: 0 });
+    expect(r.flags).toEqual(expect.arrayContaining(["late", "overbreak"]));
+  });
+
+  it("marks no grace for a person with no fixed shift, so payroll adds no over break for them", async () => {
+    await rulesFrom(day(-30));
+    const p = await person("GraceNoShift");
+    const Y = day(-1);
+    await event(p.employeeId, "clock_in", at(Y, "09:00"));
+    await breakStart(p.employeeId, at(Y, "12:00"), 30);
+    await event(p.employeeId, "break_end", at(Y, "12:50"));
+    await event(p.employeeId, "clock_out", at(Y, "15:00"));
+    await jobs.rebuildAttendanceDays();
+    expect(await billed(p.employeeId, Y)).toMatchObject({ grace_minutes: null, overbreak_minutes: 20 });
+  });
+
+  it("leaves days before the start as they were, on the team's own grace", async () => {
+    await rulesFrom(day(0));
     const [d] = await rows<{ id: string }>(sql`insert into core.departments (name) values (${uniq("Dept ")}) returning id`);
     const [t] = await rows<{ id: string }>(sql`insert into core.teams (department_id, name) values (${d.id}, ${uniq("Team ")}) returning id`);
-    as(hr);
-    expect((await attendanceActions.saveClockRules({ teamId: t.id, allowedCidrs: [], selfieRequired: false, idleMinutes: 30, graceMinutes: 60, lateGraceMinutes: 20 })).ok).toBe(true);
-    expect((await attendanceActions.saveClockRules({ teamId: t.id, allowedCidrs: [], selfieRequired: false, idleMinutes: 30, graceMinutes: 60, lateGraceMinutes: 500 })).ok).toBe(false);
-    const rules = (await queries.listClockRules()).rows.find((r) => r.teamId === t.id);
-    expect(rules?.lateGraceMinutes).toBe(20);
-
-    // A team with a 20 minute grace does not flag someone 15 minutes late
-    const p = await person("GraceTeam", { teamId: t.id });
+    await db.execute(sql`insert into time.clock_rules (team_id, late_grace_minutes) values (${t.id}, 20)`);
+    const p = await person("GraceOld", { teamId: t.id });
     await schedule(p.employeeId);
     const Y = day(-1);
     await event(p.employeeId, "clock_in", at(Y, "09:15"));
     await event(p.employeeId, "clock_out", at(Y, "17:15"));
     await jobs.rebuildAttendanceDays();
-    expect((await dayRow(p.employeeId, Y)).flags).not.toContain("late");
+    const r = await billed(p.employeeId, Y);
+    expect(r).toMatchObject({ late_minutes: 0, actual_first_in: null, grace_minutes: null });
+    expect(iso(r.first_in)).toBe(at(Y, "09:15"));
   });
 });
 

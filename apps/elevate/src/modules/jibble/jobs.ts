@@ -462,7 +462,8 @@ export async function runJibbleComparison(now = new Date(), client: JibbleClient
     for (const d of days) if (d.date === date) tracked.set(d.personId, (tracked.get(d.personId) ?? 0) + d.trackedMinutes);
 
     for (const p of list) {
-      const [day] = (await db.execute(sql`select worked_minutes, break_minutes from time.attendance_days where employee_id = ${p.employee_id} and date = ${date}::date`)) as unknown as { worked_minutes: number; break_minutes: number }[];
+      // Jibble records the real clicks, so it is compared with the recorded hours, not the billable ones.
+      const [day] = (await db.execute(sql`select coalesce(actual_worked_minutes, worked_minutes) as worked_minutes, coalesce(actual_break_minutes, break_minutes) as break_minutes from time.attendance_days where employee_id = ${p.employee_id} and date = ${date}::date`)) as unknown as { worked_minutes: number; break_minutes: number }[];
       // Where breaks are not mirrored, Jibble keeps running through them, so its total includes them.
       const elevate = (day?.worked_minutes ?? 0) + (mode === "off" ? (day?.break_minutes ?? 0) : 0);
       const jibble = Math.round(tracked.get(p.jibble_person_id) ?? 0);

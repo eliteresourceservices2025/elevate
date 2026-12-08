@@ -11,8 +11,14 @@ export type StopReason = "shift_end" | "client_allotment" | "daily_cap" | "appro
 
 /** Minutes of break allowance still unused today. A break counts for the time it really ran (an open one up to `nowMs`), so a break that
  *  ran over leaves less, and a short one gives back what it did not use. Never below zero. */
-export function breakAllowanceLeft(input: { allowanceMinutes: number; breaks: readonly Break[]; nowMs: number }): number {
-  const takenMs = input.breaks.reduce((sum, b) => sum + Math.max(0, (b.endAt ?? input.nowMs) - b.startAt), 0);
+export function breakAllowanceLeft(input: { allowanceMinutes: number; breaks: readonly Break[]; nowMs: number; /** A break this little over its chosen length counts as that length (the time is made up at the end of the day). */ graceMinutes?: number }): number {
+  const grace = (input.graceMinutes ?? 0) * MINUTE;
+  const takenMs = input.breaks.reduce((sum, b) => {
+    const ran = Math.max(0, (b.endAt ?? input.nowMs) - b.startAt);
+    const planned = b.plannedMinutes === null ? null : b.plannedMinutes * MINUTE;
+    const withinGrace = planned !== null && grace > 0 && ran > planned && ran - planned < grace + MINUTE;
+    return sum + (withinGrace ? planned : ran);
+  }, 0);
   return Math.max(0, input.allowanceMinutes - Math.round(takenMs / MINUTE)); // whole minutes: a few seconds either way is the same break
 }
 
@@ -76,7 +82,9 @@ export function stopLimit(input: StopLimitInput): StopLimit {
       // Only this day's: a night shift still running from yesterday must not add the next day's hours to its own.
       const parts = forClient.length > 0 ? forClient.filter((s) => s.date === shift.date) : [shift];
       const allotted = parts.every((s) => s.schedule.allottedMinutesPerDay != null) ? parts.reduce((sum, s) => sum + (s.schedule.allottedMinutesPerDay ?? 0), 0) : null;
-      if (allotted !== null) {
+      // Client hours that cover the whole shift are not a separate limit: the shift's end is. Without this a break ended a few seconds
+      // early used the hours up before the end and stopped the clock at 4:59 (reported 2026-12-07).
+      if (allotted !== null && allotted < parts.reduce((sum, s) => sum + s.scheduledMinutes, 0)) {
         // Early work counts as worked time but not against the allotment: the allotment is counted from where the client's shift starts,
         // so clocking in early never stops the clock before the shift ends (owner decision 2026-11-25).
         const startsAt = Math.min(...parts.map((s) => s.startMs));

@@ -26,6 +26,7 @@ const day = (over: Partial<ReviewDay>): ReviewDay => ({
   flags: [],
   firstIn: Date.UTC(2026, 10, 11, 16, 0),
   lastOut: Date.UTC(2026, 10, 12, 0, 30),
+  actual: null,
   state: "none",
   canReopen: false,
   finished: true,

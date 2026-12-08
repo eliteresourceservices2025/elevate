@@ -16,8 +16,14 @@ import { enqueueMirror, kickMirror } from "@/modules/jibble/enqueue";
 import { isSelfTestEmail } from "@/modules/jibble/mirror-rules";
 import { clientProjects, employees } from "@/modules/people/schema";
 import { projectOpenTo, projectRequired } from "./project-access";
-import { MAX_SESSION_MS, MINUTE, breakLabel, ipAllowed, overbreakOf, replayClock, roundCoordinate, transition, validCoordinates, type ClockEventLite, type ClockState, type ClockType } from "./clock";
+import { MAX_SESSION_MS, MINUTE, breakLabel, ipAllowed, replayClock, roundCoordinate, transition, validCoordinates, type ClockEventLite, type ClockState, type ClockType, type Replay } from "./clock";
 import { computeStopLimit, requestAutoStop } from "./auto-stop-limit";
+import { BREAK_GRACE_MINUTES, breakOverMinutes } from "./billing";
+import { approvedWindows } from "./extra-hours-service";
+import { approvedMakeupWindows } from "./makeup-service";
+import { shiftsForWork, workDayOf } from "./schedule";
+import { loadEffectiveSchedules } from "./schedule-service";
+import { timeRulesFrom } from "./time-rules";
 import { refreshAfterClock } from "./refresh";
 import { lastScheduleChangeMs } from "./schedule-service";
 import { breakLeftToday } from "./break-left";
@@ -189,13 +195,16 @@ export async function performClock(actor: { id: string; email: string }, type: C
     // Breaks are a limited daily allowance taken in 15, 30 or 60 minute pieces; no open-ended breaks (strict time rules, 2026-11-24).
     if (type === "break_start") {
       if (input.breakMinutes === undefined) throw new ActionFailure("Choose 15, 30 or 60 minutes for your break.");
+      const startsAt = await waitingForShift(tx, person.id, prefs.zone, replay, Date.now());
+      if (startsAt !== null) throw new ActionFailure(`Your shift starts at ${formatInZone(startsAt, prefs.zone, "h:mm a")}. Breaks can be taken from then.`);
       const left = await breakLeftToday(tx, { employeeId: person.id, zone: prefs.zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() });
       if (left <= 0) throw new ActionFailure("You have no break time left today.");
       if (input.breakMinutes > left) throw new ActionFailure(`You only have ${left} minutes of break left today.`);
     }
 
     if (type === "clock_in") {
-      const today = formatInZone(new Date(), prefs.zone, "yyyy-MM-dd");
+      // A clock-in just before midnight for a shift just after it belongs to that shift's day.
+      const today = workDayOf(await loadEffectiveSchedules(tx, person.id), prefs.zone, Date.now());
       if (await onFullDayLeave(tx, person.id, today)) throw new ActionFailure("You are on approved leave today, so you cannot clock in.");
       if (rules.selfieRequired && monitoring) {
         if (!input.selfiePath) throw new ActionFailure("Your team requires a selfie to clock in.");
@@ -278,8 +287,8 @@ export async function performClock(actor: { id: string; email: string }, type: C
     // A timed break that ran past its length is reported to the lead (once) when it ends.
     const openBreak = replay.sessions[replay.sessions.length - 1]?.breaks.find((b) => b.endAt === null);
     if (breakEndedAt !== null && openBreak?.startEventId && openBreak.plannedMinutes !== null) {
-      const over = overbreakOf({ ...openBreak, endAt: breakEndedAt }, breakEndedAt);
-      if (over > 0) await notifyOverbreak(tx, person.id, openBreak.startEventId, over, openBreak.plannedMinutes);
+      const over = breakOverMinutes({ ...openBreak, endAt: breakEndedAt }, breakEndedAt);
+      if (over > BREAK_GRACE_MINUTES) await notifyOverbreak(tx, person.id, openBreak.startEventId, over * MINUTE, openBreak.plannedMinutes);
     }
 
     if (type === "clock_in" && input.selfiePath && rules.selfieRequired && monitoring && last) {
@@ -306,6 +315,21 @@ export async function performClock(actor: { id: string; email: string }, type: C
   // The limit can change when work starts or resumes or the client changes: ask for a stop at the new limit (replaces any older request).
   if (!system && (type === "clock_in" || type === "break_end" || type === "switch_client")) await requestAutoStop(person.id);
   return result;
+}
+
+/**
+ * When the person is clocked in ahead of their shift: the moment it starts (their time before it is not counted and has no breaks).
+ * Null once it has started, on days without the grace rules, or when approved extra or make-up hours cover now.
+ */
+export async function waitingForShift(executor: Executor, employeeId: string, zone: string, replay: Replay, nowMs: number): Promise<number | null> {
+  const open = replay.sessions[replay.sessions.length - 1];
+  const work = shiftsForWork(await loadEffectiveSchedules(executor, employeeId), zone, open && open.endAt === null ? open.startAt : nowMs);
+  const rulesFrom = await timeRulesFrom(executor);
+  // The shift being waited for: the first one not over yet (the second shift of a split day counts too).
+  const next = work.shifts.find((s) => s.endMs > nowMs);
+  if (rulesFrom === null || work.day < rulesFrom || !next || nowMs >= next.startMs) return null;
+  const windows = [...(await approvedWindows(executor, employeeId, nowMs, nowMs + MINUTE)), ...(await approvedMakeupWindows(executor, employeeId, nowMs, nowMs + MINUTE))];
+  return windows.some((w) => w.startMs <= nowMs && w.endMs > nowMs) ? null : next.startMs;
 }
 
 /**

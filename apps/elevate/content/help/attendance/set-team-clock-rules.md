@@ -24,12 +24,13 @@ Each team has its own block. At the top, the page tells you whether the monitori
 - **Allowed IP addresses or ranges (one per line).** Type the addresses people should clock in from, for example `203.0.113.0/24`. Leave it empty for no restriction. A clock-in from outside is flagged for the lead and never blocked.
 - **Idle prompt after (minutes).** After this many minutes with no activity, the person sees **Are you still working?** It never clocks them out. Empty turns the prompt off.
 - **Grace after shift end (minutes).** If someone is still clocked in this long after the shift ends, they and their lead get a missed clock-out notice.
-- **Late and early-leave grace (minutes).** Arriving or leaving within this many minutes of the shift is not flagged.
 - **Require a selfie at clock-in.** The person takes a photo each time. It is deleted after 30 days. It needs the monitoring policy to be published first.
 - **Mirror the clock to Jibble (screenshots).** Sends clock events to Jibble. It also needs the monitoring policy. Jibble is only for screenshots. ELEVATE stays the only source of hours.
 - **Expect an end-of-day report.** A missing one is flagged. It never blocks clocking out.
 
 Click **Save rules** for that team.
+
+Lateness is not a team rule: everyone has the same 5 minutes of grace to clock in and to come back from a break. See "Clock in and out".
 
 # Location
 
@@ -42,7 +43,6 @@ Selfies, location and screenshots are monitoring. Publish the monitoring policy 
 # Common mistakes
 
 - **Typing a wrong IP range.** Many people will be flagged. Check it with IT.
-- **A grace of zero.** Everyone one minute late is flagged.
 - **Turning on selfies without the policy.** It will not work, by design.
 
 # Try it yourself

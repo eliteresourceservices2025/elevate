@@ -24,15 +24,26 @@ A message says **Clocked in.** The clock now shows how long you have been workin
 
 ![The time clock is at the top right of every page.](help:clock-in-and-out/01-clock.png)
 
+# Clocking in early or a little late
+
+This is for days with a set shift.
+
+- **Early.** You can clock in before your shift. The clock says when it **Starts**, and counting begins then.
+- **Up to 5 minutes late.** You are on time. The same minutes are added to your finish, shown as **Finish at**.
+- **More than 5 minutes late.** All the minutes from the shift start are recorded as late.
+- **Leaving before your finish.** ELEVATE asks **Clock out early?** first. There is no grace for leaving early.
+
+Your timesheet shows the hours that count. **Actual** next to a day shows when you really clicked.
+
 # Take a break
 
 Breaks are unpaid. They are taken out of your worked time.
 
 1. Click the break button.
-2. Choose how long: **15**, **30** or **60** minutes, or a break with no set length.
+2. Choose how long: **15**, **30** or **60** minutes.
 3. When you are back, click to end the break. A message says **Break ended.**
 
-If you stay on a timed break longer than you chose, a pop-up says **Your break is up**. Your lead is told, and the extra minutes show on your timesheet as **Over break**.
+If you stay on a break longer than you chose, a pop-up says **Your break is up**. You have 5 minutes of grace, which are added to your finish time. After that your lead is told, and all the extra minutes show on your timesheet as **Over break**.
 
 # Clock out
 

@@ -9,7 +9,9 @@ import { MAX_OPEN_SESSION_MS, QUIET_AFTER_MS, buildDays, hasLongSession } from "
 import { activityFlagsFor } from "@/modules/activity/flags";
 import { clockSourceOf } from "./clock-source";
 import { attendanceDayClients, attendanceDays, clockSelfies, correctionEvidence, missedClockoutNotices, quietNotices } from "./schema";
-import { OVERBREAK_GRACE_MS, MINUTE } from "./clock";
+import { MINUTE } from "./clock";
+import { BREAK_GRACE_MINUTES, rulesByDay } from "./billing";
+import { timeRulesFrom } from "./time-rules";
 import { EXTRA_THRESHOLD_MINUTES, addDays, earlyLeaveMinutes, extraMinutes, hasScheduleAround, lateMinutes, shiftOn } from "./schedule";
 import { loadEffectiveSchedules, loadEffectiveSchedulesFor } from "./schedule-service";
 import { approvedExtra, effectiveEndMs, grantedByDate, minutesInWindows } from "./extra-hours";
@@ -120,6 +122,7 @@ export async function rebuildHistoricalAttendanceDays(employeeId: string, from: 
 
 async function rebuildRange(people: { employee_id: string }[], from: string, to: string, eventFromMs: number, eventToMs: number, now: Date, normalDaysBack?: number, onlyEmployeeId?: string): Promise<RebuildRun> {
   let written = 0;
+  const rulesFrom = await timeRulesFrom(db);
 
   for (const { employee_id: employeeId } of people) {
     const prefs = await prefsFor(db, employeeId);
@@ -134,12 +137,14 @@ async function rebuildRange(people: { employee_id: string }[], from: string, to:
     // A day is stamped with the moment its events were read, so a slower run that read older events never overwrites a newer one.
     const readAt = new Date();
     const events = await loadEventsBetween(db, employeeId, eventFromMs, eventToMs);
-    const days = buildDays(events, prefs.zone).filter((d) => d.date >= earliest && d.date <= today);
     const schedules = await loadEffectiveSchedules(db, employeeId);
     const holidays = await historicalHolidayDatesFor(db, employeeId, earliest, today);
     const approved = await approvedWindows(db, employeeId, eventFromMs, eventToMs + DAY_MS);
     const granted = grantedByDate(approved, prefs.zone);
     const makeupWindows = await approvedMakeupWindows(db, employeeId, eventFromMs, eventToMs + DAY_MS);
+    // From the day the grace rules start, a day's totals are what the timesheet reads (billable); the recorded ones are kept beside them.
+    const ruleBook = rulesByDay({ rulesFrom, schedules, zone: prefs.zone, windows: [...approved, ...makeupWindows], holidays, billable: !fromJibble });
+    const days = buildDays(events, prefs.zone, undefined, ruleBook).filter((d) => d.date >= earliest && d.date <= today);
 
     for (const d of days) {
       const end = d.lastOut ?? (normalDaysBack === undefined ? eventToMs : now.getTime());
@@ -180,8 +185,8 @@ async function rebuildRange(people: { employee_id: string }[], from: string, to:
       const beyondSchedule = hasSchedule ? Math.max(0, d.workedMinutes - (shift?.scheduledMinutes ?? 0)) : d.workedMinutes;
       const makeupMinutes = makeupWindows.length > 0 ? Math.min(minutesInWindows(d.sessionList, makeupWindows), beyondSchedule) : 0;
       const workedForExtra = d.workedMinutes - makeupMinutes;
-      const late = shift && !holiday ? lateMinutes(d.firstIn, shift, rules.lateGraceMinutes) : 0;
-      const early = shift && !holiday && d.lastOut !== null && !d.open ? earlyLeaveMinutes(d.lastOut, shift, rules.lateGraceMinutes) : 0;
+      const late = d.billing ? d.billing.lateMinutes : shift && !holiday ? lateMinutes(d.firstIn, shift, rules.lateGraceMinutes) : 0;
+      const early = d.billing ? (d.open ? 0 : d.billing.earlyLeaveMinutes) : shift && !holiday && d.lastOut !== null && !d.open ? earlyLeaveMinutes(d.lastOut, shift, rules.lateGraceMinutes) : 0;
       // A person with no schedule has no regular hours to measure against, so only time worked INSIDE an approved extra-hours window
       // is extra (and it is approved by definition). Everything else is plain worked time, with nothing flagged.
       const inWindows = hasSchedule ? 0 : minutesInWindows(d.sessionList, approved);
@@ -223,8 +228,14 @@ async function rebuildRange(people: { employee_id: string }[], from: string, to:
         extraMinutes: extra,
         approvedExtraMinutes: split.approved,
         makeupMinutes,
-        firstIn: new Date(d.firstIn),
-        lastOut: d.lastOut ? new Date(d.lastOut) : null,
+        firstIn: d.billing ? (d.billing.billableIn === null ? null : new Date(d.billing.billableIn)) : new Date(d.firstIn),
+        lastOut: d.billing ? (d.billing.billableOut === null || d.open ? null : new Date(d.billing.billableOut)) : d.lastOut ? new Date(d.lastOut) : null,
+        actualFirstIn: d.billing ? new Date(d.firstIn) : null,
+        actualLastOut: d.billing && d.lastOut ? new Date(d.lastOut) : null,
+        actualWorkedMinutes: d.billing?.actualWorkedMinutes ?? null,
+        actualBreakMinutes: d.billing?.actualBreakMinutes ?? null,
+        // Set only where the grace rules change what is recorded (ELEVATE clock, a fixed shift): payroll reads it to know which days those are.
+        graceMinutes: d.billing && shift && !holiday && !fromJibble ? d.billing.graceMinutes : null,
         flags,
         builtAt: readAt,
       };
@@ -426,7 +437,7 @@ export async function purgeSelfies(now = new Date()): Promise<{ purged: number }
 }
 
 /**
- * Every few minutes: a timed break that is STILL running past its length (plus the one-minute grace) is reported to the
+ * Every few minutes: a timed break that is STILL running past its length (plus the 5 minute grace) is reported to the
  * lead now, instead of waiting for the person to come back. Each break is reported once (see notifyOverbreak).
  */
 export async function runOverbreakAlerts(now = new Date()): Promise<{ noticed: number }> {
@@ -438,7 +449,7 @@ export async function runOverbreakAlerts(now = new Date()): Promise<{ noticed: n
       order by employee_id, occurred_at desc, created_at desc
     ) last
     where last.type = 'break_start' and last.planned is not null
-      and last.occurred_at < to_timestamp(${(now.getTime() - OVERBREAK_GRACE_MS) / 1000}) - (last.planned || ' minutes')::interval
+      and last.occurred_at < to_timestamp(${(now.getTime() - (BREAK_GRACE_MINUTES + 1) * MINUTE) / 1000}) - (last.planned || ' minutes')::interval
       and not exists (select 1 from time.overbreak_notices n where n.event_id = last.event_id)`)) as unknown as {
     employee_id: string; event_id: string; planned: number; started_ms: number;
   }[];
