@@ -15,6 +15,7 @@ import { countPendingChangeRequests } from "@/modules/people/queries";
 import { documentCounts } from "./feed-queries";
 import { orFallback } from "./or-fallback";
 import { getKpis } from "./queries";
+import { needsALook } from "@/modules/health/registry";
 import { jobHealth } from "@/modules/health/service";
 import { getRecruitingSummary } from "@/modules/recruiting/queries";
 import { getWhosOut } from "./feed-queries";
@@ -153,7 +154,7 @@ export async function getHealthSummary(): Promise<{ late: number; total: number 
   const user = await requireUser();
   await authorize(user, "health.view_status");
   const jobs = await jobHealth();
-  return { total: jobs.length, late: jobs.filter((j) => (j.state === "late" || j.state === "failing") && j.job !== "health-check").length };
+  return { total: jobs.length, late: jobs.filter((j) => needsALook(j.state) && j.job !== "health-check").length };
 }
 
 export type TimeOffDay = { label: string; count: number; holidays: string[] };

@@ -7,6 +7,8 @@ import { ops } from "@/modules/audit/schema";
 export const jobRuns = ops
   .table("job_runs", {
     job: text("job").primaryKey(),
+    /** When ELEVATE first knew of the job: one that has not run long after this was never started. */
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow(),
     lastStartedAt: timestamp("last_started_at", { withTimezone: true }),
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
     lastErrorAt: timestamp("last_error_at", { withTimezone: true }),

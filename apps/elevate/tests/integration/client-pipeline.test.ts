@@ -21,6 +21,7 @@ const { runPipelineFollowUps } = await import("@/modules/client-pipeline/jobs");
 const { stagePipelineSheet } = await import("@/modules/client-pipeline/import/service");
 const { parseSheet } = await import("@/modules/client-pipeline/import/parse");
 const { pipelineToday } = await import("@/modules/client-pipeline/service");
+const { runImportPurge } = await import("@/modules/imports/jobs");
 
 type Row = Record<string, unknown>;
 const rows = async <T = Row>(q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as T[];
@@ -225,5 +226,26 @@ describe("spreadsheet import", () => {
     ok(await as(exec, () => importActions.undoPipelineImport({ batchId })));
     const left = await rows(sql`select id from ops.client_prospects where business_name in (${a}, ${b}) and archived_at is null`);
     expect(left).toHaveLength(0);
+  });
+});
+
+describe("the daily clean-up of previews nobody applied", () => {
+  it("wipes the rows of a preview older than 14 days and keeps a newer one", async () => {
+    const stage = () => {
+      const parsed = parseSheet([["Client", "number of VAs", "Status"], [uniq("Teststale"), "1", "Interviewing"]]);
+      if ("error" in parsed) throw new Error(parsed.error);
+      return stagePipelineSheet(exec, { fileName: "sheet.csv", sha256: "x", rows: parsed.rows });
+    };
+    const stale = await stage();
+    const fresh = await stage();
+    await db.execute(sql`update ops.client_pipeline_import_batches set created_at = now() - interval '15 days' where id = ${stale}`);
+
+    // The whole daily job, as the scheduler runs it: it also clears the other import previews.
+    expect((await runImportPurge()).discarded).toBeGreaterThanOrEqual(1);
+
+    const state = async (id: string) => (await rows<{ status: string; payload_enc: string | null }>(sql`select status, payload_enc from ops.client_pipeline_import_batches where id = ${id}`))[0];
+    expect(await state(stale)).toEqual({ status: "discarded", payload_enc: null });
+    expect((await state(fresh)).status).toBe("preview");
+    expect((await state(fresh)).payload_enc).not.toBeNull();
   });
 });

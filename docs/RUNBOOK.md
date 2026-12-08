@@ -272,6 +272,7 @@ Server side only for now (see `docs/modules/activity-tracker.md`). Jobs: `tracke
 - A new environment needs the private bucket `recruiting-docs` (`pnpm storage:setup`) before the careers form can take resumes, and `signed-docs` before ELEVATE Sign can store documents.
 - Database changes must be safe to run while people clock in (add columns and tables; never rename or drop in one step).
 - A failed deploy is rolled back from the host's dashboard, and the Health tab confirms jobs are running again.
+- **After a deploy that adds or reschedules a job, press Sync in Inngest** (Production > Apps). Without it the new job never runs. Attendance > Health shows such a job as **Never ran** once it is overdue, and HR is told.
 - The host's own scheduler calls `/api/cron/backstop` every 15 minutes (needs `CRON_SECRET`). If the job service (Inngest) is down, this still sends waiting Jibble calls, repairs Jibble and sends the health alert.
 
 ### Security patching (Node.js)
