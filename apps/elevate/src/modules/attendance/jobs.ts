@@ -442,22 +442,22 @@ export async function purgeSelfies(now = new Date()): Promise<{ purged: number }
  */
 export async function runOverbreakAlerts(now = new Date()): Promise<{ noticed: number }> {
   const running = (await db.execute(sql`
-    select last.employee_id, last.event_id, last.planned, (extract(epoch from last.occurred_at) * 1000)::float8 as started_ms
+    select last.employee_id, last.event_id, last.planned, last.piece, (extract(epoch from last.occurred_at) * 1000)::float8 as started_ms
     from (
-      select distinct on (employee_id) employee_id, id as event_id, type, planned_break_minutes as planned, occurred_at
+      select distinct on (employee_id) employee_id, id as event_id, type, planned_break_minutes as planned, break_piece_minutes as piece, occurred_at
       from time.v_clock_events where occurred_at > now() - interval '12 hours'
       order by employee_id, occurred_at desc, created_at desc
     ) last
     where last.type = 'break_start' and last.planned is not null
       and last.occurred_at < to_timestamp(${(now.getTime() - (BREAK_GRACE_MINUTES + 1) * MINUTE) / 1000}) - (last.planned || ' minutes')::interval
       and not exists (select 1 from time.overbreak_notices n where n.event_id = last.event_id)`)) as unknown as {
-    employee_id: string; event_id: string; planned: number; started_ms: number;
+    employee_id: string; event_id: string; planned: number; piece: number | null; started_ms: number;
   }[];
 
   let noticed = 0;
   for (const r of running) {
     const over = now.getTime() - Number(r.started_ms) - r.planned * MINUTE;
-    if (await db.transaction((tx) => notifyOverbreak(tx, r.employee_id, r.event_id, over, r.planned))) noticed += 1;
+    if (await db.transaction((tx) => notifyOverbreak(tx, r.employee_id, r.event_id, over, r.piece ?? r.planned))) noticed += 1;
   }
   return { noticed };
 }

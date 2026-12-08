@@ -27,6 +27,15 @@ pub struct OnBreak {
     pub planned_minutes: Option<u8>,
 }
 
+/// A break that can be started now. `allowed_minutes` is less than `minutes` when it finishes one ended early.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakChoice {
+    pub minutes: u8,
+    pub allowed_minutes: u8,
+    pub resumes: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurrentWork {
@@ -155,6 +164,9 @@ pub struct ClockState {
     /// An older ELEVATE sends nothing here.
     #[serde(default)]
     pub header: Option<HeaderClock>,
+    /// While working: the breaks ELEVATE will accept now. An older ELEVATE sends nothing here.
+    #[serde(default)]
+    pub break_choices: Option<Vec<BreakChoice>>,
     /// The version this app must update to. The app still gets the clock state (time keeping is never blocked by the version floor),
     /// but records and sends nothing until it is updated.
     #[serde(default)]

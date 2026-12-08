@@ -52,6 +52,20 @@ fn short_reason(reason: &str) -> &'static str {
     }
 }
 
+/// The break lengths on offer, as the web header words them. An older ELEVATE sends no list: the three lengths, and it decides.
+fn break_items(view: &StatusView, on: bool) -> Vec<Entry> {
+    let lengths: [(u8, &'static str, &str); 3] = [(15, "break_15", "15 minutes"), (30, "break_30", "30 minutes"), (60, "break_60", "1 hour")];
+    lengths
+        .iter()
+        .filter_map(|&(minutes, id, name)| {
+            let Some(choices) = &view.break_choices else { return Some(item(id, name, on)) };
+            let c = choices.iter().find(|c| c.minutes == minutes)?;
+            let label = if c.resumes { format!("{name} · {} min left", c.allowed_minutes) } else { name.to_string() };
+            Some(item(id, &label, on))
+        })
+        .collect()
+}
+
 pub fn plan(view: &StatusView) -> TrayPlan {
     let state = if view.update_required.is_some() {
         TrayState::NeedsUpdate
@@ -86,10 +100,12 @@ pub fn plan(view: &StatusView) -> TrayPlan {
             let suffix = if on { "" } else { " (offline)" };
             match view.state {
                 Some(WorkState::Working) => {
-                    entries.push(Entry::Submenu {
-                        label: format!("Start break{suffix}"),
-                        items: vec![item("break_15", "15 minutes", on), item("break_30", "30 minutes", on), item("break_60", "1 hour", on), item("break_none", "No time limit", on)],
-                    });
+                    let items = break_items(view, on);
+                    if items.is_empty() {
+                        entries.push(item("no_break", "No break time left today", false));
+                    } else {
+                        entries.push(Entry::Submenu { label: format!("Start break{suffix}"), items });
+                    }
                     if many {
                         entries.push(item("open", &format!("Switch client or project…{suffix}"), on));
                     }
@@ -120,7 +136,7 @@ pub fn plan(view: &StatusView) -> TrayPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{ClientChoice, ProjectChoice};
+    use crate::api::{BreakChoice, ClientChoice, ProjectChoice};
 
     fn view() -> StatusView {
         StatusView {
@@ -141,6 +157,7 @@ mod tests {
             today: None,
             today_received_ms: None,
             header: None,
+            break_choices: None,
             ask_clock_out: false,
             permissions_ok: true,
             auto_update: true,
@@ -167,12 +184,39 @@ mod tests {
     }
 
     #[test]
-    fn working_offers_the_four_break_lengths_and_clock_out() {
+    fn working_offers_the_three_break_lengths_and_clock_out() {
         let mut v = view();
         v.state = Some(WorkState::Working);
         let p = plan(&v);
         assert_eq!(p.state, TrayState::Tracking);
-        assert_eq!(ids(&p), vec!["open", "break_15", "break_30", "break_60", "break_none", "clock_out", "updates", "quit"]);
+        assert_eq!(ids(&p), vec!["open", "break_15", "break_30", "break_60", "clock_out", "updates", "quit"]);
+    }
+
+    fn labels(p: &TrayPlan) -> Vec<String> {
+        p.entries.iter().flat_map(|e| match e {
+            Entry::Submenu { items, .. } => items.iter().filter_map(|i| if let Entry::Item { label, .. } = i { Some(label.clone()) } else { None }).collect(),
+            _ => Vec::new(),
+        }).collect()
+    }
+
+    #[test]
+    fn a_break_ended_early_offers_what_is_left_of_it() {
+        let mut v = view();
+        v.state = Some(WorkState::Working);
+        v.break_choices = Some(vec![BreakChoice { minutes: 15, allowed_minutes: 10, resumes: true }, BreakChoice { minutes: 30, allowed_minutes: 30, resumes: false }]);
+        let p = plan(&v);
+        assert_eq!(labels(&p), vec!["15 minutes · 10 min left", "30 minutes"]);
+        assert_eq!(ids(&p), vec!["open", "break_15", "break_30", "clock_out", "updates", "quit"]);
+    }
+
+    #[test]
+    fn with_no_break_time_left_there_is_no_break_to_start() {
+        let mut v = view();
+        v.state = Some(WorkState::Working);
+        v.break_choices = Some(vec![]);
+        let p = plan(&v);
+        assert_eq!(ids(&p), vec!["open", "no_break", "clock_out", "updates", "quit"]);
+        assert!(p.entries.contains(&item("no_break", "No break time left today", false)));
     }
 
     #[test]

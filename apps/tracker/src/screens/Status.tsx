@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { headerClock, leaveEarlyText } from "../../../elevate/src/modules/attendance/header-clock";
-import { clockIn, clockOut, clockText, endBreak, hoursMinutes, keepWorking, openPermissionSettings, startBreak, switchClient, timeOf, workChoices, type Choice, type Notice, type StatusView } from "../api";
+import { clockIn, clockOut, clockText, endBreak, hoursMinutes, keepWorking, openPermissionSettings, startBreak, switchClient, timeOf, workChoices, type BreakChoice, type Choice, type Notice, type StatusView } from "../api";
 import { CoffeeIcon, PlayIcon, SearchIcon, StopIcon, SwitchIcon } from "../icons";
 
 const BLOCKED: Record<string, string> = {
   jibble: "You clock in Jibble. ELEVATE reads your hours from there, so the clock here is off.",
   selfie: "Your team needs a selfie to clock in. Clock in on the ELEVATE page.",
 };
-const BREAKS: { label: string; minutes: number | undefined }[] = [
-  { label: "15 min", minutes: 15 },
-  { label: "30 min", minutes: 30 },
-  { label: "1 hour", minutes: 60 },
-];
+/** Offered when an older ELEVATE sends no list: it still refuses what does not fit. */
+const BREAKS: BreakChoice[] = [15, 30, 60].map((minutes) => ({ minutes, allowedMinutes: minutes, resumes: false }));
+const breakName = (c: BreakChoice) => `${c.minutes === 60 ? "1 hour" : `${c.minutes} min`}${c.resumes ? ` · ${c.allowedMinutes} min left` : ""}`;
 /** With more choices than this, a search box appears above the list. */
 const SEARCH_FROM = 6;
 
@@ -101,6 +99,7 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
     }
   }
 
+  const breaks = status.breakChoices ?? BREAKS;
   const pickLabel = (c: Choice | undefined) => (c ? (c.grouped ? `${c.clientName} · ${c.title}` : c.title) : "");
 
   // Clocked out here or somewhere else: the question is gone, and does not come back at the next clock-in.
@@ -155,13 +154,17 @@ export function Status({ status, notice, onNotice, onChanged }: { status: Status
         {breakOpen && clock?.waitingForStart ? (
           <p className="muted center">Breaks start with your shift at {time(clock.shift!.startMs)}</p>
         ) : breakOpen ? (
-          <div className="chips" role="group" aria-label="How long a break?">
-            {BREAKS.map((b) => (
-              <button key={b.label} type="button" className="chip" disabled={disabled} onClick={() => run(() => startBreak(b.minutes))}>
-                {b.label}
-              </button>
-            ))}
-          </div>
+          breaks.length === 0 ? (
+            <p className="muted center">No break time left today</p>
+          ) : (
+            <div className="chips" role="group" aria-label="How long a break?">
+              {breaks.map((b) => (
+                <button key={b.minutes} type="button" className="chip" disabled={disabled} onClick={() => run(() => startBreak(b.minutes))}>
+                  {breakName(b)}
+                </button>
+              ))}
+            </div>
+          )
         ) : null}
 
         <div className="who">

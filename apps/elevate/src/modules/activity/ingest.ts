@@ -5,6 +5,7 @@ import { clientProjects, clients as clientsTable } from "@/modules/people/schema
 import { db } from "@/lib/db";
 import { buildDays, replayClock } from "@/modules/attendance/clock";
 import { loadRunningClock } from "@/modules/attendance/current-shift";
+import { breaksToday } from "@/modules/attendance/break-left";
 import { loadRuleBook } from "@/modules/attendance/rule-book";
 import { computeStopLimit } from "@/modules/attendance/auto-stop-limit";
 import { clockSourceOf } from "@/modules/attendance/clock-source";
@@ -82,6 +83,8 @@ export async function clockStateFor(employeeId: string, now = new Date()) {
   const { zone } = await prefsFor(db, employeeId);
   const today = { asOf: now.toISOString(), ...(await todayFor(employeeId, zone, nowMs)) };
   const header = replay.state === "out" ? null : await headerFor(employeeId, zone);
+  // Worked out from the same recent events as the web header's.
+  const breakChoices = replay.state === "working" ? (await breaksToday(db, { employeeId, zone, replay: replayClock(await loadRecentEvents(db, employeeId)), defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() })).choices : null;
   const clockBlockedReason: "jibble" | "selfie" | null = (await clockSourceOf(db, employeeId)) === "jibble" ? "jibble" : rules.selfieRequired && policy ? "selfie" : null;
   // When the clock will stop by itself (the person's hours run out), so the app can warn; null when not working or on the Jibble clock.
   const stopLimit = replay.state === "out" ? null : await computeStopLimit(db, employeeId, nowMs, { replay });
@@ -99,6 +102,8 @@ export async function clockStateFor(employeeId: string, now = new Date()) {
     today,
     /** While clocked in: what the running clock is worked out from, the same as the web header's (see attendance/header-clock.ts). */
     header,
+    /** While working: the breaks that can be started now, each with the minutes it gives (a break ended early is finished first). */
+    breakChoices,
     /** Why the app's clock buttons are off: a Jibble-clock person, or a team that needs a selfie (the app cannot take one). */
     clockBlockedReason,
     stopAt: stopLimit ? new Date(stopLimit.limitMs).toISOString() : null,

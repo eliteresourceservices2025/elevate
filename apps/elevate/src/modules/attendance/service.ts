@@ -26,7 +26,7 @@ import { loadEffectiveSchedules } from "./schedule-service";
 import { timeRulesFrom } from "./time-rules";
 import { refreshAfterClock } from "./refresh";
 import { lastScheduleChangeMs } from "./schedule-service";
-import { breakLeftToday } from "./break-left";
+import { breaksToday } from "./break-left";
 import { clockSourceOf } from "./clock-source";
 import { assignedClients } from "./extra-hours-service";
 import { clockEvents, clockPrefs, clockRules, clockSelfies, correctionEvidence, overbreakNotices } from "./schema";
@@ -47,21 +47,21 @@ export async function lockEmployeeClock(tx: Executor, employeeId: string): Promi
 /** The most recent events for one person (enough to know the current state), oldest first. */
 export async function loadRecentEvents(executor: Executor, employeeId: string, limit = 60): Promise<ClockEventLite[]> {
   const rows = (await executor.execute(sql`
-    select id, type, (extract(epoch from occurred_at) * 1000)::float8 as at, (extract(epoch from created_at) * 1000)::float8 as created_ms, planned_break_minutes as planned, client_id, project_id
+    select id, type, (extract(epoch from occurred_at) * 1000)::float8 as at, (extract(epoch from created_at) * 1000)::float8 as created_ms, planned_break_minutes as planned, break_piece_minutes as piece, client_id, project_id
     from time.v_clock_events where employee_id = ${employeeId} order by occurred_at desc, created_at desc limit ${limit}`)) as unknown as {
-    id: string; type: ClockType; at: number; created_ms: number; planned: number | null; client_id: string | null; project_id: string | null;
+    id: string; type: ClockType; at: number; created_ms: number; planned: number | null; piece: number | null; client_id: string | null; project_id: string | null;
   }[];
-  return rows.reverse().map((r) => ({ id: r.id, type: r.type, at: Number(r.at), createdAtMs: Number(r.created_ms), plannedBreakMinutes: r.planned, clientId: r.client_id, projectId: r.project_id }));
+  return rows.reverse().map((r) => ({ id: r.id, type: r.type, at: Number(r.at), createdAtMs: Number(r.created_ms), plannedBreakMinutes: r.planned, breakPieceMinutes: r.piece, clientId: r.client_id, projectId: r.project_id }));
 }
 
 /** Every event between two instants (inclusive), for timesheets and rebuilding days. */
 export async function loadEventsBetween(executor: Executor, employeeId: string, fromMs: number, toMs: number): Promise<ClockEventLite[]> {
   const rows = (await executor.execute(sql`
-    select id, type, (extract(epoch from occurred_at) * 1000)::float8 as at, (extract(epoch from created_at) * 1000)::float8 as created_ms, planned_break_minutes as planned, client_id, project_id
+    select id, type, (extract(epoch from occurred_at) * 1000)::float8 as at, (extract(epoch from created_at) * 1000)::float8 as created_ms, planned_break_minutes as planned, break_piece_minutes as piece, client_id, project_id
     from time.v_clock_events
     where employee_id = ${employeeId} and occurred_at >= to_timestamp(${fromMs / 1000}) and occurred_at <= to_timestamp(${toMs / 1000})
-    order by occurred_at, created_at`)) as unknown as { id: string; type: ClockType; at: number; created_ms: number; planned: number | null; client_id: string | null; project_id: string | null }[];
-  return rows.map((r) => ({ id: r.id, type: r.type, at: Number(r.at), createdAtMs: Number(r.created_ms), plannedBreakMinutes: r.planned, clientId: r.client_id, projectId: r.project_id }));
+    order by occurred_at, created_at`)) as unknown as { id: string; type: ClockType; at: number; created_ms: number; planned: number | null; piece: number | null; client_id: string | null; project_id: string | null }[];
+  return rows.map((r) => ({ id: r.id, type: r.type, at: Number(r.at), createdAtMs: Number(r.created_ms), plannedBreakMinutes: r.planned, breakPieceMinutes: r.piece, clientId: r.client_id, projectId: r.project_id }));
 }
 
 export type EffectiveRules = { allowedCidrs: string[]; selfieRequired: boolean; idleMinutes: number | null; graceMinutes: number; eodExpected: boolean; jibbleMirror: boolean; lateGraceMinutes: number; maxExtraMinutesPerDay: number; maxDayMinutes: number; defaultDailyCapMinutes: number; defaultBreakMinutes: number; autoStopWarnMinutes: number };
@@ -193,13 +193,17 @@ export async function performClock(actor: { id: string; email: string }, type: C
     }
 
     // Breaks are a limited daily allowance taken in 15, 30 or 60 minute pieces; no open-ended breaks (strict time rules, 2026-11-24).
+    let breakAllowed: number | null = null;
     if (type === "break_start") {
       if (input.breakMinutes === undefined) throw new ActionFailure("Choose 15, 30 or 60 minutes for your break.");
       const startsAt = await waitingForShift(tx, person.id, prefs.zone, replay, Date.now());
       if (startsAt !== null) throw new ActionFailure(`Your shift starts at ${formatInZone(startsAt, prefs.zone, "h:mm a")}. Breaks can be taken from then.`);
-      const left = await breakLeftToday(tx, { employeeId: person.id, zone: prefs.zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() });
-      if (left <= 0) throw new ActionFailure("You have no break time left today.");
-      if (input.breakMinutes > left) throw new ActionFailure(`You only have ${left} minutes of break left today.`);
+      const today = await breaksToday(tx, { employeeId: person.id, zone: prefs.zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() });
+      if (today.leftMinutes <= 0) throw new ActionFailure("You have no break time left today.");
+      // A break of this length that was ended early is finished first: only its unused minutes are given.
+      const choice = today.choices.find((c) => c.minutes === input.breakMinutes);
+      if (!choice) throw new ActionFailure(`You only have ${today.leftMinutes} minutes of break left today.`);
+      breakAllowed = choice.allowedMinutes;
     }
 
     if (type === "clock_in") {
@@ -272,7 +276,8 @@ export async function performClock(actor: { id: string; email: string }, type: C
           source: system ? "auto_stop" : "web",
           ip,
           outsideAllowedRange,
-          plannedBreakMinutes: t === "break_start" ? (input.breakMinutes ?? null) : null,
+          plannedBreakMinutes: t === "break_start" ? breakAllowed : null,
+          breakPieceMinutes: t === "break_start" ? (input.breakMinutes ?? null) : null,
           approxLat: t === type && location ? location.lat : null,
           approxLng: t === type && location ? location.lng : null,
           createdBy: actor.id,
@@ -288,7 +293,7 @@ export async function performClock(actor: { id: string; email: string }, type: C
     const openBreak = replay.sessions[replay.sessions.length - 1]?.breaks.find((b) => b.endAt === null);
     if (breakEndedAt !== null && openBreak?.startEventId && openBreak.plannedMinutes !== null) {
       const over = breakOverMinutes({ ...openBreak, endAt: breakEndedAt }, breakEndedAt);
-      if (over > BREAK_GRACE_MINUTES) await notifyOverbreak(tx, person.id, openBreak.startEventId, over * MINUTE, openBreak.plannedMinutes);
+      if (over > BREAK_GRACE_MINUTES) await notifyOverbreak(tx, person.id, openBreak.startEventId, over * MINUTE, openBreak.pieceMinutes ?? openBreak.plannedMinutes);
     }
 
     if (type === "clock_in" && input.selfiePath && rules.selfieRequired && monitoring && last) {

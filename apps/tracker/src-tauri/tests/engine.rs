@@ -598,3 +598,14 @@ async fn clocking_out_closes_the_question() {
     r.controller.clock(ClockAction::ClockOut).await.unwrap();
     assert!(!r.shared.lock().unwrap().view("1.1.0").ask_clock_out);
 }
+
+#[tokio::test]
+async fn the_breaks_elevate_offers_reach_the_window() {
+    let mut r = rig(true).await;
+    let mut body = state_body("working", true);
+    body["breakChoices"] = json!([{ "minutes": 15, "allowedMinutes": 10, "resumes": true }]);
+    says_status(&r.server, 200, body).await;
+    r.run(0, 5, 5).await;
+    let view = serde_json::to_value(r.shared.lock().unwrap().view("1.0.4")).unwrap();
+    assert_eq!(view["breakChoices"], json!([{ "minutes": 15, "allowedMinutes": 10, "resumes": true }]));
+}

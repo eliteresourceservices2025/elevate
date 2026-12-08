@@ -12,7 +12,7 @@ import type { ActionResult } from "@/lib/run-action";
 import { formatInZone } from "@/lib/time";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
-import { BREAK_CHOICES, EOD_TEMPLATE, HEARTBEAT_MS, MINUTE, breakLabel, needsWelcomeBack } from "@/modules/attendance/clock";
+import { EOD_TEMPLATE, HEARTBEAT_MS, MINUTE, breakChoiceLabel, breakLabel, needsWelcomeBack } from "@/modules/attendance/clock";
 import { BREAK_GRACE_MINUTES, coveringWindow, formatClock, headerClock, leaveEarlyText } from "@/modules/attendance/header-clock";
 import { EvidenceField, uploadEvidence } from "@/modules/attendance/components/evidence-field";
 import { answerIdlePrompt, cancelCorrection, clockIn, clockOut, endBreak, pingPresence, refreshClockStatus, reportIdlePrompt, requestClockSelfie, requestCorrection, saveShiftNote, startBreak, switchClient } from "@/modules/attendance/actions";
@@ -651,18 +651,18 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
               </Button>
               {breakMenu ? (
                 <div role="menu" aria-label="Choose a break" className="absolute right-0 top-full z-50 mt-1 w-48 overflow-hidden rounded-xl border bg-popover py-1 shadow-lg">
-                  {BREAK_CHOICES.filter((m) => !waitingForStart && m <= status.breakLeftMinutes).map((m) => (
+                  {(waitingForStart ? [] : status.breakChoices).map((c) => (
                     <button
-                      key={m}
+                      key={c.minutes}
                       type="button"
                       role="menuitem"
                       className="block w-full px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                       onClick={() => {
                         setBreakMenu(false);
-                        run(() => startBreak({ breakMinutes: m }), "Break started.");
+                        run(() => startBreak({ breakMinutes: c.minutes }), "Break started.");
                       }}
                     >
-                      {breakLabel(m)}
+                      {breakChoiceLabel(c)}
                     </button>
                   ))}
                   <p className="px-3 py-2 text-xs text-muted-foreground">{waitingForStart ? `Breaks start with your shift at ${formatInZone(shift!.startMs, status.zone, "h:mm a")}` : status.breakLeftMinutes > 0 ? `${status.breakLeftMinutes} minutes of break left today` : "No break time left today"}</p>
@@ -714,7 +714,7 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
               Your break is up
             </h2>
             <p className="text-sm">
-              Your {breakLabel(status.breakPlannedMinutes)} break has ended. Please end your break and get back to work.{" "}
+              Your {breakLabel(status.breakPieceMinutes ?? status.breakPlannedMinutes)} break has ended. Please end your break and get back to work.{" "}
               {status.breakGrace
                 ? `You have ${BREAK_GRACE_MINUTES} minutes of grace${status.shift ? ", added to your finish time" : ""}. After that all the extra time is recorded, and your team lead is told.`
                 : "Time past your break is recorded on your timesheet, and your team lead is told if you stay on break."}

@@ -13,7 +13,8 @@ import { EOD_EDIT_WINDOW_MS, MAX_OPEN_SESSION_MS, buildDays, isPossiblyOffline, 
 import { reportThreadCounts } from "@/modules/reports/queries";
 import { approvedExtra, grantedByDate } from "./extra-hours";
 import { computeStopLimit } from "./auto-stop-limit";
-import { breakLeftToday } from "./break-left";
+import { breaksToday } from "./break-left";
+import type { BreakChoice } from "./break-pieces";
 import { clockSourceOf } from "./clock-source";
 import { approvedWindows } from "./extra-hours-service";
 import type { SessionBilling, ShiftNow } from "./billing";
@@ -45,10 +46,14 @@ export type ClockStatus = {
   /** Break time already finished in this session (ms), and when an open break started. */
   breakDoneMs: number;
   breakStartMs: number | null;
-  /** The length chosen for the break in progress (15, 30 or 60), or null for no limit. */
+  /** The minutes allowed for the break in progress, or null for no limit. */
   breakPlannedMinutes: number | null;
-  /** Minutes of today's break allowance not used yet (the picker offers only the pieces that fit). */
+  /** The length that break was started as (15, 30 or 60): more than the minutes allowed when it finishes one ended early. */
+  breakPieceMinutes: number | null;
+  /** Minutes of today's break allowance not used yet. */
   breakLeftMinutes: number;
+  /** The breaks that can be started now, each with the minutes it gives. */
+  breakChoices: BreakChoice[];
   /** The server's clock, so the browser counts from the server's time and not its own. */
   serverNowMs: number;
   idleMinutes: number | null;
@@ -92,9 +97,12 @@ export async function getClockStatus(): Promise<ClockStatus | null> {
   const prefs = await prefsFor(db, me.id);
   const monitoring = await monitoringPolicyPublished(db);
   const running = await loadRunningClock(me.id, prefs.zone, replay);
+  const breaks = await breaksToday(db, { employeeId: me.id, zone: prefs.zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() });
   return {
     ...running,
-    breakLeftMinutes: await breakLeftToday(db, { employeeId: me.id, zone: prefs.zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() }),
+    breakLeftMinutes: breaks.leftMinutes,
+    breakChoices: breaks.choices,
+    breakPieceMinutes: live?.breaks.find((b) => b.endAt === null)?.pieceMinutes ?? null,
     serverNowMs: Date.now(),
     idleMinutes: rules.idleMinutes,
     needsSelfie: rules.selfieRequired && monitoring,
@@ -121,7 +129,7 @@ async function todayShiftFor(employeeId: string, zone: string): Promise<MyTime["
   const { shift } = await currentShift(employeeId, zone, replay, open?.startAt ?? null);
   if (!shift) return null;
   const rules = await rulesFor(db, employeeId);
-  return { ...shift, breakLeftMinutes: await breakLeftToday(db, { employeeId, zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() }) };
+  return { ...shift, breakLeftMinutes: (await breaksToday(db, { employeeId, zone, replay, defaultBreakMinutes: rules.defaultBreakMinutes, nowMs: Date.now() })).leftMinutes };
 }
 
 export type EvidenceItem = { id: string; mime: string; purged: boolean };

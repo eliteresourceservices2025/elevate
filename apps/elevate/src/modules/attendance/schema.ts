@@ -29,6 +29,8 @@ export const clockEvents = time
       /** Rounded to two decimals (about 1 km) before it is stored. Optional, only with the person's permission. */
       /** Break starts only: the length the person chose (15, 30 or 60 minutes), or null for an open-ended break. */
       plannedBreakMinutes: smallint("planned_break_minutes"),
+      /** break_start only: the length chosen (15, 30 or 60). planned_break_minutes is less when it finishes a break ended early. */
+      breakPieceMinutes: smallint("break_piece_minutes"),
       approxLat: numeric("approx_lat", { precision: 5, scale: 2 }),
       approxLng: numeric("approx_lng", { precision: 5, scale: 2 }),
       correctionId: uuid("correction_id"),
@@ -52,7 +54,8 @@ export const clockEvents = time
       check("clock_events_project_chk", sql`${t.projectId} is null or (${t.clientId} is not null and ${t.type} in ('clock_in','switch_client'))`),
       check("clock_events_source_chk", sql`${t.source} in ('web','admin_correction','jibble','auto_stop')`),
       check("clock_events_correction_chk", sql`(${t.source} in ('web','jibble','auto_stop')) or (${t.correctionId} is not null and coalesce(length(trim(${t.correctionReason})), 0) > 0)`),
-      check("clock_events_planned_chk", sql`${t.plannedBreakMinutes} is null or (${t.type} = 'break_start' and ${t.plannedBreakMinutes} in (15, 30, 60))`),
+      check("clock_events_planned_chk", sql`${t.plannedBreakMinutes} is null or (${t.type} = 'break_start' and ${t.plannedBreakMinutes} between 1 and 60)`),
+      check("clock_events_piece_chk", sql`${t.breakPieceMinutes} is null or (${t.type} = 'break_start' and ${t.breakPieceMinutes} in (15, 30, 60) and ${t.plannedBreakMinutes} <= ${t.breakPieceMinutes})`),
       check("clock_events_location_chk", sql`(${t.approxLat} is null) = (${t.approxLng} is null)`),
     ],
   )
