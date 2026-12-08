@@ -67,7 +67,7 @@ function RequestCard({ item, showPerson }: { item: RequestItem; showPerson: bool
         <span className="font-medium">{range}</span>
         <span className="text-muted-foreground">
           {formatDays(item.days)}
-          {item.halfDay ? " (half day)" : ""} · {item.leaveTypeName}
+          {item.halfDay ? (item.halfDayOff ? ` (half day, ${item.halfDayOff} half off)` : " (half day)") : ""} · {item.leaveTypeName}
         </span>
         <Badge variant={status.variant}>{status.label}</Badge>
       </div>

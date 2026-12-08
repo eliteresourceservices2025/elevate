@@ -142,6 +142,8 @@ export const leaveRequests = time
       startDate: date("start_date", { mode: "string" }).notNull(),
       endDate: date("end_date", { mode: "string" }).notNull(),
       halfDay: boolean("half_day").notNull().default(false),
+      /** Which half of a half day is off ('first' or 'second'). Null on whole days and on half days requested before it was asked. */
+      halfDayOff: text("half_day_off"),
       /** Working days the request uses, counted when it was made (weekends and holidays excluded). */
       days: numeric("days", { precision: 5, scale: 2 }).notNull(),
       note: text("note"),
@@ -164,6 +166,7 @@ export const leaveRequests = time
       check("leave_requests_dates_chk", sql`${t.endDate} >= ${t.startDate}`),
       check("leave_requests_days_chk", sql`${t.days} > 0`),
       check("leave_requests_half_chk", sql`not ${t.halfDay} or (${t.startDate} = ${t.endDate} and ${t.days} = 0.5)`),
+      check("leave_requests_half_off_chk", sql`${t.halfDayOff} is null or (${t.halfDay} and ${t.halfDayOff} in ('first', 'second'))`),
     ],
   )
   .enableRLS();

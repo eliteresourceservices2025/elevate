@@ -10,9 +10,9 @@ import { activityFlagsFor } from "@/modules/activity/flags";
 import { clockSourceOf } from "./clock-source";
 import { attendanceDayClients, attendanceDays, clockSelfies, correctionEvidence, missedClockoutNotices, quietNotices } from "./schema";
 import { MINUTE } from "./clock";
-import { BREAK_GRACE_MINUTES, rulesByDay } from "./billing";
+import { BREAK_GRACE_MINUTES, rulesByDay, unchosenHalfMarks } from "./billing";
 import { timeRulesFrom } from "./time-rules";
-import { EXTRA_THRESHOLD_MINUTES, addDays, earlyLeaveMinutes, extraMinutes, hasScheduleAround, lateMinutes, shiftOn } from "./schedule";
+import { EXTRA_THRESHOLD_MINUTES, addDays, earlyLeaveMinutes, extraMinutes, halfDayOn, hasScheduleAround, lateMinutes, shiftOn } from "./schedule";
 import { loadEffectiveSchedules, loadEffectiveSchedulesFor } from "./schedule-service";
 import { approvedExtra, effectiveEndMs, grantedByDate, minutesInWindows } from "./extra-hours";
 import { approvedWindows, assignedClients } from "./extra-hours-service";
@@ -185,8 +185,10 @@ async function rebuildRange(people: { employee_id: string }[], from: string, to:
       const beyondSchedule = hasSchedule ? Math.max(0, d.workedMinutes - (shift?.scheduledMinutes ?? 0)) : d.workedMinutes;
       const makeupMinutes = makeupWindows.length > 0 ? Math.min(minutesInWindows(d.sessionList, makeupWindows), beyondSchedule) : 0;
       const workedForExtra = d.workedMinutes - makeupMinutes;
-      const late = d.billing ? d.billing.lateMinutes : shift && !holiday ? lateMinutes(d.firstIn, shift, rules.lateGraceMinutes) : 0;
-      const early = d.billing ? (d.open ? 0 : d.billing.earlyLeaveMinutes) : shift && !holiday && d.lastOut !== null && !d.open ? earlyLeaveMinutes(d.lastOut, shift, rules.lateGraceMinutes) : 0;
+      // Days before the grace rules: a half day with no half chosen is judged on hours alone (the rule book does this for later days).
+      const unchosen = !d.billing && shift && !holiday && halfDayOn(schedules, d.date) === "unknown" ? unchosenHalfMarks(shift.scheduledMinutes, d.workedMinutes) : null;
+      const late = d.billing ? d.billing.lateMinutes : unchosen ? unchosen.lateMinutes : shift && !holiday ? lateMinutes(d.firstIn, shift, rules.lateGraceMinutes) : 0;
+      const early = d.billing ? (d.open ? 0 : d.billing.earlyLeaveMinutes) : unchosen ? (d.open ? 0 : unchosen.earlyLeaveMinutes) : shift && !holiday && d.lastOut !== null && !d.open ? earlyLeaveMinutes(d.lastOut, shift, rules.lateGraceMinutes) : 0;
       // A person with no schedule has no regular hours to measure against, so only time worked INSIDE an approved extra-hours window
       // is extra (and it is approved by definition). Everything else is plain worked time, with nothing flagged.
       const inWindows = hasSchedule ? 0 : minutesInWindows(d.sessionList, approved);

@@ -1,5 +1,5 @@
 {
-  "id": "0a83f693-28d8-4ae8-add8-dc52fe21beae",
+  "id": "35c6bd4e-ecbb-4560-92d0-3b4829e61bce",
   "prevId": "fe407425-f898-469a-a056-b5714ee7cbeb",
   "version": "7",
   "dialect": "postgresql",
@@ -3880,12 +3880,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "break_piece_minutes": {
-          "name": "break_piece_minutes",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "approx_lat": {
           "name": "approx_lat",
           "type": "numeric(5, 2)",
@@ -4073,11 +4067,7 @@
         },
         "clock_events_planned_chk": {
           "name": "clock_events_planned_chk",
-          "value": "\"time\".\"clock_events\".\"planned_break_minutes\" is null or (\"time\".\"clock_events\".\"type\" = 'break_start' and \"time\".\"clock_events\".\"planned_break_minutes\" between 1 and 60)"
-        },
-        "clock_events_piece_chk": {
-          "name": "clock_events_piece_chk",
-          "value": "\"time\".\"clock_events\".\"break_piece_minutes\" is null or (\"time\".\"clock_events\".\"type\" = 'break_start' and \"time\".\"clock_events\".\"break_piece_minutes\" in (15, 30, 60) and \"time\".\"clock_events\".\"planned_break_minutes\" <= \"time\".\"clock_events\".\"break_piece_minutes\")"
+          "value": "\"time\".\"clock_events\".\"planned_break_minutes\" is null or (\"time\".\"clock_events\".\"type\" = 'break_start' and \"time\".\"clock_events\".\"planned_break_minutes\" in (15, 30, 60))"
         },
         "clock_events_location_chk": {
           "name": "clock_events_location_chk",
@@ -33035,6 +33025,12 @@
           "notNull": true,
           "default": false
         },
+        "half_day_off": {
+          "name": "half_day_off",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "days": {
           "name": "days",
           "type": "numeric(5, 2)",
@@ -33203,6 +33199,10 @@
         "leave_requests_half_chk": {
           "name": "leave_requests_half_chk",
           "value": "not \"time\".\"leave_requests\".\"half_day\" or (\"time\".\"leave_requests\".\"start_date\" = \"time\".\"leave_requests\".\"end_date\" and \"time\".\"leave_requests\".\"days\" = 0.5)"
+        },
+        "leave_requests_half_off_chk": {
+          "name": "leave_requests_half_off_chk",
+          "value": "\"time\".\"leave_requests\".\"half_day_off\" is null or (\"time\".\"leave_requests\".\"half_day\" and \"time\".\"leave_requests\".\"half_day_off\" in ('first', 'second'))"
         }
       },
       "isRLSEnabled": true

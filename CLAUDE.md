@@ -116,6 +116,7 @@ Prize days, the leave ledger, requests and approvals.
 - 1099 contractors: no accrual or PTO; days off are HR-awarded prize days; copy never says PTO.
 - `time.leave_ledger` is append-only; a balance is the sum of rows, never stored; take the ledger lock for writes.
 - Nobody decides their own request or awards their own days.
+- A half day says which half is off, and the half being worked is the shift for marks and the clock (owner decision 2026-12-07).
 
 ### The time clock — `docs/modules/time-clock.md`
 Clock events, breaks, corrections, time claims, end-of-day notes.

@@ -1419,8 +1419,15 @@
     {
       "idx": 202,
       "version": "7",
-      "when": 1796728975195,
-      "tag": "0202_break_pieces",
+      "when": 1796692629947,
+      "tag": "0202_half_day_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1796734271352,
+      "tag": "0203_break_pieces",
       "breakpoints": true
     }
   ]

@@ -7,7 +7,7 @@
 // Times are compared to the whole minute, which is what people see on screen.
 
 import { BREAK_GRACE_MINUTES, MINUTE, allocateMinutes, breakMs, segmentMs, workLog, workedMs, type Break, type ClientMinutes, type Session } from "./clock";
-import { shiftsOn, workDayOf, type ScheduleLite, type Shift } from "./schedule";
+import { halfDayOn, shiftsOn, workDayOf, type ScheduleLite, type Shift } from "./schedule";
 import { formatInZone } from "@/lib/time";
 
 /** A clock-in this many minutes after the shift start is still on time. */
@@ -231,6 +231,14 @@ export type DayRuleBook = {
   bill: (date: string, sessions: readonly Session[], until?: number) => DayBilling | null;
 };
 
+/**
+ * A half day whose half was never chosen: nobody can be late for it, and only time short of half the scheduled hours is left early.
+ * `scheduledMinutes` is the whole day's.
+ */
+export function unchosenHalfMarks(scheduledMinutes: number, workedMinutes: number): { lateMinutes: number; earlyLeaveMinutes: number } {
+  return { lateMinutes: 0, earlyLeaveMinutes: Math.max(0, Math.floor(scheduledMinutes / 2) - workedMinutes) };
+}
+
 /** The rule book for one person. Days before `rulesFrom` (or all of them when it is null) keep the earlier calculation. */
 export function rulesByDay(input: { rulesFrom: string | null; schedules: readonly ScheduleLite[]; zone: string; windows: readonly Window[]; holidays: ReadonlySet<string>; billable: boolean }): DayRuleBook {
   const applies = (date: string) => input.rulesFrom !== null && date >= input.rulesFrom;
@@ -239,10 +247,15 @@ export function rulesByDay(input: { rulesFrom: string | null; schedules: readonl
       const workDay = workDayOf(input.schedules, input.zone, startMs);
       return applies(workDay) ? workDay : formatInZone(startMs, input.zone, "yyyy-MM-dd");
     },
-    bill: (date, sessions, until) =>
-      applies(date)
-        ? dayBilling({ sessions, shifts: input.holidays.has(date) ? [] : shiftsOn(input.schedules, input.zone, date), windows: input.windows, billable: input.billable, until })
-        : null,
+    bill: (date, sessions, until) => {
+      if (!applies(date)) return null;
+      const shifts = input.holidays.has(date) ? [] : shiftsOn(input.schedules, input.zone, date);
+      const billed = dayBilling({ sessions, shifts, windows: input.windows, billable: input.billable, until });
+      if (shifts.length === 0 || halfDayOn(input.schedules, date) !== "unknown") return billed;
+      const marks = unchosenHalfMarks(shifts.reduce((sum, s) => sum + s.scheduledMinutes, 0), billed.workedMinutes);
+      const open = sessions.some((s) => s.endAt === null);
+      return { ...billed, lateMinutes: marks.lateMinutes, earlyLeaveMinutes: open ? 0 : marks.earlyLeaveMinutes };
+    },
   };
 }
 
