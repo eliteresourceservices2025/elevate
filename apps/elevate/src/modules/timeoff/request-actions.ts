@@ -19,6 +19,8 @@ import { leaveApprovals, leaveLedger, leaveRequests, leaveTypes } from "./schema
 import { finalizeApproval, holidaysInRange, notifyWaiting, peerEmployeeIds, pendingDays, queueInvite } from "./request-service";
 import { cancelRequestSchema, decideRequestSchema, previewRequestSchema, requestIdSchema, requestLeaveSchema } from "./request-validators";
 import { loadLedger, lockEmployeeLedger } from "./service";
+import { requestAutoStop } from "@/modules/attendance/auto-stop-limit";
+import { rebuildAfterChange } from "@/modules/attendance/edit-service";
 import { workingWeekdaysFor } from "@/modules/attendance/schedule-service";
 import { attachEvidenceToLeave, issueEvidenceTicket, verifyEvidence } from "@/modules/attendance/service";
 import { EVIDENCE_MAX_BYTES, evidenceUploadSchema } from "@/modules/attendance/validators";
@@ -133,7 +135,7 @@ export async function requestLeave(input: unknown): Promise<ActionResult<{ id: s
         const status = chain.length > 0 ? "pending_lead" : "pending_hr";
         const [row] = await tx
           .insert(leaveRequests)
-          .values({ id: requestId, employeeId: subject.id, leaveTypeId: type.id, startDate: v.startDate, endDate: v.endDate, halfDay: v.halfDay, days: String(days), note: v.note ?? null, status, filedBy: actor.id, stepStartedOn: today })
+          .values({ id: requestId, employeeId: subject.id, leaveTypeId: type.id, startDate: v.startDate, endDate: v.endDate, halfDay: v.halfDay, halfDayOff: v.halfDayOff ?? null, days: String(days), note: v.note ?? null, status, filedBy: actor.id, stepStartedOn: today })
           .returning();
         await notifyWaiting(tx, row, nameOf(subject), await timeNoticeUserIds(tx, subject.id), hrIds, [subject.userId ?? "", actor.id]);
         if (forOther && subject.userId) {
@@ -141,7 +143,7 @@ export async function requestLeave(input: unknown): Promise<ActionResult<{ id: s
         }
         const attached = await verifyEvidence(tx, subject.id, v.evidenceIds, EVIDENCE_MAX_BYTES, actor.id);
         await attachEvidenceToLeave(tx, attached, requestId);
-        await writeAudit({ actor, action: "leave.request", targetType: "employee", targetId: subject.id, metadata: { requestId, days, startDate: v.startDate, endDate: v.endDate, leaveType: type.slug, filedForOther: forOther, firstStep: status } }, tx);
+        await writeAudit({ actor, action: "leave.request", targetType: "employee", targetId: subject.id, metadata: { requestId, days, halfDayOff: v.halfDayOff ?? null, startDate: v.startDate, endDate: v.endDate, leaveType: type.slug, filedForOther: forOther, firstStep: status } }, tx);
         return requestId;
       });
     } catch (error) {
@@ -198,6 +200,19 @@ export async function previewRequest(input: unknown): Promise<ActionResult<Reque
   });
 }
 
+type HalfDayChange = { employeeId: string; date: string };
+
+/**
+ * A half day changes the person's shift. When its day has already begun, their days are rebuilt so the late and left early marks follow it,
+ * and a running clock gets its new stop time.
+ */
+async function followHalfDay(change: HalfDayChange | null): Promise<void> {
+  // A day ahead of the company date has already begun for someone further east.
+  if (!change || Date.parse(change.date) > Date.parse(todayInZone()) + 86_400_000) return;
+  await rebuildAfterChange(change.employeeId, Date.parse(`${change.date}T00:00:00Z`));
+  await requestAutoStop(change.employeeId);
+}
+
 // --- Deciding ----------------------------------------------------------------------------------
 
 /**
@@ -215,6 +230,7 @@ export async function decideRequest(input: unknown): Promise<ActionResult> {
     if (decision === "decline" && !note) return fail("Give a short reason so the person knows why.");
     const today = todayInZone();
     const hrIds = await hrUserIds();
+    let halfDayApproved: HalfDayChange | null = null;
 
     await db.transaction(async (tx) => {
       const [req] = await tx.select().from(leaveRequests).where(eq(leaveRequests.id, requestId)).for("update");
@@ -254,6 +270,7 @@ export async function decideRequest(input: unknown): Promise<ActionResult> {
         if (person.userId) await notify(tx, { userId: person.userId, kind: "timeoff.lead_approved", title: "Your lead approved your time off", body: "It now waits for HR.", link: "/time-off" });
       } else {
         await finalizeApproval(tx, req, type.tracksBalance, actor.id);
+        if (req.halfDay) halfDayApproved = { employeeId: req.employeeId, date: req.startDate };
         if (person.userId) {
           await notify(tx, { userId: person.userId, kind: "timeoff.approved", title: "Your time off was approved", body: `${req.startDate}${req.endDate !== req.startDate ? ` to ${req.endDate}` : ""}`, link: "/time-off" });
           await queueInvite(tx, req, person.userId, "PUBLISH");
@@ -262,6 +279,7 @@ export async function decideRequest(input: unknown): Promise<ActionResult> {
       await writeAudit({ actor, action: `leave.${decision}`, targetType: "employee", targetId: person.id, metadata: { requestId: req.id, level, status: req.status, note: note ?? null } }, tx);
     });
 
+    await followHalfDay(halfDayApproved);
     refresh();
     return { ok: true, data: undefined };
   });
@@ -280,6 +298,7 @@ export async function cancelRequest(input: unknown): Promise<ActionResult> {
     const parsed = cancelRequestSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const today = todayInZone();
+    let halfDayCancelled: HalfDayChange | null = null;
 
     await db.transaction(async (tx) => {
       const [req] = await tx.select().from(leaveRequests).where(eq(leaveRequests.id, parsed.data.requestId)).for("update");
@@ -314,12 +333,14 @@ export async function cancelRequest(input: unknown): Promise<ActionResult> {
         .set({ status: "cancelled", cancelledAt: new Date(), cancelledBy: actor.id, cancelReason: parsed.data.reason ?? null, updatedAt: new Date() })
         .where(eq(leaveRequests.id, req.id));
       if (req.status === "approved" && person.userId) await queueInvite(tx, req, person.userId, "CANCEL");
+      if (req.status === "approved" && req.halfDay) halfDayCancelled = { employeeId: req.employeeId, date: req.startDate };
       if (person.userId && person.userId !== actor.id) {
         await notify(tx, { userId: person.userId, kind: "timeoff.cancelled", title: "Your time off request was cancelled", body: parsed.data.reason, link: "/time-off" });
       }
       await writeAudit({ actor, action: "leave.cancel", targetType: "employee", targetId: req.employeeId, metadata: { requestId: req.id, wasStatus: req.status, reason: parsed.data.reason ?? null } }, tx);
     });
 
+    await followHalfDay(halfDayCancelled);
     refresh();
     return { ok: true, data: undefined };
   });

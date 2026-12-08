@@ -27,6 +27,7 @@ export function RequestForm({ types, today, people }: { types: LeaveOption[]; to
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [halfDay, setHalfDay] = useState(false);
+  const [halfDayOff, setHalfDayOff] = useState<"" | "first" | "second">("");
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   // Screenshots already uploaded for these exact files: a retry after a refused request reuses them instead of uploading again (each upload counts toward a small cap).
@@ -75,7 +76,7 @@ export function RequestForm({ types, today, people }: { types: LeaveOption[]; to
         ids = proofs.ids;
         setUploaded({ files, ids });
       }
-      const result = await requestLeave({ leaveTypeId, startDate, endDate, halfDay: half, note, employeeId: forOther ? employeeId : undefined, evidenceIds: ids });
+      const result = await requestLeave({ leaveTypeId, startDate, endDate, halfDay: half, halfDayOff: half ? halfDayOff : undefined, note, employeeId: forOther ? employeeId : undefined, evidenceIds: ids });
       if (!result.ok) return void toast.error(result.error);
       toast.success(forOther ? "Request filed." : "Request sent.");
       setStartDate("");
@@ -84,6 +85,7 @@ export function RequestForm({ types, today, people }: { types: LeaveOption[]; to
       setFiles([]);
       setUploaded(null);
       setHalfDay(false);
+      setHalfDayOff("");
       dialog?.close(true);
       router.refresh();
     });
@@ -110,6 +112,13 @@ export function RequestForm({ types, today, people }: { types: LeaveOption[]; to
         <input id="rq-half" type="checkbox" className="size-4 accent-primary" checked={half} disabled={!single} onChange={(e) => setHalfDay(e.target.checked)} />
         Half day (only for a single day)
       </label>
+      {half ? (
+        <SelectField id="rq-half-off" label="Which half is off" value={halfDayOff} onChange={(e) => setHalfDayOff(e.target.value as "" | "first" | "second")} required hint="You are expected for the other half of your paid hours, with no scheduled break.">
+          <option value="">Choose one</option>
+          <option value="first">First half (you work the second)</option>
+          <option value="second">Second half (you work the first)</option>
+        </SelectField>
+      ) : null}
       <TextField id="rq-note" label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
       <ProofPicker files={files} setFiles={setFiles} />
 
@@ -137,7 +146,7 @@ export function RequestForm({ types, today, people }: { types: LeaveOption[]; to
         ) : null}
       </div>
 
-      <Button type="submit" disabled={pending || !leaveTypeId || !startDate || !endDate || files.length === 0 || (forOther && (!employeeId || invalidPerson))}>
+      <Button type="submit" disabled={pending || !leaveTypeId || !startDate || !endDate || (half && !halfDayOff) || files.length === 0 || (forOther && (!employeeId || invalidPerson))}>
         {forOther ? "File request" : "Send request"}
       </Button>
     </form>

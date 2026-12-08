@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { db } from "@/lib/db";
 import { DEFAULT_TIMEZONE } from "@/lib/time";
 import { prefsFor } from "./service";
-import { schedulesFor, workingWeekdaysInZone, type ScheduleLite } from "./schedule";
+import { schedulesFor, withHalfDays, workingWeekdaysInZone, type HalfDayOff, type ScheduleLite } from "./schedule";
 
 // Server-only helpers for schedules (not server actions, so they may take a transaction). Callers authorize first.
 
@@ -46,25 +46,43 @@ export async function loadDayChangesFor(executor: Executor, employeeIds: string[
   return out;
 }
 
-/** What ACTUALLY applies: the schedules plus the one-day changes. Everything that judges or limits work reads this; editing reads `loadSchedules`. */
+/** Approved half-day time off of these people: the date and which half is off. */
+async function loadHalfDaysFor(executor: Executor, employeeIds: string[]): Promise<Map<string, Map<string, HalfDayOff>>> {
+  const out = new Map<string, Map<string, HalfDayOff>>();
+  if (employeeIds.length === 0) return out;
+  const rows = (await executor.execute(sql`
+    select employee_id, start_date::text as date, half_day_off from time.leave_requests
+    where employee_id in (${sql.join(employeeIds.map((id) => sql`${id}`), sql`, `)}) and status = 'approved' and half_day`)) as unknown as { employee_id: string; date: string; half_day_off: "first" | "second" | null }[];
+  for (const r of rows) out.set(r.employee_id, (out.get(r.employee_id) ?? new Map<string, HalfDayOff>()).set(r.date, r.half_day_off ?? "unknown"));
+  return out;
+}
+
+/**
+ * What ACTUALLY applies: the schedules plus the one-day changes, with approved half days cutting the shift to the half worked. Everything that
+ * judges or limits work reads this; editing reads `loadSchedules`.
+ */
 export async function loadEffectiveSchedules(executor: Executor, employeeId: string): Promise<(ScheduleLite & { id: string })[]> {
-  const base = await loadSchedules(executor, employeeId);
-  return [...base, ...((await loadDayChangesFor(executor, [employeeId])).get(employeeId) ?? [])];
+  return (await loadEffectiveSchedulesFor(executor, [employeeId])).get(employeeId) ?? [];
 }
 
 export async function loadEffectiveSchedulesFor(executor: Executor, employeeIds: string[]): Promise<Map<string, (ScheduleLite & { id: string })[]>> {
   const base = await loadSchedulesFor(executor, employeeIds);
   for (const [id, changes] of await loadDayChangesFor(executor, employeeIds)) base.set(id, [...(base.get(id) ?? []), ...changes]);
+  for (const [id, halfDays] of await loadHalfDaysFor(executor, employeeIds)) {
+    const own = base.get(id);
+    if (own) base.set(id, withHalfDays(own, halfDays));
+  }
   return base;
 }
 
-/** When this person's schedules, day changes or hours per day were last added or changed (ms), or 0. */
+/** When this person's schedules, day changes, hours per day or half days off were last added or changed (ms), or 0. */
 export async function lastScheduleChangeMs(executor: Executor, employeeId: string): Promise<number> {
   const [row] = (await executor.execute(sql`
     select floor(extract(epoch from greatest(
       (select max(changed_at) from time.schedules where employee_id = ${employeeId}),
       (select max(greatest(created_at, removed_at)) from time.schedule_day_changes where employee_id = ${employeeId}),
-      (select max(set_at) from time.daily_hours where employee_id = ${employeeId})
+      (select max(set_at) from time.daily_hours where employee_id = ${employeeId}),
+      (select max(updated_at) from time.leave_requests where employee_id = ${employeeId} and half_day and status in ('approved', 'cancelled'))
     )) * 1000) as ms`)) as unknown as { ms: string | number | null }[];
   return Number(row?.ms ?? 0);
 }
