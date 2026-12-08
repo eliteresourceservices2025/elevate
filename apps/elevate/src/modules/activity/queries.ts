@@ -132,10 +132,19 @@ export async function getPersonDay(input: unknown): Promise<PersonDay> {
   return { ...day, person: { name: reportName({ first: who.first, last: who.last, preferred: who.preferred }), team: who.team }, own: ownerUserId === user.id, canShots, viewerZone, today };
 }
 
-export type FloorState = "active" | "idle" | "break" | "offline" | "out";
-export type FloorRow = { employeeId: string; name: string; state: FloorState; minutesInState: number; activePercentToday: number; teamName: string | null; lastSeenMinutes: number | null };
+export type FloorState = "active" | "idle" | "break" | "offline" | "out" | "no_app";
+export type FloorRow = {
+  employeeId: string; name: string; state: FloorState; minutesInState: number; activePercentToday: number; teamName: string | null; lastSeenMinutes: number | null;
+  /** Only meaningful for "no_app": a person without the app can be working or on a break. */
+  onBreak: boolean;
+  recordedToday: boolean;
+};
 
-/** Who is doing what right now, for everyone with a tracker (a lead sees their team). At most 200 people. */
+/**
+ * Who is doing what right now (a lead sees their team): everyone with a tracker, and, once a monitoring policy is published, everyone
+ * clocked in on the ELEVATE clock with no connected computer ("no_app"). People on the Jibble clock cannot connect the app, so they
+ * are never "no_app". At most 200 people.
+ */
 export async function listFloor(input: unknown): Promise<FloorRow[]> {
   const user = await requireUser();
   const scope = scopeFor(user, "activity.view");
@@ -145,20 +154,26 @@ export async function listFloor(input: unknown): Promise<FloorRow[]> {
   if (restrict && restrict.length === 0) return [];
   const only = restrict ? sql`and e.id in (${sql.join(restrict.map((id) => sql`${id}`), sql`, `)})` : sql``;
   const team = parsed.teamId ? sql`and e.team_id = ${parsed.teamId}` : sql``;
+  const hasDevice = sql`exists (select 1 from time.tracker_devices d where d.employee_id = e.id and d.status = 'active')`;
+  const withoutApp = (await monitoringPolicyPublished(db))
+    ? sql`or (coalesce((select s.source from time.clock_source s where s.employee_id = e.id order by s.set_at desc, s.id desc limit 1), 'elevate') <> 'jibble'
+          and (select c.type from time.v_clock_events c where c.employee_id = e.id and c.occurred_at > now() - interval '3 days' order by c.occurred_at desc, c.created_at desc limit 1) <> 'clock_out')`
+    : sql``;
   const people = (await db.execute(sql`
-    select e.id, e.legal_first_name as first, e.legal_last_name as last, e.preferred_name as preferred, t.name as team_name
+    select e.id, e.legal_first_name as first, e.legal_last_name as last, e.preferred_name as preferred, t.name as team_name, ${hasDevice} as has_device
     from core.employees e
     left join core.teams t on t.id = e.team_id
-    where e.archived_at is null and e.status = 'active' ${only} ${team}
-      and exists (select 1 from time.tracker_devices d where d.employee_id = e.id and d.status = 'active')
-    order by e.legal_last_name, e.legal_first_name limit 200`)) as unknown as { id: string; first: string; last: string; preferred: string | null; team_name: string | null }[];
+    where e.archived_at is null and e.status <> 'separated' ${only} ${team}
+      and (${hasDevice} ${withoutApp})
+    order by e.legal_last_name, e.legal_first_name limit 200`)) as unknown as { id: string; first: string; last: string; preferred: string | null; team_name: string | null; has_device: boolean }[];
   if (people.length === 0) return [];
   const ids = sql.join(people.map((p) => sql`${p.id}`), sql`, `);
 
   const events = (await db.execute(sql`
-    select distinct on (employee_id) employee_id, type, (extract(epoch from occurred_at) * 1000)::float8 as ms
+    select distinct on (employee_id) employee_id, type, (extract(epoch from occurred_at) * 1000)::float8 as ms,
+      (extract(epoch from max(occurred_at) filter (where type = 'clock_in') over (partition by employee_id)) * 1000)::float8 as in_ms
     from time.v_clock_events where employee_id in (${ids}) and occurred_at > now() - interval '3 days'
-    order by employee_id, occurred_at desc, created_at desc`)) as unknown as { employee_id: string; type: string; ms: number }[];
+    order by employee_id, occurred_at desc, created_at desc`)) as unknown as { employee_id: string; type: string; ms: number; in_ms: number | null }[];
   const lastSegs = (await db.execute(sql`
     select distinct on (employee_id) employee_id, state, (extract(epoch from started_at) * 1000)::float8 as s, (extract(epoch from ended_at) * 1000)::float8 as e
     from time.activity_segments where employee_id in (${ids}) and ended_at > now() - interval '1 day'
@@ -184,6 +199,10 @@ export async function listFloor(input: unknown): Promise<FloorRow[]> {
     if (!ev || ev.type === "clock_out") {
       state = "out";
       since = ev ? Number(ev.ms) : now;
+    } else if (!p.has_device) {
+      state = "no_app";
+      // On a break: since the break began. Working: since the clock in, not since the last break or client switch.
+      since = Number(ev.type === "break_start" ? ev.ms : (ev.in_ms ?? ev.ms));
     } else if (ev.type === "break_start") {
       state = "break";
       since = Number(ev.ms);
@@ -202,6 +221,8 @@ export async function listFloor(input: unknown): Promise<FloorRow[]> {
       activePercentToday: t ? activePercent(Number(t.active_ms), Number(t.all_ms)) : 0,
       teamName: p.team_name,
       lastSeenMinutes: seg ? Math.max(0, Math.round((now - Number(seg.e)) / MINUTE)) : null,
+      onBreak: ev?.type === "break_start",
+      recordedToday: Number(t?.all_ms ?? 0) > 0,
     };
   });
 }

@@ -4,7 +4,7 @@ summary: See who is working now, open a person's day and look at their computers
 category: attendance
 audience: super_admin, hr_admin, team_lead
 order: 10
-updated: 2026-11-19
+updated: 2026-12-08
 ---
 
 **Activity** shows what the ELEVATE Tracker App recorded while people were clocked in. It holds only the **app name**, active or idle, and blurred screenshots. Hours are never changed by it: hours still come from the time clock. A Team Lead sees their own team. HR sees everyone.
@@ -12,10 +12,16 @@ updated: 2026-11-19
 # Who is working now
 
 1. Click **Activity** in the left menu.
-2. The row of numbers counts people by state: **Active**, **Idle**, **On break**, **Tracker offline** and **Clocked out**. Click a state to show only those people.
-3. Click **Show only people who need attention** to see people whose tracker is offline, or who have been idle for 15 minutes or more.
+2. The row of numbers counts people by state: **Active**, **Idle**, **On break**, **Tracker offline** and **Clocked out**, and **No tracker app**. Click a state to show only those people.
+3. Click **Show only people who need attention** to see people whose tracker is offline, who are clocked in without the app, or who have been idle for 15 minutes or more.
 
-The page updates by itself every minute. People whose tracker is offline are listed first.
+The page updates by itself every minute. People whose tracker is offline are listed first, then people with no tracker app.
+
+# Clocked in without the app
+
+**No tracker app** means the person is clocked in or on a break and has no computer connected, so nothing is being recorded. Ask them to install the app and add their computer with a one-time code from their **Attendance** page. They leave the list when they clock out.
+
+People on the Jibble clock are not listed this way, because they cannot add a computer yet. No notice is sent to anyone about a missing app, so check this page.
 
 # Open a person's day
 

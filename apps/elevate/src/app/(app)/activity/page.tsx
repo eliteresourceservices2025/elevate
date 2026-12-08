@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { orNotFound } from "@/lib/or-not-found";
 import { cn } from "@/lib/utils";
 import { ActivityTabs } from "@/modules/activity/components/activity-tabs";
-import { FloorCounts, FloorGrid, countStates, isFloorState } from "@/modules/activity/components/floor-grid";
+import { FloorCounts, FloorGrid, countStates, isFloorState, needsAttention } from "@/modules/activity/components/floor-grid";
 import { AutoRefresh } from "@/modules/attendance/components/auto-refresh";
 import { listFloor } from "@/modules/activity/queries";
 
@@ -31,7 +31,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
 
   const all = await orNotFound(listFloor({ teamId }));
   const counts = countStates(all);
-  const shown = all.filter((r) => (state ? r.state === state : true) && (attention ? r.state === "offline" || (r.state === "idle" && r.minutesInState >= 15) : true));
+  const shown = all.filter((r) => (state ? r.state === state : true) && (attention ? needsAttention(r) : true));
   const canManage = scopeFor(user, "activity.manage") !== null;
 
   return (
@@ -53,7 +53,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
         </Link>
         <p className="text-muted-foreground">Updates every minute.</p>
       </div>
-      <FloorGrid rows={shown} />
+      <FloorGrid rows={shown} filtered={all.length > 0} />
     </PageContainer>
   );
 }
