@@ -222,3 +222,29 @@ export function readSentryErrors(now = new Date()): Promise<Reading> {
     return Number.isFinite(total) && total >= 0 ? { state: "ok", value: total } : { state: "error", reason: "Sentry's answer was not in the shape we expected." };
   });
 }
+
+/**
+ * Emails Brevo itself reports sending (its aggregated SMTP report: counts Supabase's sign-in mail and anything else on the account, not
+ * only ELEVATE's own sends). Needs a Brevo API key (BREVO_API_KEY, read-only use). With no key, or if Brevo does not answer, it falls back
+ * to the sends ELEVATE counted itself.
+ */
+export async function readBrevoEmails(span: "day" | "month", now = new Date()): Promise<Reading> {
+  const key = process.env.BREVO_API_KEY;
+  if (key) {
+    const live = await safe(async () => {
+      const today = now.toISOString().slice(0, 10);
+      const from = span === "day" ? today : monthKey(now);
+      const response = await fetch(`https://api.brevo.com/v3/smtp/statistics/aggregatedReport?${new URLSearchParams({ startDate: from, endDate: today })}`, {
+        headers: { "api-key": key, Accept: "application/json" },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        redirect: "error",
+        cache: "no-store",
+      });
+      if (!response.ok) return { state: "error", reason: "Brevo did not accept the key or did not answer." };
+      const requests = ((await response.json()) as { requests?: unknown }).requests;
+      return typeof requests === "number" && Number.isFinite(requests) && requests >= 0 ? { state: "ok", value: requests, origin: "api" } : { state: "error", reason: "Brevo's answer was not in the shape we expected." };
+    });
+    if (live.state === "ok") return live;
+  }
+  return readEmailCount("brevo", span, now);
+}

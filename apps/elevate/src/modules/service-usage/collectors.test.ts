@@ -5,7 +5,7 @@ vi.mock("@/lib/db", () => ({ db: { execute: vi.fn(async () => [{ gb: "1.5" }]) }
 const turn = vi.hoisted(() => ({ value: { state: "off" } as unknown }));
 vi.mock("@/modules/calls/cloudflare-usage", () => ({ fetchTurnUsage: vi.fn(async () => turn.value) }));
 
-const { readSentryErrors, readCallMediaGb } = await import("./collectors");
+const { readSentryErrors, readCallMediaGb, readBrevoEmails } = await import("./collectors");
 const NOW = new Date("2026-12-09T12:00:00Z");
 
 afterEach(() => {
@@ -58,5 +58,33 @@ describe("Cloudflare call media", () => {
     expect(await readCallMediaGb(NOW)).toEqual({ state: "ok", value: 1.5 });
     turn.value = { state: "error", reason: "x" };
     expect(await readCallMediaGb(NOW)).toEqual({ state: "ok", value: 1.5 });
+  });
+});
+
+describe("Brevo email count", () => {
+  it("uses Brevo's own report for today and for the month when the key is set", async () => {
+    vi.stubEnv("BREVO_API_KEY", "xkeysib-test");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ requests: 42, delivered: 40 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await readBrevoEmails("day", NOW)).toEqual({ state: "ok", value: 42, origin: "api" });
+    await readBrevoEmails("month", NOW);
+    const [dayUrl, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [monthUrl] = fetchMock.mock.calls[1] as unknown as [string];
+    expect(dayUrl).toContain("startDate=2026-12-09&endDate=2026-12-09");
+    expect(monthUrl).toContain("startDate=2026-12-01&endDate=2026-12-09");
+    expect((init.headers as Record<string, string>)["api-key"]).toBe("xkeysib-test");
+  });
+  it("falls back to ELEVATE's own count when there is no key, Brevo refuses, or the answer is odd", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await readBrevoEmails("day", NOW)).state).not.toBe("error");
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.stubEnv("BREVO_API_KEY", "xkeysib-test");
+    fetchMock.mockResolvedValueOnce(new Response("no", { status: 401 }));
+    const refused = await readBrevoEmails("day", NOW);
+    expect(JSON.stringify(refused)).not.toContain("xkeysib");
+    expect(refused).not.toMatchObject({ origin: "api" });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ requests: "many" }), { status: 200 }));
+    expect(await readBrevoEmails("day", NOW)).not.toMatchObject({ origin: "api" });
   });
 });

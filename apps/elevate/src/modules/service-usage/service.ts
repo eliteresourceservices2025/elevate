@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/modules/audit/write";
 import { peopleByUserId } from "@/modules/messages/queries";
 import { SERVICES, type MetricDef, type UsagePeriod, type UsageSource } from "./catalog";
-import { readCallMediaGb, readDatabaseSizeMb, readGifSearches, readJibbleSeats, readSentryErrors, readEmailCount, readJobRuns, readStorageSizeMb, readUpstashCommands, type Reading } from "./collectors";
+import { readCallMediaGb, readDatabaseSizeMb, readGifSearches, readJibbleSeats, readSentryErrors, readBrevoEmails, readEmailCount, readJobRuns, readStorageSizeMb, readUpstashCommands, type Reading } from "./collectors";
 import { monthKey, usageStatus, type UsageStatus } from "./status";
 
 // The page's data: every service's figures, limits, warnings and recent months. Read by Super Admins and executives (usage.view); only a Super
@@ -57,9 +57,9 @@ function read(service: string, metric: MetricDef, now: Date): Promise<Reading> |
     case "resend.emails_month":
       return readEmailCount("resend", "month", now);
     case "brevo.emails_day":
-      return readEmailCount("brevo", "day", now);
+      return readBrevoEmails("day", now);
     case "brevo.emails_month":
-      return readEmailCount("brevo", "month", now);
+      return readBrevoEmails("month", now);
     case "supabase.db_size":
       return readDatabaseSizeMb();
     case "supabase.storage_size":

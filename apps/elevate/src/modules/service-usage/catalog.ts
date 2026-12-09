@@ -82,7 +82,7 @@ export const SERVICES: ServiceDef[] = [
     link: "https://www.brevo.com/pricing/",
     checked: "2026-12",
     metrics: [
-      { key: "emails_day", label: "Emails today", unit: "emails", period: "day", defaultLimit: 300, source: "counted", note: "Every email ELEVATE sent through Brevo today (UTC), counted when it is sent. Sign-in emails Supabase sends itself are not included. Counting started when this page was added." },
+      { key: "emails_day", label: "Emails today", unit: "emails", period: "day", defaultLimit: 300, source: "counted", note: "With BREVO_API_KEY set on the server this is Brevo's own count for today (it includes sign-in emails Supabase sends through Brevo). Without it, only the emails ELEVATE itself sent through Brevo, counted when they are sent." },
       { key: "emails_month", label: "Emails this month", unit: "emails", period: "month", defaultLimit: 9_000, source: "counted", note: "Brevo's free plan is a daily cap, so this is just 300 a day over the month." },
     ],
   },
