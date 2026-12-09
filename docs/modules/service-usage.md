@@ -1,6 +1,6 @@
 # Service usage (Settings > Service usage)
 
-Owner request 2026-12-09, after the Upstash free plan ran out: one page that shows, per outside service, how much of the free plan we use this month, so the executives can decide on upgrades. Code: `apps/elevate/src/modules/service-usage/`, page `/settings/usage`.
+Owner request 2026-12-09, after the Upstash free plan ran out: one page that shows, per outside service, how much of its plan we use this month, so the executives can decide on upgrades. Code: `apps/elevate/src/modules/service-usage/`, page `/settings/usage`.
 
 ## Who
 
@@ -20,3 +20,4 @@ Owner request 2026-12-09, after the Upstash free plan ran out: one page that sho
 - Each viewing keeps the month's highest measured figure in `ops.service_usage_entries` (`kind = 'snapshot'`) so earlier months stay readable. No new scheduled job.
 - A counter write failing never breaks the job being counted (`bumpCounter` swallows errors). Inngest's own dashboard counts steps too and can read higher than our run count; type its figure in to override.
 - Adding a metric: add it to `catalog.ts`, and if it is measured, a collector in `collectors.ts` and a case in `read()` in `service.ts`.
+- Plans (owner, 2026-12-09): **Supabase and Vercel are on Pro**; the rest are assumed free. On a paid plan, going past the included amount is billed, not blocked, so "over" there means extra spend. Pro defaults: Supabase 8 GB database disk, 100 GB files, 250 GB traffic; Vercel 1 TB transfer. Vercel's Pro function-call allowance was not confirmed (1M kept as a default, flagged on the card).

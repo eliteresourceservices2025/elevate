@@ -11,7 +11,7 @@ import { saveManualUsage, saveServiceLimit } from "../actions";
 import { formatAmount } from "../status";
 import type { MetricView, ServiceUsageView, ServiceView } from "../service";
 
-const LEVEL_LABEL = { ok: "Fine", watch: "Getting full", over: "Over the free limit", unknown: "No figure yet" } as const;
+const LEVEL_LABEL = { ok: "Fine", watch: "Getting full", over: "Over the plan limit", unknown: "No figure yet" } as const;
 const barClass = (level: "ok" | "watch" | "over") => (level === "over" ? "bg-destructive" : level === "watch" ? "bg-warning" : "bg-primary");
 const BADGE = { ok: "bg-success-surface text-success", watch: "bg-warning-surface text-warning", over: "bg-destructive-surface text-destructive", unknown: "bg-muted text-muted-foreground" } as const;
 
@@ -29,7 +29,7 @@ export function ServiceUsagePanel({ view, timeZone }: { view: ServiceUsageView; 
         ) : (
           <>
             <p className="text-sm">
-              {attention.length} of {view.services.length} services are close to, or past, their free limit this month. These are the ones to raise with the executives:
+              {attention.length} of {view.services.length} services are close to, or past, their plan limit this month. These are the ones to raise with the executives:
             </p>
             <ul className="flex flex-col gap-2 text-sm">
               {attention.map((s) => (
@@ -54,7 +54,7 @@ export function ServiceUsagePanel({ view, timeZone }: { view: ServiceUsageView; 
           </>
         )}
         <p className="text-xs text-muted-foreground">
-          Free-plan limits are the vendors&apos; published numbers and change without notice, so each service shows when we last compared them. Nothing here limits or switches anything off: it only measures and warns.
+          Plan limits are the vendorsFree-plan limits are the vendors&apos; published numbersapos; published numbers and change without notice, so each service shows when we last compared them. Nothing here limits or switches anything off: it only measures and warns.
         </p>
       </section>
 
@@ -119,7 +119,7 @@ function MetricRow({ metric: m, canManage, timeZone }: { metric: MetricView; can
         )}
       </div>
       {m.value !== null ? (
-        <div role="progressbar" aria-label={`${m.label}: ${m.status?.percent}% of the free limit`} aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100} className="h-2.5 w-full overflow-clip rounded-full bg-muted">
+        <div role="progressbar" aria-label={`${m.label}: ${m.status?.percent}% of the plan limit`} aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100} className="h-2.5 w-full overflow-clip rounded-full bg-muted">
           <div className={`h-full ${barClass(level)}`} style={{ width: `${percent}%` }} />
         </div>
       ) : null}
@@ -186,7 +186,7 @@ function MetricRow({ metric: m, canManage, timeZone }: { metric: MetricView; can
             >
               <div className="flex flex-col gap-1.5">
                 <label htmlFor={`limit-${m.service}-${m.key}`} className="text-xs font-medium">
-                  Free limit ({m.unit})
+                  Plan limit ({m.unit})
                 </label>
                 <Input id={`limit-${m.service}-${m.key}`} type="number" inputMode="decimal" min={0.01} step="any" className="w-44" value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk} />
               </div>
@@ -199,7 +199,7 @@ function MetricRow({ metric: m, canManage, timeZone }: { metric: MetricView; can
               <Button type="submit" size="sm" variant="outline" disabled={!limitOk || pending}>
                 Save limit
               </Button>
-              <p className="basis-full text-xs text-muted-foreground">The vendor&apos;s default is {formatAmount(m.defaultLimit, m.unit)}. Change it if the vendor changed its free plan.</p>
+              <p className="basis-full text-xs text-muted-foreground">The vendor&apos;s default is {formatAmount(m.defaultLimit, m.unit)}. Change it if the vendor changed its plan.</p>
             </form>
           </div>
         </details>
