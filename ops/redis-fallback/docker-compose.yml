@@ -9,7 +9,7 @@ services:
 
   # Speaks Upstash's REST protocol, so ELEVATE's existing client works against it unchanged.
   srh:
-    image: hiett/serverless-redis-http:latest
+    image: hiett/serverless-redis-http:0.0.10
     environment:
       SRH_MODE: env
       SRH_TOKEN: ${SRH_TOKEN:?set SRH_TOKEN in .env}
@@ -21,7 +21,7 @@ services:
 
   # Named Cloudflare Tunnel: the only way in from the internet. Public hostname -> http://srh:80
   tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
