@@ -15,7 +15,7 @@ export default async function ServiceUsagePage() {
     <PageContainer width="wide">
       <PageHeader
         title="Service usage"
-        description="How much of each outside service's free plan we use this month, and which ones are close to needing an upgrade."
+        description="How much of each outside service's plan we use this month, and which ones are close to needing an upgrade or extra spend."
         breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "Service usage" }]}
       />
       <ServiceUsagePanel view={view} timeZone={DEFAULT_TIMEZONE} />
