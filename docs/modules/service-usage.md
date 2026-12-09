@@ -8,9 +8,9 @@ Owner request 2026-12-09, after the Upstash free plan ran out: one page that sho
 
 ## Where each figure comes from (`catalog.ts` is the list; add a service there)
 
-- **counted** by ELEVATE: emails sent from `ops.email_queue` (Resend or Brevo, whichever is the active provider; the other reads "not in use"), job runs (`ops.service_usage_counters`, added to in `trackJob`), database size (`pg_database_size`), file storage (`storage.objects`), call media (our Calls estimate).
-- **api**: Upstash commands this month, read with a read-only management key (`UPSTASH_EMAIL`, `UPSTASH_API_KEY`, `UPSTASH_DATABASE_ID`). Without them the page asks for a typed figure.
-- **manual**: a Super Admin types the figure from the vendor's dashboard (Vercel, Sentry, Supabase traffic, Jibble seats, GIF searches). The page shows who typed it and when. A typed figure for the month replaces the measured one.
+- **counted** by ELEVATE (nothing to set up): emails (at the Resend and Brevo senders), job runs (in `trackJob`), database size, file storage, GIF searches sent to the provider (in `searchGifs`), Jibble seats (active people with a linked Jibble account, `time.jibble_people`).
+- **read live** when a read-only key is set on the server, otherwise the card asks for a typed figure: Upstash commands (`UPSTASH_EMAIL`, `UPSTASH_API_KEY`, `UPSTASH_DATABASE_ID`), Sentry errors (`SENTRY_AUTH_TOKEN` with org:read, `SENTRY_ORG_SLUG`; stats-summary endpoint), Cloudflare call traffic (the Calls page's `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ANALYTICS_TOKEN`; falls back to our estimate).
+- **typed** by a Super Admin, because the vendor offers no usable API: Vercel (bandwidth, function calls; its billing API returns cost rows, not usage units) and Supabase traffic (not exposed by the Management API). The page shows who typed it and when. A typed figure replaces a measured one only while it is the larger.
 
 ## Rules
 

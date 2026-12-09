@@ -121,7 +121,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "The Team plan is about $26 a month. Check Sentry's pricing page.",
     link: "https://sentry.io/pricing/",
     checked: "2026-12",
-    metrics: [{ key: "errors", label: "Errors this month", unit: "errors", period: "month", defaultLimit: 5_000, source: "manual", note: "Type it from Sentry > Stats." }],
+    metrics: [{ key: "errors", label: "Errors this month", unit: "errors", period: "month", defaultLimit: 5_000, source: "api", note: "Read from Sentry when SENTRY_AUTH_TOKEN (org:read) and SENTRY_ORG_SLUG are set; otherwise type it from Sentry > Stats." }],
   },
   {
     key: "cloudflare",
@@ -131,7 +131,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "After the free 1,000 GB a month, it costs about $0.05 per GB. The full detail is on the Calls settings page.",
     link: "https://developers.cloudflare.com/realtime/",
     checked: "2026-12",
-    metrics: [{ key: "media_gb", label: "Call media this month", unit: "GB", period: "month", defaultLimit: 1_000, source: "counted", note: "Our own estimate (participant-minutes times a typical bitrate). The Calls page also shows Cloudflare's relay count." }],
+    metrics: [{ key: "media_gb", label: "Call media this month", unit: "GB", period: "month", defaultLimit: 1_000, source: "counted", note: "Cloudflare's own month-to-date traffic when the Calls analytics token is set (the same reading as the Calls page); until then our estimate (participant-minutes times a typical bitrate)." }],
   },
   {
     key: "jibble",
@@ -141,7 +141,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "Priced per active person. Counting people on the Jibble clock is on the Jibble settings page.",
     link: "https://www.jibble.io/pricing",
     checked: "2026-12",
-    metrics: [{ key: "people", label: "People on Jibble", unit: "people", period: "now", defaultLimit: 150, source: "manual", note: "Type how many seats the Jibble plan includes against how many are in use." }],
+    metrics: [{ key: "people", label: "People on Jibble", unit: "people", period: "now", defaultLimit: 150, source: "counted", note: "People with a linked Jibble account who are still active. Set the limit to the seats the Jibble plan includes." }],
   },
   {
     key: "gifs",
@@ -151,7 +151,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "Giphy's free key is rate limited and asks you to apply for a production key; Klipy is free. Check the provider's page.",
     link: "https://developers.giphy.com/",
     checked: "2026-12",
-    metrics: [{ key: "requests", label: "GIF searches this month", unit: "searches", period: "month", defaultLimit: 30_000, source: "manual", note: "Type it from the provider's dashboard if it gives one." }],
+    metrics: [{ key: "requests", label: "GIF searches this month", unit: "searches", period: "month", defaultLimit: 30_000, source: "counted", note: "Searches ELEVATE sent to the provider this month (repeats answered from memory are not counted). Counting started when this was added." }],
   },
 ];
 

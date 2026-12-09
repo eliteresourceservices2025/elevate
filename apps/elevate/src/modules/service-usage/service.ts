@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/modules/audit/write";
 import { peopleByUserId } from "@/modules/messages/queries";
 import { SERVICES, type MetricDef, type UsagePeriod, type UsageSource } from "./catalog";
-import { readCallMediaGb, readDatabaseSizeMb, readEmailCount, readJobRuns, readStorageSizeMb, readUpstashCommands, type Reading } from "./collectors";
+import { readCallMediaGb, readDatabaseSizeMb, readGifSearches, readJibbleSeats, readSentryErrors, readEmailCount, readJobRuns, readStorageSizeMb, readUpstashCommands, type Reading } from "./collectors";
 import { monthKey, usageStatus, type UsageStatus } from "./status";
 
 // The page's data: every service's figures, limits, warnings and recent months. Read by Super Admins and executives (usage.view); only a Super
@@ -66,6 +66,12 @@ function read(service: string, metric: MetricDef, now: Date): Promise<Reading> |
       return readStorageSizeMb();
     case "cloudflare.media_gb":
       return readCallMediaGb(now);
+    case "sentry.errors":
+      return readSentryErrors(now);
+    case "jibble.people":
+      return readJibbleSeats();
+    case "gifs.requests":
+      return readGifSearches(now);
     default:
       return null;
   }
@@ -109,7 +115,7 @@ export async function getServiceUsageView(now = new Date()): Promise<ServiceUsag
         origin = "manual";
       } else if (reading?.state === "ok") {
         value = reading.value;
-        origin = m.source === "api" ? "api" : "counted";
+        origin = reading.origin ?? (m.source === "api" ? "api" : "counted");
       } else {
         reason = reading ? reading.reason : m.source === "manual" ? "Nobody has typed this month's figure yet." : null;
       }

@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { fetchTurnUsage } from "@/modules/calls/cloudflare-usage";
 import { resolveEmailProvider } from "@/modules/notifications/smtp-config";
 import { monthKey } from "./status";
 
@@ -8,7 +9,7 @@ import { monthKey } from "./status";
 // throws, none logs a key or a response body, and a slow vendor never holds the page for more than a few seconds.
 
 export type Reading =
-  | { state: "ok"; value: number }
+  | { state: "ok"; value: number; origin?: "api" | "counted" }
   | { state: "off"; reason: string }
   | { state: "error"; reason: string };
 
@@ -82,6 +83,9 @@ export function readStorageSizeMb(): Promise<Reading> {
 /** Our estimate of call media this month, in GB (the same figure the Calls settings page shows). */
 export function readCallMediaGb(now = new Date()): Promise<Reading> {
   return safe(async () => {
+    // Cloudflare's own month-to-date traffic when the Calls analytics token is set (the same reading the Calls page uses); otherwise our estimate.
+    const real = await fetchTurnUsage(now);
+    if (real.state === "ok") return { state: "ok", value: real.egressGb, origin: "api" };
     const rows = (await db.execute(
       sql`select coalesce(sum(u.estimated_gb), 0) as gb from chat.call_usage u join chat.calls c on c.id = u.call_id where c.started_at >= ${monthKey(now)}::timestamp at time zone 'utc'`,
     )) as unknown as { gb: string | number }[];
@@ -166,4 +170,55 @@ export function countEmailSent(
     { by: recipients, period: now.toISOString().slice(0, 10) },
     now,
   );
+}
+
+/** People with a linked Jibble account who are still active: the seats the Jibble plan is used for. */
+export function readJibbleSeats(): Promise<Reading> {
+  return safe(async () => {
+    const rows = (await db.execute(
+      sql`select count(*)::int as n from time.jibble_people p join core.employees e on e.id = p.employee_id where e.archived_at is null`,
+    )) as unknown as { n: number }[];
+    return { state: "ok", value: num(rows[0]?.n) };
+  });
+}
+
+/** GIF searches that went out to the provider this month (answers kept in memory are not counted: the provider never saw them). */
+export function readGifSearches(now = new Date()): Promise<Reading> {
+  return safe(async () => {
+    const rows = (await db.execute(
+      sql`select coalesce(count, 0)::int as n from ops.service_usage_counters where service = 'gifs' and metric = 'requests' and period = ${monthKey(now)}::date`,
+    )) as unknown as { n: number }[];
+    return { state: "ok", value: num(rows[0]?.n) };
+  });
+}
+
+/** One GIF search sent to the provider. Never throws. */
+export function countGifSearch(now = new Date()): Promise<void> {
+  return bumpCounter("gifs", "requests", {}, now);
+}
+
+/**
+ * Errors Sentry accepted this month, from its organization stats summary (needs an auth token with org:read and the organization slug).
+ * Without them the page asks for a typed figure.
+ */
+export function readSentryErrors(now = new Date()): Promise<Reading> {
+  const token = process.env.SENTRY_AUTH_TOKEN;
+  const org = process.env.SENTRY_ORG_SLUG;
+  if (!token || !org || !/^[A-Za-z0-9_-]{1,64}$/.test(org)) return Promise.resolve({ state: "off", reason: "Not connected: set SENTRY_AUTH_TOKEN and SENTRY_ORG_SLUG on the server to read it live." });
+  return safe(async () => {
+    const params = new URLSearchParams({ field: "sum(quantity)", category: "error", start: monthKey(now) + "T00:00:00Z", end: now.toISOString() });
+    const response = await fetch(`https://sentry.io/api/0/organizations/${org}/stats-summary/?${params}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (!response.ok) return { state: "error", reason: response.status === 401 || response.status === 403 ? "Sentry refused the token (it needs the org:read scope)." : `Sentry answered ${response.status}.` };
+    const json = (await response.json()) as { projects?: { stats?: { outcomes?: Record<string, unknown>; totals?: Record<string, unknown> }[] }[] };
+    if (!Array.isArray(json.projects)) return { state: "error", reason: "Sentry's answer was not in the shape we expected." };
+    // Only accepted events count against the quota; fall back to the row total when Sentry gives no outcome breakdown.
+    const counted = (st: { outcomes?: Record<string, unknown>; totals?: Record<string, unknown> }) => num(st.outcomes && "accepted" in st.outcomes ? st.outcomes.accepted : st.totals?.["sum(quantity)"]);
+    const total = json.projects.reduce((sum, p) => sum + (p.stats ?? []).reduce((s, st) => s + counted(st), 0), 0);
+    return Number.isFinite(total) && total >= 0 ? { state: "ok", value: total } : { state: "error", reason: "Sentry's answer was not in the shape we expected." };
+  });
 }

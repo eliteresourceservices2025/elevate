@@ -10,7 +10,7 @@ vi.stubEnv("EMAIL_PROVIDER", "resend");
 
 const { db } = await import("@/lib/db");
 const usage = await import("@/modules/service-usage/service");
-const { bumpCounter, countEmailSent } = await import("@/modules/service-usage/collectors");
+const { bumpCounter, countEmailSent, countGifSearch } = await import("@/modules/service-usage/collectors");
 
 const rows = async <T = Record<string, unknown>>(q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as T[];
 let counter = 0;
@@ -110,5 +110,27 @@ describe("service usage view", () => {
       on conflict (service, metric, period, kind) do update set value = 321`);
     const m = metric(await usage.getServiceUsageView(), "supabase", "db_size");
     expect(m.history[0]?.value).toBe(321);
+  });
+
+  it("counts GIF searches sent to the provider this month", async () => {
+    current.user = { id: randomUUID(), email: "s@example.com", roles: ["super_admin"] };
+    const before = metric(await usage.getServiceUsageView(), "gifs", "requests").value ?? 0;
+    await countGifSearch();
+    await countGifSearch();
+    expect((metric(await usage.getServiceUsageView(), "gifs", "requests").value ?? 0) - before).toBe(2);
+    expect(metric(await usage.getServiceUsageView(), "gifs", "requests").origin).toBe("counted");
+  });
+
+  it("counts only active people with a linked Jibble account as Jibble seats", async () => {
+    current.user = { id: randomUUID(), email: "s@example.com", roles: ["super_admin"] };
+    const before = metric(await usage.getServiceUsageView(), "jibble", "people").value ?? 0;
+    const link = async (archived: boolean) => {
+      const person = await makeUser();
+      const [emp] = await rows<{ id: string }>(sql`insert into core.employees (user_id, legal_first_name, legal_last_name, work_email, status, archived_at) values (${person.id}, 'Test', 'Seat', ${person.email}, 'active', ${archived ? sql`now()` : null}) returning id`);
+      await db.execute(sql`insert into time.jibble_people (employee_id, jibble_person_id, matched_by) values (${emp.id}, ${randomUUID()}, 'manual')`);
+    };
+    await link(false);
+    await link(true);
+    expect((metric(await usage.getServiceUsageView(), "jibble", "people").value ?? 0) - before).toBe(1);
   });
 });
