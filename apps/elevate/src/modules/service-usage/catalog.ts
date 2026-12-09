@@ -82,7 +82,7 @@ export const SERVICES: ServiceDef[] = [
     link: "https://www.brevo.com/pricing/",
     checked: "2026-12",
     metrics: [
-      { key: "emails_day", label: "Emails today", unit: "emails", period: "day", defaultLimit: 300, source: "counted", note: "Every email ELEVATE sent through Brevo today (UTC), counted when it is sent. Sign-in emails Supabase sends itself are not included. Counting started when this page was added." },
+      { key: "emails_day", label: "Emails today", unit: "emails", period: "day", defaultLimit: 300, source: "counted", note: "With BREVO_API_KEY set on the server this is Brevo's own count for today (it includes sign-in emails Supabase sends through Brevo). Without it, only the emails ELEVATE itself sent through Brevo, counted when they are sent." },
       { key: "emails_month", label: "Emails this month", unit: "emails", period: "month", defaultLimit: 9_000, source: "counted", note: "Brevo's free plan is a daily cap, so this is just 300 a day over the month." },
     ],
   },
@@ -90,27 +90,27 @@ export const SERVICES: ServiceDef[] = [
     key: "supabase",
     name: "Supabase",
     purpose: "The database, sign-in and private file storage.",
-    plan: "Free",
-    upgrade: "The Pro plan is about $25 a month and lifts database, storage and traffic limits, and adds daily backups.",
+    plan: "Pro",
+    upgrade: "We are on Pro (about $25 a month). Past the included amounts Supabase bills extra instead of stopping: about $0.125 per GB of database disk, $0.021 per GB of files and $0.09 per GB of traffic. A bigger database also needs a bigger compute size; ask the Super Admin to check Supabase > Settings > Billing.",
     link: "https://supabase.com/pricing",
     checked: "2026-12",
     metrics: [
-      { key: "db_size", label: "Database size", unit: "MB", period: "now", defaultLimit: 500, source: "counted", note: "The size of the whole database, read from Postgres." },
-      { key: "storage_size", label: "File storage", unit: "MB", period: "now", defaultLimit: 1_024, source: "counted", note: "Total size of every stored file (documents, videos, screenshots), read from Supabase Storage." },
-      { key: "egress_gb", label: "Traffic out this month", unit: "GB", period: "month", defaultLimit: 5, source: "manual", note: "Type it from Supabase > Settings > Usage. Supabase does not give it to the database." },
+      { key: "db_size", label: "Database size", unit: "MB", period: "now", defaultLimit: 8_192, source: "counted", note: "The size of the whole database, read from Postgres, against the 8 GB of disk Pro includes. The disk grows by itself and the extra is billed." },
+      { key: "storage_size", label: "File storage", unit: "MB", period: "now", defaultLimit: 102_400, source: "counted", note: "Total size of every stored file (documents, videos, screenshots), read from Supabase Storage." },
+      { key: "egress_gb", label: "Traffic out this month", unit: "GB", period: "month", defaultLimit: 250, source: "manual", note: "Type it from Supabase > Settings > Usage. Supabase does not give it to the database." },
     ],
   },
   {
     key: "vercel",
     name: "Vercel",
     purpose: "Hosts the ELEVATE, Safe Voice and Learn sites.",
-    plan: "Hobby (free) or Pro",
-    upgrade: "Vercel's free plan is meant for personal, non-commercial use, and Pro is about $20 a month per member. Ask the executives which plan applies.",
+    plan: "Pro",
+    upgrade: "We are on Pro ($20 a month per member, with a $20 monthly usage credit). Past the included amounts Vercel bills per use instead of stopping. Ask the Super Admin to check Vercel > Usage > Spend.",
     link: "https://vercel.com/pricing",
     checked: "2026-12",
     metrics: [
-      { key: "bandwidth_gb", label: "Bandwidth this month", unit: "GB", period: "month", defaultLimit: 100, source: "manual", note: "Type it from Vercel > Usage." },
-      { key: "invocations", label: "Function calls this month", unit: "calls", period: "month", defaultLimit: 1_000_000, source: "manual", note: "Type it from Vercel > Usage." },
+      { key: "bandwidth_gb", label: "Bandwidth this month", unit: "GB", period: "month", defaultLimit: 1_000, source: "manual", note: "Type it from Vercel > Usage." },
+      { key: "invocations", label: "Function calls this month", unit: "calls", period: "month", defaultLimit: 1_000_000, source: "manual", note: "Type it from Vercel > Usage. The Pro allowance was not confirmed when this was written, so compare it with Vercel and edit the limit if it differs." },
     ],
   },
   {
@@ -121,7 +121,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "The Team plan is about $26 a month. Check Sentry's pricing page.",
     link: "https://sentry.io/pricing/",
     checked: "2026-12",
-    metrics: [{ key: "errors", label: "Errors this month", unit: "errors", period: "month", defaultLimit: 5_000, source: "manual", note: "Type it from Sentry > Stats." }],
+    metrics: [{ key: "errors", label: "Errors this month", unit: "errors", period: "month", defaultLimit: 5_000, source: "api", note: "Read from Sentry when SENTRY_AUTH_TOKEN (org:read) and SENTRY_ORG_SLUG are set; otherwise type it from Sentry > Stats." }],
   },
   {
     key: "cloudflare",
@@ -131,7 +131,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "After the free 1,000 GB a month, it costs about $0.05 per GB. The full detail is on the Calls settings page.",
     link: "https://developers.cloudflare.com/realtime/",
     checked: "2026-12",
-    metrics: [{ key: "media_gb", label: "Call media this month", unit: "GB", period: "month", defaultLimit: 1_000, source: "counted", note: "Our own estimate (participant-minutes times a typical bitrate). The Calls page also shows Cloudflare's relay count." }],
+    metrics: [{ key: "media_gb", label: "Call media this month", unit: "GB", period: "month", defaultLimit: 1_000, source: "counted", note: "Cloudflare's own month-to-date traffic when the Calls analytics token is set (the same reading as the Calls page); until then our estimate (participant-minutes times a typical bitrate)." }],
   },
   {
     key: "jibble",
@@ -141,7 +141,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "Priced per active person. Counting people on the Jibble clock is on the Jibble settings page.",
     link: "https://www.jibble.io/pricing",
     checked: "2026-12",
-    metrics: [{ key: "people", label: "People on Jibble", unit: "people", period: "now", defaultLimit: 150, source: "manual", note: "Type how many seats the Jibble plan includes against how many are in use." }],
+    metrics: [{ key: "people", label: "People on Jibble", unit: "people", period: "now", defaultLimit: 150, source: "counted", note: "People with a linked Jibble account who are still active. Set the limit to the seats the Jibble plan includes." }],
   },
   {
     key: "gifs",
@@ -151,7 +151,7 @@ export const SERVICES: ServiceDef[] = [
     upgrade: "Giphy's free key is rate limited and asks you to apply for a production key; Klipy is free. Check the provider's page.",
     link: "https://developers.giphy.com/",
     checked: "2026-12",
-    metrics: [{ key: "requests", label: "GIF searches this month", unit: "searches", period: "month", defaultLimit: 30_000, source: "manual", note: "Type it from the provider's dashboard if it gives one." }],
+    metrics: [{ key: "requests", label: "GIF searches this month", unit: "searches", period: "month", defaultLimit: 30_000, source: "counted", note: "Searches ELEVATE sent to the provider this month (repeats answered from memory are not counted). Counting started when this was added." }],
   },
 ];
 

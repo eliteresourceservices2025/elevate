@@ -1,6 +1,7 @@
 import "server-only";
 import { allowRequest } from "@/lib/rate-limit";
 import { ActionFailure } from "@/lib/run-action";
+import { countGifSearch } from "@/modules/service-usage/collectors";
 import { GIF_ATTRIBUTION, chooseGifProvider, isAllowedGifUrl, parseGifResults, type GifProvider, type GifResult } from "./gif-rules";
 
 // GIFs come from KLIPY or GIPHY, through our server only: the browser never talks to either, so they never see staff IP addresses, and a GIF
@@ -55,6 +56,7 @@ export async function searchGifs(userId: string, q: string): Promise<GifResult[]
 
   const response = await fetch(searchUrl(provider, q), { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error", headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`gif search ${response.status}`);
+  await countGifSearch();
   const gifs = parseGifResults(await response.json());
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), gifs });
