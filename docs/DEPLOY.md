@@ -88,6 +88,7 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"        
    | `ELEVATE_ENV` | `production` (Production only, never Preview) |
    | `EMAIL_PROVIDER` (`brevo`), `BREVO_SMTP_LOGIN`, `BREVO_SMTP_KEY` (or `RESEND_API_KEY` for Resend), `EMAIL_FROM`, `EMAIL_REPLY_TO` | from Brevo; a monitored address, not no-reply |
    | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | from Upstash |
+   | `FALLBACK_REDIS_REST_URL`, `FALLBACK_REDIS_REST_TOKEN` | optional: the backup Redis for when Upstash is over its free quota (`ops/redis-fallback/README.md`). Without it, Postgres counters take over |
    | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | from Inngest (leave `INNGEST_DEV` empty) |
    | `CRON_SECRET` | the random value |
    | `SUPER_ADMIN_EMAILS` | the email(s) you invited in Part 1, step 10 (the app checks this at first sign-in; without it nobody becomes Super Admin) |
@@ -113,7 +114,7 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"        
 3. Environment variables (Production), all Sensitive:
    - `SAFEVOICE_DATABASE_URL`: the `safevoice_app` string;
    - `SAFEVOICE_PEPPER`: the pepper (never change it);
-   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: without these, production refuses every request on purpose.
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: without these (and without `FALLBACK_REDIS_REST_*`), production refuses every request on purpose. The optional `FALLBACK_REDIS_REST_URL` and `FALLBACK_REDIS_REST_TOKEN` (same backup Redis as ELEVATE's) keep Safe Voice limiting when Upstash is over its quota.
    It needs nothing else, and none of ELEVATE's secrets.
 4. **Privacy settings (cannot be set from code):** in this project add no Web Analytics, no Speed Insights, no log drains and no Sentry; set log retention to the shortest available. See `docs/SETUP.md` 14b.
 5. Deploy. Copy its address into ELEVATE's `NEXT_PUBLIC_SAFEVOICE_URL` and redeploy ELEVATE.
