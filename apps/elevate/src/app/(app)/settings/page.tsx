@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bell, Camera, Compass, FileText, FileUp, Headset, History, LifeBuoy, ListChecks, Mail, PenLine, Phone, ShieldCheck, SquareKanban, Wallet } from "lucide-react";
+import { Bell, Camera, Compass, Gauge, FileText, FileUp, Headset, History, LifeBuoy, ListChecks, Mail, PenLine, Phone, ShieldCheck, SquareKanban, Wallet } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { can } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
@@ -72,6 +72,13 @@ const SECTIONS = [
     icon: Phone,
     title: "Calls",
     description: "See how much call media you use against the free allowance and set the warning level.",
+  },
+  {
+    href: "/settings/usage",
+    action: "usage.view",
+    icon: Gauge,
+    title: "Service usage",
+    description: "Monthly use of each outside service's free plan (email, jobs, Redis, database and more), and which are near their limit.",
   },
   {
     href: "/settings/tracker",

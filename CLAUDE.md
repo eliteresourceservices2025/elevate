@@ -149,6 +149,12 @@ Shift schedules, nightly flags, extra-hours requests.
 - HR and Super Admin can change ONE day (`time.schedule_day_changes`): anything that judges or limits work reads `loadEffectiveSchedules`, editing reads `loadSchedules`. Hours per day of 0 is a day off that blocks clock-in (owner decision 2026-11-25).
 - On schedules and extra-hours requests copy says "extra hours", never "overtime" (payroll screens say "overtime (OT)", by the executives' choice); ELEVATE labels hours; the hours export computes nothing, and only the payroll module computes pay (never tax).
 
+### Service usage (free-plan monitoring) — `docs/modules/service-usage.md`
+Settings > Service usage: monthly use of each outside service against its free plan (Upstash, Inngest, Resend, Brevo, Supabase, Vercel, Sentry, Cloudflare and more).
+
+- Super Admin and Executive read (`usage.view`); Super Admin edits limits and types vendor figures (`usage.manage`). Counts and sizes only; limits are editable defaults and are never enforced.
+- Every scheduled job run is counted in `trackJob`; do not add a faster poller or a new job for this page.
+
 ### Hours review, export and system health — `docs/modules/hours-review-and-health.md`
 Hours approval, payroll export, test-only days, job health, backstop.
 

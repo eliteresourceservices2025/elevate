@@ -61,6 +61,8 @@ const EXPECTED: Record<string, string> = {
   "calls.record": "- - - - - -", // recorder flag only (a Super Admin picks the people)
   "calls.manage_recorders": "A - - - - -",
   "calls.settings": "A - - - - -",
+  "usage.view": "A - - - A -",
+  "usage.manage": "A - - - - -",
   "chataccess.request": "A A - - - -", // HR Admin (or a Super Admin) asks for a chat or recording they are not part of
   "chataccess.decide": "A - - - - -", // a DIFFERENT Super Admin decides
   "chataccess.list": "A O - - - -",
