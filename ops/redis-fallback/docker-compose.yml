@@ -1,0 +1,29 @@
+# Backup rate-limit Redis for ELEVATE, run on an always-on computer with Docker.
+# Chain: Upstash -> this -> Postgres. Only counters live here (no personal data). Setup: README.md
+services:
+  redis:
+    image: redis:7-alpine
+    # Counters only: no disk, small memory, oldest keys dropped first. Never published to the host or the internet.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    restart: unless-stopped
+
+  # Speaks Upstash's REST protocol, so ELEVATE's existing client works against it unchanged.
+  srh:
+    image: hiett/serverless-redis-http:latest
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: ${SRH_TOKEN:?set SRH_TOKEN in .env}
+      SRH_CONNECTION_STRING: redis://redis:6379
+    depends_on: [redis]
+    ports:
+      - "127.0.0.1:8079:80" # local testing only
+    restart: unless-stopped
+
+  # Named Cloudflare Tunnel: the only way in from the internet. Public hostname -> http://srh:80
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on: [srh]
+    restart: unless-stopped
