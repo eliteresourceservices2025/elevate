@@ -1,4 +1,4 @@
-import { integer, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import { ops } from "@/modules/audit/schema";
 
 // System health: every scheduled job checks in when it runs, so a job that stops (the job service is down, a limit is hit)
@@ -16,4 +16,19 @@ export const jobRuns = ops
     lastError: text("last_error"),
     runs: integer("runs").notNull().default(0),
   })
+  .enableRLS();
+
+// Last-resort rate-limit counters, used only when Upstash and the backup Redis are both unavailable (see src/lib/rate-limit.ts).
+// Fixed windows; rows are deleted after a day. The key is the same text the limiter already uses (never logged or audited).
+export const rateLimitCounters = ops
+  .table(
+    "rate_limit_counters",
+    {
+      policy: text("policy").notNull(),
+      key: text("key").notNull(),
+      windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+      count: integer("count").notNull().default(0),
+    },
+    (t) => [primaryKey({ columns: [t.policy, t.key, t.windowStart] }), index("rate_limit_counters_window_idx").on(t.windowStart)],
+  )
   .enableRLS();

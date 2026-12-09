@@ -266,6 +266,16 @@ Server side only for now (see `docs/modules/activity-tracker.md`). Jobs: `tracke
 - **Releases and the signing key:** the app only installs updates signed with the key whose public half is `apps/tracker/src-tauri/updater.pub`. The private key and its password live in the password manager and in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. **If the private key is lost, installed copies can never update** and people must reinstall by hand. Build and hand-off steps: `apps/tracker/README.md`. Unsigned Windows installers make SmartScreen warn until the company has a code-signing certificate.
 - **A bad release:** Withdraw it (section 5g2). A computer that already installed it is offered the next higher version; there is no downgrade.
 
+## 5h. Upstash is over its free quota (rate limiter)
+
+| What you see | What it means | What to do |
+|---|---|---|
+| Email from Upstash: "reached free tier limit" | The 500,000 commands a month are used up (limits reset on the 1st). | Nothing urgent: ELEVATE switches by itself, first to the backup Redis (`ops/redis-fallback`, if set up), then to Postgres counters. Nobody is locked out and limiting stays on. The server log says `rate limiter is using: backup-redis` or `postgres`. |
+| Log says `rate limiter unavailable` | Every tier failed (Upstash, backup and the database). Login, uploads and downloads are refused until one answers; the clock keeps working. | Check Supabase and the Upstash/backup variables. |
+| Backup Redis does not answer | The computer running Docker is off or the tunnel is down. | Start Docker Desktop and run `docker compose up -d` in `ops/redis-fallback`. Until then Postgres counters cover it. |
+
+Long term: upgrade Upstash to pay-as-you-go (about $0.20 per 100,000 commands) or cut the busiest checks (the 10-minute presence ping is the largest). The Postgres counters (`ops.rate_limit_counters`) clean themselves.
+
 ## 6. Deploying changes (developer)
 
 - Deploy at the **Manila shift change**, not in the middle of a night shift (that is the US day, when most VAs are working). Check Attendance > Health before and after.

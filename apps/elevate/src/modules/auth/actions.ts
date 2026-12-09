@@ -55,7 +55,7 @@ export async function signInWithPassword(input: unknown): Promise<ActionResult> 
 }
 
 export async function signInWithGoogle(): Promise<ActionResult<{ url: string }>> {
-  if (!(await allowRequest("login", await clientIp()))) return fail(TOO_MANY);
+  if (!(await allowRequest("loginOauth", await clientIp()))) return fail(TOO_MANY);
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithOAuth({

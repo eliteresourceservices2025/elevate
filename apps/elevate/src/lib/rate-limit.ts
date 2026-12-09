@@ -2,12 +2,16 @@ import "server-only";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { headers } from "next/headers";
+import { checkChain, hashKey, memoryAllow, type BreakerState, type Tier } from "./rate-limit-chain";
+import { postgresAllow } from "./rate-limit-postgres";
 
 type Policy = { requests: number; window: `${number} ${"s" | "m" | "h"}` };
 
 // Login, careers apply and Safe Voice endpoints (CLAUDE.md). Add policies as they are built.
 export const POLICIES = {
   login: { requests: 8, window: "10 m" },
+  /** "Sign in with Google": no password to guess, and many people share one address, so this only stops floods. */
+  loginOauth: { requests: 200, window: "10 m" },
   signup: { requests: 5, window: "1 h" },
   passwordReset: { requests: 5, window: "1 h" },
   mfa: { requests: 10, window: "10 m" },
@@ -76,16 +80,92 @@ export function allowWhenLimiterUnavailable(policy: keyof typeof POLICIES, produ
   return FAIL_OPEN.has(policy) || !production;
 }
 
-let redis: Redis | null | undefined;
-const limiters = new Map<string, Ratelimit>();
+/**
+ * Policies checked many times a minute by everyone (presence pings, tracker uploads, thumbnails, GIF previews, call media, search).
+ * When Redis is unavailable they use a per-instance counter instead of Postgres, so they cannot crowd out page queries.
+ */
+const MEMORY_ONLY: ReadonlySet<keyof typeof POLICIES> = new Set(["clock", "presence", "trackerIngest", "evidence", "gifPreview", "callMedia", "search"]);
+/** Redis tiers get a short budget for these when attendance is involved: the clock must never wait on the limiter. */
+const FAST_TIMEOUT_MS = 400;
 
-function getRedis() {
-  if (redis === undefined) {
-    const url = process.env.UPSTASH_REDIS_REST_URL;
-    const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-    redis = url && token ? new Redis({ url, token }) : null;
+const windowSeconds = (w: string) => {
+  const [n, unit] = w.split(" ");
+  return Number(n) * (unit === "s" ? 1 : unit === "m" ? 60 : 3600);
+};
+
+function envPair(urlVar: string, tokenVar: string): { url: string; token: string } | null {
+  // eslint-disable-next-line security/detect-object-injection -- fixed variable names from getTiers
+  const url = process.env[urlVar];
+  // eslint-disable-next-line security/detect-object-injection -- fixed variable names from getTiers
+  const token = process.env[tokenVar];
+  return url && token ? { url, token } : null;
+}
+
+/** Upstash: the sliding window from @upstash/ratelimit. */
+function upstashTier(): Tier | null {
+  const cfg = envPair("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN");
+  if (!cfg) return null;
+  const client = new Redis(cfg);
+  const limiters = new Map<string, Ratelimit>();
+  return {
+    name: "upstash",
+    check: async (policy, key) => {
+      let limiter = limiters.get(policy);
+      if (!limiter) {
+        const p = POLICIES[policy as keyof typeof POLICIES];
+        // timeout: 0 turns off the library's own timeout, which would answer "allowed" when Redis is slow; the chain has its own.
+        limiter = new Ratelimit({ redis: client, limiter: Ratelimit.slidingWindow(p.requests, p.window), prefix: `elevate:${policy}`, timeout: 0 });
+        limiters.set(policy, limiter);
+      }
+      return (await limiter.limit(key)).success;
+    },
+  };
+}
+
+/**
+ * The backup Redis (a plain Redis behind an Upstash-compatible REST proxy, see ops/redis-fallback). Plain Redis refuses the Lua script
+ * @upstash/ratelimit sends (it uses an Upstash-only flag), so this tier uses a fixed window of two ordinary commands: INCR, then EXPIRE on the first hit.
+ */
+function backupRedisTier(): Tier | null {
+  const cfg = envPair("FALLBACK_REDIS_REST_URL", "FALLBACK_REDIS_REST_TOKEN");
+  if (!cfg) return null;
+  const client = new Redis(cfg);
+  return {
+    name: "backup-redis",
+    check: async (policy, key) => {
+      const p = POLICIES[policy as keyof typeof POLICIES];
+      const seconds = windowSeconds(p.window);
+      const bucket = Math.floor(Date.now() / 1000 / seconds);
+      const redisKey = `elevate:${policy}:${hashKey(policy, key)}:${bucket}`;
+      const [count] = await client.pipeline().incr(redisKey).expire(redisKey, seconds * 2, "NX").exec<[number, number]>();
+      return count <= p.requests;
+    },
+  };
+}
+
+let tiers: Tier[] | undefined;
+const breaker: BreakerState = new Map();
+let lastTier: string | undefined;
+
+function getTiers(): Tier[] {
+  if (!tiers) {
+    const candidates: (Tier | null)[] = [
+      upstashTier(),
+      backupRedisTier(),
+      {
+        name: "postgres",
+        alwaysTry: true,
+        check: async (policy, key) => {
+          const p = POLICIES[policy as keyof typeof POLICIES];
+          // The busiest policies never touch the database: they would queue behind page queries (see MEMORY_ONLY).
+          if (MEMORY_ONLY.has(policy as keyof typeof POLICIES)) return memoryAllow(policy, key, p.requests, windowSeconds(p.window));
+          return postgresAllow(policy, key, p.requests, windowSeconds(p.window));
+        },
+      },
+    ];
+    tiers = candidates.filter((t): t is Tier => t !== null);
   }
-  return redis;
+  return tiers;
 }
 
 export async function clientIp(): Promise<string> {
@@ -94,29 +174,23 @@ export async function clientIp(): Promise<string> {
 }
 
 /**
- * Returns true if the request may proceed. Without Upstash configured it allows
- * requests in development and denies them in production (fail closed).
+ * Returns true if the request may proceed. Tries Upstash, then the backup Redis, then Postgres counters (rate-limit-chain.ts), so running out of
+ * Upstash's free quota never locks people out. Only if every tier fails does the fail-open or fail-closed rule apply (closed in production).
+ * In development with no Redis configured it allows everything, as before.
  */
 export async function allowRequest(policy: keyof typeof POLICIES, key: string): Promise<boolean> {
-  const client = getRedis();
-  if (!client) return allowWhenLimiterUnavailable(policy, process.env.NODE_ENV === "production");
+  const production = process.env.NODE_ENV === "production";
+  const hasRedis = getTiers().length > 1; // Postgres is always there
+  if (!hasRedis && !production) return true;
 
-  let limiter = limiters.get(policy);
-  if (!limiter) {
-    // eslint-disable-next-line security/detect-object-injection -- `policy` is a typed key of POLICIES
-    const p = POLICIES[policy];
-    limiter = new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(p.requests, p.window),
-      prefix: `elevate:${policy}`,
-    });
-    limiters.set(policy, limiter);
-  }
-  try {
-    const { success } = await limiter.limit(key);
-    return success;
-  } catch {
+  const result = await checkChain(getTiers(), policy, key, breaker, Date.now, FAIL_OPEN.has(policy) ? FAST_TIMEOUT_MS : undefined);
+  if (!result) {
     console.error("rate limiter unavailable:", policy); // no key or request data
     return allowWhenLimiterUnavailable(policy, true);
   }
+  if (result.tier !== lastTier) {
+    lastTier = result.tier;
+    if (result.tier !== "upstash") console.warn("rate limiter is using:", result.tier);
+  }
+  return result.allowed;
 }
