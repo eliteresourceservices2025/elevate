@@ -28,6 +28,8 @@ Status: **server side (Phase 1), the monitoring pages (Phase 2a), the download p
 
 Team scope uses the time chain (`timeChainUserIds`), so an attendance lead counts. The floor (`listFloor`) is for leads and HR only.
 
+**No tracker app on the floor (owner decision 2026-12-08):** once a monitoring policy is published, `listFloor` also lists people clocked in or on a break on the ELEVATE clock with no active device (state `no_app`; counted as needing attention). Jibble-clock people are never `no_app`. The floor covers everyone not separated (probation and onboarding included), like Team attendance and the clock. It records nothing new and sends no notice (the offline alert still needs a device).
+
 ## Pieces
 
 | File | Job |

@@ -9,7 +9,7 @@ export const SHOT_REASON_LABELS: Record<string, string> = {
 
 export const reasonLabel = (reason: string) => SHOT_REASON_LABELS[reason] ?? reason;
 
-export type FloorStateKey = "active" | "idle" | "break" | "offline" | "out";
+export type FloorStateKey = "active" | "idle" | "break" | "offline" | "out" | "no_app";
 
 export const FLOOR_STATE_LABELS: Record<FloorStateKey, string> = {
   active: "Active",
@@ -17,6 +17,7 @@ export const FLOOR_STATE_LABELS: Record<FloorStateKey, string> = {
   break: "On break",
   offline: "Tracker offline",
   out: "Clocked out",
+  no_app: "No tracker app",
 };
 
 /** Short minutes text: "45 min", "2 h 5 min". */
