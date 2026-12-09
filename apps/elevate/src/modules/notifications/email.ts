@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
+import { countEmailSent } from "@/modules/service-usage/collectors";
 import { brevoTransportOptions, resolveEmailProvider, type EmailProviderName } from "./smtp-config";
 
 // Sending email. Production uses Brevo over SMTP or Resend over its HTTP API (see emailProvider()); with no
@@ -36,6 +37,7 @@ class ResendSender implements EmailSender {
     });
     // Only the status is kept: the response can echo the recipient's address.
     if (!response.ok) throw new Error(`Email provider refused the message (HTTP ${response.status})`);
+    await countEmailSent("resend", mail.bcc ? 2 : 1);
   }
 }
 
@@ -66,6 +68,7 @@ class SmtpSender implements EmailSender {
       const code = (error as { responseCode?: number; code?: string }).responseCode ?? (error as { code?: string }).code ?? "unknown";
       throw new Error(`Email provider refused the message (SMTP ${code})`);
     }
+    await countEmailSent("brevo", mail.bcc ? 2 : 1);
   }
 }
 

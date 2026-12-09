@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { isSendingSlow } from "@/modules/jibble/mirror-rules";
 import { hrUserIds, notify } from "@/modules/notifications/service";
+import { bumpCounter } from "@/modules/service-usage/collectors";
 import { JOBS, jobState, type JobState } from "./registry";
 import { jobRuns } from "./schema";
 
@@ -14,6 +15,7 @@ import { jobRuns } from "./schema";
  */
 export async function trackJob<T>(job: string, fn: () => Promise<T>): Promise<T> {
   await db.execute(sql`insert into ops.job_runs (job, last_started_at, runs) values (${job}, now(), 1) on conflict (job) do update set last_started_at = now(), runs = ops.job_runs.runs + 1`).catch(() => undefined);
+  await bumpCounter("inngest", "runs");
   try {
     const result = await fn();
     await db.execute(sql`update ops.job_runs set last_success_at = now() where job = ${job}`).catch(() => undefined);
