@@ -13,7 +13,7 @@ import { formatInZone } from "@/lib/time";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { EOD_TEMPLATE, HEARTBEAT_MS, MINUTE, breakChoiceLabel, breakLabel, needsWelcomeBack } from "@/modules/attendance/clock";
-import { BREAK_GRACE_MINUTES, coveringWindow, formatClock, headerClock, leaveEarlyText } from "@/modules/attendance/header-clock";
+import { BREAK_GRACE_MINUTES, coveringWindow, formatClock, headerClock, leaveEarlyText, nearHandover } from "@/modules/attendance/header-clock";
 import { EvidenceField, uploadEvidence } from "@/modules/attendance/components/evidence-field";
 import { answerIdlePrompt, cancelCorrection, clockIn, clockOut, endBreak, pingPresence, refreshClockStatus, reportIdlePrompt, requestClockSelfie, requestCorrection, saveShiftNote, startBreak, switchClient } from "@/modules/attendance/actions";
 import { clockStatusChanged } from "@/modules/attendance/clock-status-change";
@@ -491,7 +491,8 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
     run(
       () => clockIn({ ...(position ?? {}), selfiePath, clientId: picked?.clientId, projectId: picked?.projectId }),
       "Clocked in.",
-      () => {
+      (data) => {
+        if (data.notice) toast.warning(data.notice);
         if (status!.idleMinutes) void startIdleApi(status!.idleMinutes);
       },
     );
@@ -515,6 +516,20 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
 
   const shownTime = clock.label === "Starts" ? formatInZone(shift!.startMs, status.zone, "h:mm a") : `${clock.label === "Over break by" || clock.label === "Break grace" ? "+" : ""}${formatClock(clock.timeMs)}`;
   const leaveEarly = leaveEarlyText(clock, (ms) => formatInZone(ms, status.zone, "h:mm a"));
+
+  // Which client's hours end first, and who follows: the clock stops there and has to be started again for the next one.
+  const clientName = (id: string) => status.clients.find((c) => c.id === id)?.name;
+  const next =
+    working && status.handover
+      ? {
+          // A late start or a break within grace moves the stop a few minutes past the shift's end.
+          endsMs: nearHandover(status.handover.endsMs, status.stopAtMs) ? status.stopAtMs! : status.handover.endsMs,
+          endsAt: formatInZone(nearHandover(status.handover.endsMs, status.stopAtMs) ? status.stopAtMs! : status.handover.endsMs, status.zone, "h:mm a"),
+          startsAt: formatInZone(status.handover.nextStartsMs, status.zone, "h:mm a"),
+          current: clientName(status.handover.clientId) ?? "This client",
+          name: clientName(status.handover.nextClientId) ?? "your next client",
+        }
+      : null;
 
   const doClockOut = () => {
     setLeavingEarly(false);
@@ -541,7 +556,13 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
           </span>
           {status.shift ? (
             <span className="text-xs text-muted-foreground" suppressHydrationWarning>
-              Finish at {formatInZone(status.shift.finishMs, status.zone, "h:mm a")}
+              {waitingForStart && status.shift.startMs - nowMs > 15 * MINUTE ? "Time before then is not counted" : `Finish at ${formatInZone(status.shift.finishMs, status.zone, "h:mm a")}`}
+            </span>
+          ) : null}
+          {next && status.shift && next.endsMs < status.shift.finishMs && nowMs < next.endsMs ? (
+            <span className="flex max-w-36 gap-1 text-xs text-muted-foreground" title={`${next.current} until ${next.endsAt}, then ${next.name}`} suppressHydrationWarning>
+              <span className="truncate">{next.current}</span>
+              <span className="shrink-0">to {next.endsAt}</span>
             </span>
           ) : null}
         </span>
@@ -695,6 +716,7 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
             <p className="text-sm">
               {leaveEarly}
             </p>
+            {next && nowMs < next.endsMs ? <p className="text-sm font-medium">Moving on to {next.name}? Use Switch client instead of clocking out.</p> : null}
             <div className="flex flex-col gap-2">
               <Button size="lg" className="h-11 text-base font-semibold" onClick={() => setLeavingEarly(false)}>
                 Keep working
@@ -748,6 +770,13 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
             <p className="text-sm">
               Your clock will stop by itself at {formatInZone(status.stopAtMs!, status.zone, "h:mm a")}. If you need to keep working, ask for extra hours now. Without approval, time after that is not counted.
             </p>
+            {next && nearHandover(status.handover!.endsMs, status.stopAtMs) ? (
+              <p className="text-sm font-medium">
+                {status.handover!.nextStartsMs === status.handover!.endsMs
+                  ? `Your ${next.name} hours follow at ${next.startsAt}. Use Switch client before then to keep your clock running, or clock in again after it stops.`
+                  : `Your ${next.name} hours start at ${next.startsAt}. Clock in again for ${next.name} then.`}
+              </p>
+            ) : null}
             <div className="flex flex-col gap-2">
               <Link href="/extra-hours" onClick={() => setDismissedStopWarning(status.stopAtMs)} className={cn(buttonVariants({ size: "lg" }), "h-11 text-base font-semibold")}>
                 Ask for extra hours
@@ -816,7 +845,7 @@ export function ClockWidget({ status: statusProp }: { status: ClockStatus | null
         </div>
       ) : null}
 
-      {welcome && status.sessionStartMs !== null ? <WelcomeBack seenMs={welcome.seenMs} startMs={status.sessionStartMs} zone={status.zone} online={online} onDone={() => setWelcome(null)} /> : null}
+      {welcome && status.startedAtMs !== null ? <WelcomeBack seenMs={welcome.seenMs} startMs={status.startedAtMs} zone={status.zone} online={online} onDone={() => setWelcome(null)} /> : null}
 
       {eodSession ? <EodNote sessionId={eodSession} onDone={() => setEodSession(null)} /> : null}
 

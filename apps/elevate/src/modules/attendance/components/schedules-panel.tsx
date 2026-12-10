@@ -22,6 +22,7 @@ type ScheduleListClients = ScheduleClient[];
 
 const isCurrent = (r: ScheduleListRow) => r.entries.some((e) => e.status === "current");
 const isUpcoming = (r: ScheduleListRow) => r.entries.some((e) => e.status === "upcoming");
+const notArizona = (r: ScheduleListRow) => r.entries.some((e) => e.status !== "past" && e.arizonaRange !== null);
 
 /** The next seven days of someone with no fixed schedule. A weekend with nothing set expects no work. */
 const nextDays = (r: ScheduleListRow, today: string) =>
@@ -32,7 +33,7 @@ const nextDays = (r: ScheduleListRow, today: string) =>
   });
 
 /** Set a schedule: shift patterns, or just hours per day for a contractor with no fixed schedule. */
-function SetScheduleForm({ picked, today, clients, onDone }: { picked: string[]; today: string; clients: ScheduleListClients; onDone: () => void }) {
+function SetScheduleForm({ picked, people, today, clients, onDone }: { picked: string[]; people: ScheduleListRow[]; today: string; clients: ScheduleListClients; onDone: () => void }) {
   const [mode, setMode] = useState<"fixed" | "hours">("fixed");
   return (
     <div className="space-y-4">
@@ -46,7 +47,7 @@ function SetScheduleForm({ picked, today, clients, onDone }: { picked: string[];
           Hours per day only (no fixed schedule)
         </label>
       </fieldset>
-      {mode === "fixed" ? <AddScheduleForm people={picked} today={today} clients={clients} onDone={onDone} /> : <HoursRangeForm picked={picked} today={today} onDone={onDone} />}
+      {mode === "fixed" ? <AddScheduleForm people={picked} saved={people.filter((r) => picked.includes(r.employeeId))} today={today} clients={clients} onDone={onDone} /> : <HoursRangeForm picked={picked} today={today} onDone={onDone} />}
     </div>
   );
 }
@@ -97,17 +98,17 @@ export function SchedulesPanel({ rows, withoutSchedule, today, clients }: { rows
   const { run, pending } = useRun();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
-  const [view, setView] = useState<"needs" | "current" | "upcoming" | "all">("needs");
+  const [view, setView] = useState<"needs" | "current" | "upcoming" | "zone" | "all">("needs");
 
   const counts = useMemo(
-    () => ({ needs: withoutSchedule, current: rows.filter(isCurrent).length, upcoming: rows.filter(isUpcoming).length, all: rows.length }),
+    () => ({ needs: withoutSchedule, current: rows.filter(isCurrent).length, upcoming: rows.filter(isUpcoming).length, zone: rows.filter(notArizona).length, all: rows.length }),
     [rows, withoutSchedule],
   );
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return rows.filter((r) => {
-      const matchesView = view === "all" || (view === "needs" && !isCurrent(r)) || (view === "current" && isCurrent(r)) || (view === "upcoming" && isUpcoming(r));
+      const matchesView = view === "all" || (view === "needs" && !isCurrent(r)) || (view === "current" && isCurrent(r)) || (view === "upcoming" && isUpcoming(r)) || (view === "zone" && notArizona(r));
       return matchesView && (q === "" || r.name.toLowerCase().includes(q) || (r.team ?? "").toLowerCase().includes(q));
     });
   }, [rows, filter, view]);
@@ -142,6 +143,7 @@ export function SchedulesPanel({ rows, withoutSchedule, today, clients }: { rows
                 <TabsTrigger value="needs">Needs setup <Badge variant="secondary">{counts.needs}</Badge></TabsTrigger>
                 <TabsTrigger value="current">Current <Badge variant="secondary">{counts.current}</Badge></TabsTrigger>
                 <TabsTrigger value="upcoming">Upcoming changes <Badge variant="secondary">{counts.upcoming}</Badge></TabsTrigger>
+                <TabsTrigger value="zone">Not in Arizona time <Badge variant="secondary">{counts.zone}</Badge></TabsTrigger>
                 <TabsTrigger value="all">All people <Badge variant="secondary">{counts.all}</Badge></TabsTrigger>
               </TabsList>
             </div>
@@ -152,7 +154,7 @@ export function SchedulesPanel({ rows, withoutSchedule, today, clients }: { rows
               <div className="flex flex-wrap gap-2">
                 <Button type="button" size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear selection</Button>
                 <FormDialog label={`Set schedule for ${picked.size}`} title="Set a schedule" description="Times are in the schedule's time zone. By default the new shifts are added to what each person already has. Anyone clocked in now follows the change as soon as you save." size="xl">
-                  <SetScheduleForm picked={[...picked]} today={today} clients={clients} onDone={() => setPicked(new Set())} />
+                  <SetScheduleForm picked={[...picked]} people={rows} today={today} clients={clients} onDone={() => setPicked(new Set())} />
                 </FormDialog>
                 <FormDialog label={`End schedule for ${picked.size}`} title="End schedules" description="Ends the current schedule of everyone selected." variant="outline" size="md">
                   <EndSchedulesForm picked={[...picked]} today={today} run={run} pending={pending} onDone={() => setPicked(new Set())} />
@@ -223,7 +225,7 @@ export function SchedulesPanel({ rows, withoutSchedule, today, clients }: { rows
                         triggerSize="sm"
                         size="xl"
                       >
-                        <SetScheduleForm picked={[r.employeeId]} today={today} clients={clients} onDone={() => setPicked(new Set())} />
+                        <SetScheduleForm picked={[r.employeeId]} people={rows} today={today} clients={clients} onDone={() => setPicked(new Set())} />
                       </FormDialog>
                       </>
                     ) : (

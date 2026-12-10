@@ -25,7 +25,7 @@ A shift belongs to the day it **starts** in the person's own time zone.
 3. Choose what saving does:
    - **Add to their current schedules** keeps what they have.
    - **Replace all their schedules from the start date** ends everything else the day before.
-4. Fill in **Starts on** and, if needed, **Time zone**. Leave the zone empty to use each client's time zone.
+4. Fill in **Starts on** and, if needed, **Time zone**. Leave the zone empty to use each client's time zone, and type the shift in that time. For a client outside Arizona time, the form also shows the hours in Arizona: check them before you save.
 5. For each shift pattern, fill in **Client**, **Shift starts**, **Shift ends**, **Client hours per day**, **Unpaid break (minutes)** and **Working days**. An end before the start means the shift ends the next day.
 6. For another time or client, click **Add another shift pattern**.
 7. Save. A message says **Schedule saved**.

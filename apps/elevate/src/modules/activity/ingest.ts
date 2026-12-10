@@ -47,15 +47,19 @@ async function todayFor(employeeId: string, zone: string, nowMs: number) {
 async function headerFor(employeeId: string, zone: string) {
   const run = await loadRunningClock(employeeId, zone, replayClock(await loadRecentEvents(db, employeeId)));
   const whole = (ms: number | null) => (ms === null ? null : Math.round(ms));
+  const now = Date.now();
+  // The installed app counts from `countFromMs` to its own now even before the shift starts, so while waiting that point is set from this
+  // poll (it asks every 30 seconds): it then reads the hours already counted today.
+  const held = run.shift && now < run.shift.startMs ? run.shift.heldMs : undefined;
   return {
-    serverNowMs: Date.now(),
+    serverNowMs: now,
     zone,
     sessionStartMs: whole(run.sessionStartMs),
     breakDoneMs: Math.round(run.breakDoneMs),
     breakStartMs: whole(run.breakStartMs),
     breakPlannedMinutes: run.breakPlannedMinutes,
     breakGrace: run.breakGrace,
-    shift: run.shift && { startMs: Math.round(run.shift.startMs), finishMs: Math.round(run.shift.finishMs), scheduledMinutes: Math.round(run.shift.scheduledMinutes), countFromMs: whole(run.shift.countFromMs) },
+    shift: run.shift && { startMs: Math.round(run.shift.startMs), finishMs: Math.round(run.shift.finishMs), scheduledMinutes: Math.round(run.shift.scheduledMinutes), countFromMs: held === undefined ? whole(run.shift.countFromMs) : Math.round(now - held), heldMs: held === undefined ? undefined : Math.round(held) },
     extraWindows: run.extraWindows.map((w) => ({ startMs: Math.round(w.startMs), endMs: Math.round(w.endMs) })),
   };
 }

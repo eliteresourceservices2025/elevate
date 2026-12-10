@@ -5,7 +5,7 @@
 // STARTS in the PERSON's own zone, the same rule as attendance days, so a night shift worked from Manila is one day.
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
-import { SECONDARY_TIMEZONE } from "@/lib/time";
+import { DEFAULT_TIMEZONE, SECONDARY_TIMEZONE } from "@/lib/time";
 
 const DAY_MS = 86_400_000;
 const MINUTE = 60_000;
@@ -350,4 +350,46 @@ export function describeSchedule(schedule: ScheduleLite, referenceDate: string, 
   if (endMs <= startMs) endMs = fromZonedTime(`${addDays(d, 1)}T${schedule.endTime}:00`, schedule.zone).getTime();
   const range = (zone: string) => `${to12h(startMs, zone)} - ${to12h(endMs, zone)}`;
   return { days: weekdaysLabel(schedule.weekdays), client: range(schedule.zone), manila: range(secondaryZone), zone: schedule.zone };
+}
+
+/** The same shift on Arizona's clock, for a schedule kept in a zone that differs on that date; null when they agree. */
+export function arizonaRange(schedule: ScheduleLite, referenceDate: string): string | null {
+  const d = describeSchedule(schedule, referenceDate, DEFAULT_TIMEZONE);
+  return d.manila === d.client ? null : d.manila;
+}
+
+type GapRow = { startTime: string; endTime: string; zone: string; weekdays: readonly number[] };
+
+/** Further apart than this, two shifts are a night's rest and not a gap in one day's work. */
+const REST_MS = 12 * 3_600_000;
+
+/**
+ * Time between shifts that is part of no shift, so it is not counted: read over the week from `from`, on Arizona's clock (each shift may be
+ * kept in its own zone, and may run past midnight). Only gaps next to a shift being entered are returned, not ones already saved.
+ */
+export function unscheduledGaps(entered: readonly GapRow[], saved: readonly GapRow[], from: string): { from: string; to: string }[] {
+  const stretches: { start: number; end: number; entered: boolean }[] = [];
+  for (let i = -1; i <= 7; i += 1) {
+    const date = addDays(from, i);
+    for (const [rows, isEntered] of [[entered, true], [saved, false]] as const) {
+      for (const r of rows) {
+        if (!r.weekdays.includes(isoWeekday(date))) continue;
+        const start = fromZonedTime(`${date}T${r.startTime}:00`, r.zone).getTime();
+        const end = fromZonedTime(`${r.endTime > r.startTime ? date : addDays(date, 1)}T${r.endTime}:00`, r.zone).getTime();
+        stretches.push({ start, end, entered: isEntered });
+      }
+    }
+  }
+  stretches.sort((a, b) => a.start - b.start);
+  const clock = (ms: number) => formatInTimeZone(ms, DEFAULT_TIMEZONE, "HH:mm");
+  const gaps = new Map<string, { from: string; to: string }>();
+  let last: { end: number; entered: boolean } | null = null;
+  for (const s of stretches) {
+    if (last && s.start > last.end && s.start - last.end < REST_MS && (last.entered || s.entered)) {
+      const gap = { from: clock(last.end), to: clock(s.start) };
+      gaps.set(`${gap.from}-${gap.to}`, gap);
+    }
+    if (!last || s.end > last.end) last = s;
+  }
+  return [...gaps.values()];
 }

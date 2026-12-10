@@ -27,7 +27,16 @@ export function coveringWindow<W extends { startMs: number; endMs: number }>(win
   return windows.filter((w) => w.startMs <= nowMs + leadMs && w.endMs > nowMs).sort((a, b) => b.endMs - a.endMs)[0] ?? null;
 }
 
-export type HeaderShift = { startMs: number; finishMs: number; scheduledMinutes: number; countFromMs: number | null };
+/** How far grace can move a stop past the shift's own end and still be that client's hand-over. */
+export const HANDOVER_SLACK_MS = 20 * 60_000;
+
+/** Whether the automatic stop is the one at the end of a client's shift that another client follows. */
+export function nearHandover(endsMs: number, stopAtMs: number | null): boolean {
+  return stopAtMs !== null && stopAtMs >= endsMs && stopAtMs - endsMs <= HANDOVER_SLACK_MS;
+}
+
+/** `heldMs`: what was already counted today, shown while waiting for a later shift. */
+export type HeaderShift = { startMs: number; finishMs: number; scheduledMinutes: number; countFromMs: number | null; heldMs?: number };
 
 export type HeaderClockInput = {
   state: "out" | "working" | "break";
@@ -62,7 +71,9 @@ export function headerClock(input: HeaderClockInput, nowMs: number): HeaderClock
   const shift = working && !coveringWindow(input.extraWindows, nowMs) ? input.shift : null;
   const waitingForStart = shift !== null && nowMs < shift.startMs;
   const countFromMs = shift?.countFromMs ?? input.sessionStartMs;
-  const elapsed = !working || countFromMs === null ? 0 : Math.max(0, nowMs - countFromMs - input.breakDoneMs - (input.breakStartMs ? nowMs - input.breakStartMs : 0));
+  const running = !working || countFromMs === null ? 0 : Math.max(0, nowMs - countFromMs - input.breakDoneMs - (input.breakStartMs ? nowMs - input.breakStartMs : 0));
+  // While waiting for a shift the count stands still at what was already counted today.
+  const elapsed = working && shift && nowMs < shift.startMs ? (shift.heldMs ?? running) : running;
   const workedMs = shift && nowMs <= shift.finishMs ? Math.min(elapsed, shift.scheduledMinutes * MINUTE) : elapsed;
   const minutesEarly = shift ? Math.max(0, Math.round((shift.finishMs - (nowMs - (nowMs % MINUTE))) / MINUTE)) : 0;
 
@@ -82,6 +93,6 @@ export function headerClock(input: HeaderClockInput, nowMs: number): HeaderClock
 export function leaveEarlyText(clock: HeaderClock, time: (ms: number) => string): string | null {
   if (!clock.shift || clock.minutesEarly <= 0) return null;
   return clock.waitingForStart
-    ? `Your shift starts at ${time(clock.shift.startMs)}. If you clock out now, nothing is counted.`
+    ? `Your shift starts at ${time(clock.shift.startMs)}. If you clock out now, nothing from this session is counted.`
     : `Your finish time today is ${time(clock.shift.finishMs)}. Clocking out now records ${formatDuration(clock.minutesEarly * MINUTE)} as leaving early.`;
 }

@@ -1,6 +1,6 @@
 // Pure shaping of a person's schedules for the screens: the entry lines, the week and the Mon-to-Sun chips. No database and no clock.
 
-import { addDays, describeSchedule, schedulesFor, weekOf, type ScheduleLite } from "./schedule";
+import { addDays, arizonaRange, describeSchedule, schedulesFor, weekOf, type ScheduleLite } from "./schedule";
 
 export type ScheduleEntry = {
   id: string;
@@ -18,6 +18,8 @@ export type ScheduleEntry = {
   /** The shift in the schedule's zone and in Manila. */
   clientRange: string;
   manilaRange: string;
+  /** The shift on Arizona's clock when the schedule's zone differs from it; null when they agree. */
+  arizonaRange: string | null;
   status: "current" | "upcoming" | "past";
   /** Started recently enough (or not yet) to be fixed in place. */
   canEdit: boolean;
@@ -37,7 +39,8 @@ export const MAX_EDIT_BACK_DAYS = 7;
 
 export function toEntry(s: Entry, today: string, names: ReadonlyMap<string, string>): ScheduleEntry {
   // Describe the shift on a day it really applies (today, or when it starts), so daylight saving shows the right Manila hours.
-  const d = describeSchedule(s, s.effectiveFrom > today ? s.effectiveFrom : s.effectiveTo !== null && s.effectiveTo < today ? s.effectiveFrom : today);
+  const reference = s.effectiveFrom > today ? s.effectiveFrom : s.effectiveTo !== null && s.effectiveTo < today ? s.effectiveFrom : today;
+  const d = describeSchedule(s, reference);
   return {
     id: s.id,
     clientId: s.clientId ?? null,
@@ -53,6 +56,7 @@ export function toEntry(s: Entry, today: string, names: ReadonlyMap<string, stri
     allottedMinutes: s.allottedMinutesPerDay ?? null,
     clientRange: d.client,
     manilaRange: d.manila,
+    arizonaRange: arizonaRange(s, reference),
     status: s.effectiveFrom > today ? "upcoming" : s.effectiveTo !== null && s.effectiveTo < today ? "past" : "current",
     canEdit: s.effectiveFrom >= addDays(today, -MAX_EDIT_BACK_DAYS),
   };

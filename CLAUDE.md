@@ -145,6 +145,7 @@ Jibble mirror, repair job, safety lock, pause switch.
 Shift schedules, nightly flags, extra-hours requests.
 
 - A shift belongs to the day it starts in the person's own zone; people with no schedule get no flags.
+- A new schedule is in the client's time zone unless HR types another (HR types client times); the form shows the Arizona hours so a wrong one is seen before saving. The clock's big timer counts the whole day across clients, and still stops at the end of each client's shift (owner decision).
 - A person can have any number of schedules at once, even several for one client (client and allotted hours per day on each; hours never overlap; nothing deleted, an entry that never took effect is marked removed) (owner decision 2026-11-25); make-up hours (`/make-up-hours`, asked before working, a lead approves, never your own) are straight time, never extra hours (owner decision 2026-11-24).
 - HR and Super Admin can change ONE day (`time.schedule_day_changes`): anything that judges or limits work reads `loadEffectiveSchedules`, editing reads `loadSchedules`. Hours per day of 0 is a day off that blocks clock-in (owner decision 2026-11-25).
 - On schedules and extra-hours requests copy says "extra hours", never "overtime" (payroll screens say "overtime (OT)", by the executives' choice); ELEVATE labels hours; the hours export computes nothing, and only the payroll module computes pay (never tax).
