@@ -4,7 +4,7 @@ summary: Add an authenticator app to your account so you can sign in safely.
 category: getting-started
 audience: all
 order: 2
-updated: 2026-10-21
+updated: 2026-12-09
 ---
 
 ELEVATE asks everyone for a 6-digit code when they sign in. The code comes from an authenticator app on your phone. This protects your account and the information in it. You set it up once.
@@ -35,6 +35,8 @@ After your email and password, the page **Two-step verification** asks for the c
 # Common mistakes
 
 - **The code is rejected.** It changes every 30 seconds. Wait for a new one and type it again. Also check that your phone's clock is on automatic time.
+- **You scanned more than once.** Delete the old **ELEVATE** entries in your authenticator app, then scan the code that is on the page now.
+- **You got an email that a verification method was removed while setting up.** ELEVATE cleared a setup that was never finished. Finish with the code now on the page. If you were not setting up, tell a Super Admin.
 - **You got a new phone.** Ask a Super Admin to reset your authenticator. You will set it up again on the new phone.
 
 # Try it yourself

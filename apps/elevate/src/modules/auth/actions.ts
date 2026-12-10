@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { allowRequest, clientIp } from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { writeAudit, type AuditEntry } from "@/modules/audit/write";
+import { clearPendingEnrollment, readPendingEnrollment, savePendingEnrollment, type PendingEnrollment } from "./mfa-enrollment";
 import { signInFailureMessage, signUpFailureMessage } from "./signup-errors";
 import {
   forgotPasswordSchema,
@@ -119,7 +120,7 @@ export async function updatePassword(input: unknown): Promise<ActionResult> {
   return { ok: true, data: undefined };
 }
 
-export type EnrollData = { factorId: string; qrCode: string; secret: string };
+export type EnrollData = PendingEnrollment;
 
 export async function startTotpEnrollment(): Promise<ActionResult<EnrollData>> {
   const supabase = await createSupabaseServerClient();
@@ -127,8 +128,16 @@ export async function startTotpEnrollment(): Promise<ActionResult<EnrollData>> {
   if (!auth.user) return fail("Sign in again.");
   if (!(await allowRequest("mfa", auth.user.id))) return fail(TOO_MANY);
 
+  const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+  // Without the list there is no telling whether the kept setup still exists, so leave everything as it is.
+  if (listError) return fail(GENERIC);
+  // A reload gets the same unfinished setup back, as long as its factor still exists.
+  const pending = await readPendingEnrollment(auth.user.id);
+  if (pending && factors?.all.some((f) => f.id === pending.factorId && f.status === "unverified")) {
+    return { ok: true, data: pending };
+  }
+
   // Remove abandoned, unverified factors so enrollment can be retried.
-  const { data: factors } = await supabase.auth.mfa.listFactors();
   for (const f of factors?.all ?? []) {
     if (f.factor_type === "totp" && f.status === "unverified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   }
@@ -139,7 +148,13 @@ export async function startTotpEnrollment(): Promise<ActionResult<EnrollData>> {
     friendlyName: `ELEVATE ${new Date().toISOString().slice(0, 10)}`,
   });
   if (error || !data) return fail(GENERIC);
-  return { ok: true, data: { factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret } };
+  const enrollment = { factorId: data.id, secret: data.totp.secret, uri: data.totp.uri };
+  try {
+    await savePendingEnrollment(auth.user.id, enrollment);
+  } catch {
+    console.error("mfa setup could not be kept for a reload"); // setting up still works
+  }
+  return { ok: true, data: enrollment };
 }
 
 /** Verifies a 6-digit code for enrollment or sign-in. Success upgrades the session to AAL2. */
@@ -162,7 +177,10 @@ export async function verifyTotp(factorId: string, input: unknown): Promise<Acti
     return fail("That code did not work. Check your authenticator app and try again.");
   }
 
-  if (enrolling) await auditAuth({ actor, action: "auth.mfa_enrolled" });
+  if (enrolling) {
+    await clearPendingEnrollment();
+    await auditAuth({ actor, action: "auth.mfa_enrolled" });
+  }
   // Reaching AAL2 is the moment a person is really signed in, for any sign-in method.
   await auditAuth({ actor, action: "auth.login", metadata: { provider: auth.user.app_metadata?.provider ?? null } });
   return { ok: true, data: undefined };

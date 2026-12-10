@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "@/components/feedback-dialog";
@@ -25,12 +26,18 @@ export function MfaForm({ factorId, next = "/dashboard" }: { factorId: string | 
   useEffect(() => {
     if (factorId !== null) return;
     let cancelled = false;
-    startTotpEnrollment().then((result) => {
-      if (cancelled) return;
-      if (result.ok) setEnroll(result.data);
-      else toast.error(result.error);
-      setLoading(false);
-    });
+    startTotpEnrollment()
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok) setEnroll(result.data);
+        else toast.error(result.error);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        toast.error("Could not prepare your code. Check your connection and reload the page.");
+        setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -57,13 +64,15 @@ export function MfaForm({ factorId, next = "/dashboard" }: { factorId: string | 
           {loading ? <p role="status">Preparing your code…</p> : null}
           {enroll ? (
             <>
-              {/* eslint-disable-next-line @next/next/no-img-element -- inline data URL from Supabase; nothing to optimise */}
-              <img
-                src={enroll.qrCode}
-                alt="QR code for your authenticator app"
-                width={176}
-                height={176}
-                className="mx-auto rounded-lg border bg-white p-2"
+              <QRCodeSVG
+                value={enroll.uri}
+                size={176}
+                level="M"
+                marginSize={4}
+                role="img"
+                aria-label="QR code for your authenticator app"
+                title="QR code for your authenticator app"
+                className="mx-auto rounded-lg border"
               />
               <p className="text-xs text-muted-foreground">
                 Cannot scan? Enter this key instead: <span className="font-mono break-all">{enroll.secret}</span>
