@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The tracker routes sit outside the sign-in gate, so each one must check the device token itself. The database is replaced by mocks.
 
-const state = vi.hoisted(() => ({ device: null as null | { deviceId: string; employeeId: string }, allow: true }));
+const state = vi.hoisted(() => ({ device: null as null | { deviceId: string; employeeId: string }, allow: true, down: false, policies: [] as string[] }));
 vi.mock("@/modules/activity/device-auth", () => ({
   authenticateDevice: vi.fn(async () => state.device),
   redeemEnrollmentCode: vi.fn(async () => ({ ok: true, token: "tok", deviceId: "d1", employeeId: "e1" })),
@@ -13,7 +13,10 @@ vi.mock("@/modules/activity/ingest", () => ({
   requestShot: vi.fn(async () => ({ ok: true, shotId: "s1", path: "p", token: "t" })),
   finalizeShot: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => state.allow) }));
+vi.mock("@/lib/rate-limit", () => ({
+  allowRequest: vi.fn(async (policy: string) => (state.policies.push(policy), state.allow)),
+  checkRequest: vi.fn(async (policy: string) => (state.policies.push(policy), state.down ? "unavailable" : state.allow ? "ok" : "limited")),
+}));
 vi.mock("@/modules/activity/releases-service", () => ({ minRequiredVersion: vi.fn(async () => null), clearReleaseCache: vi.fn(), getPublishedReleases: vi.fn(async () => []) }));
 
 const enroll = await import("./enroll/route");
@@ -82,6 +85,28 @@ describe("rate limit", () => {
     state.allow = false;
     expect((await enroll.POST(post("/api/tracker/enroll", { code: "ABCD2345", name: "PC", os: "windows", appVersion: "1.0.0" }))).status).toBe(429);
     expect((await segments.POST(post("/api/tracker/segments", { segments: [] }, AUTH))).status).toBe(429);
+  });
+});
+
+describe("the Connect step's own limit", () => {
+  const connect = () => enroll.POST(post("/api/tracker/enroll", { code: "ABCD2345", name: "PC", os: "windows", appVersion: "1.0.0" }));
+
+  it("is counted apart from asking for codes, because many people can share one address", async () => {
+    state.allow = true;
+    state.policies.length = 0;
+    await connect();
+    expect(state.policies).toEqual(["trackerConnect"]);
+  });
+
+  it("does not tell the app it tried too often when the limit cannot be checked", async () => {
+    state.down = true;
+    try {
+      const res = await connect();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "unavailable" });
+    } finally {
+      state.down = false;
+    }
   });
 });
 

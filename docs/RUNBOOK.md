@@ -271,7 +271,7 @@ Server side only for now (see `docs/modules/activity-tracker.md`). Jobs: `tracke
 | What you see | What it means | What to do |
 |---|---|---|
 | Email from Upstash: "reached free tier limit" | The 500,000 commands a month are used up (limits reset on the 1st). | Nothing urgent: ELEVATE switches by itself, first to the backup Redis (`ops/redis-fallback`, if set up), then to Postgres counters. Nobody is locked out and limiting stays on. The server log says `rate limiter is using: backup-redis` or `postgres`. |
-| Log says `rate limiter unavailable` | Every tier failed (Upstash, backup and the database). Login, uploads and downloads are refused until one answers; the clock keeps working. | Check Supabase and the Upstash/backup variables. |
+| Log says `rate limiter unavailable` | Every tier failed (Upstash, backup and the database). Login, uploads and downloads are refused until one answers; the clock and tracker codes keep working. | Check Supabase and the Upstash/backup variables. |
 | Safe Voice or Learn say "too many tries" for everyone | Upstash is over quota and no backup Redis is set on that Vercel project (they have no Postgres tier). | Set `FALLBACK_REDIS_REST_URL` and `FALLBACK_REDIS_REST_TOKEN` on that project, or upgrade Upstash. |
 | Backup Redis does not answer | The computer running Docker is off or the tunnel is down. | Start Docker Desktop and run `docker compose up -d` in `ops/redis-fallback`. Until then Postgres counters cover it. |
 

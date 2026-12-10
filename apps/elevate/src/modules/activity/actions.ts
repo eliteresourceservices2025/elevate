@@ -20,14 +20,15 @@ import { activitySettingsSchema, archiveCategorySchema, categorySchema, revokeDe
 const refresh = () => revalidatePath("/tracker/download");
 
 /** A one-time code (valid 15 minutes) to type into the ELEVATE Tracker App on one's own computer. */
-export async function createEnrollmentCode(): Promise<ActionResult<{ code: string; expiresAt: string }>> {
+export async function createEnrollmentCode(): Promise<ActionResult<{ code: string; validForSeconds: number }>> {
   const actor = await requireUser();
   return runAction(async () => {
     await authorize(actor, "tracker.enroll", { ownerUserId: actor.id });
-    if (!(await allowRequest("trackerEnroll", actor.id))) return fail("Too many codes. Wait a few minutes and try again.");
     const person = await personForUser(db, actor.id);
     if (!(await monitoringPolicyPublished(db))) return fail("The tracker is not available yet. It turns on once the monitoring policy is published.");
     if ((await clockSourceOf(db, person.id)) === "jibble") return fail("Your hours come from Jibble for now, so the tracker is not available to you yet. Ask HR.");
+    // Counted only once a code would really be made: a refused click must not use up the allowance and hide its own reason.
+    if (!(await allowRequest("trackerEnroll", actor.id))) return fail("You have asked for too many codes. You can try again within an hour.");
     const code = newEnrollmentCode();
     const expiresAt = new Date(Date.now() + ENROLLMENT_TTL_MS);
     await db.transaction(async (tx) => {
@@ -36,7 +37,7 @@ export async function createEnrollmentCode(): Promise<ActionResult<{ code: strin
       await tx.insert(trackerEnrollmentCodes).values({ employeeId: person.id, codeHash: hashSecret(code), expiresAt });
       await writeAudit({ actor, action: "tracker.code_created", targetType: "employee", targetId: person.id }, tx);
     });
-    return { ok: true, data: { code, expiresAt: expiresAt.toISOString() } };
+    return { ok: true, data: { code, validForSeconds: ENROLLMENT_TTL_MS / 1000 } };
   });
 }
 

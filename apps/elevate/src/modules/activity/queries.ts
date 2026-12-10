@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DEFAULT_TIMEZONE, formatInZone } from "@/lib/time";
 import { addDays } from "@/modules/attendance/schedule";
+import { clockSourceOf } from "@/modules/attendance/clock-source";
 import { monitoringPolicyPublished, personForUser, prefsFor } from "@/modules/attendance/service";
 import { loadWorkLog } from "@/modules/attendance/work-log";
 import { reportName, timeDownlineEmployeeIds, todayInZone } from "@/modules/org/service";
@@ -290,7 +291,7 @@ export async function listMyShotViews(): Promise<ShotViewRow[]> {
   return rows.map((r) => ({ viewer: r.viewer, day: r.day, reason: r.reason, count: r.n }));
 }
 
-export type MyDayCardData = { date: string; today: string; policy: boolean; hasDevice: boolean; zone: string; day: ActivityDay | null; views: ShotViewRow[]; devices: DeviceRow[] };
+export type MyDayCardData = { date: string; today: string; policy: boolean; jibbleClock: boolean; hasDevice: boolean; zone: string; day: ActivityDay | null; views: ShotViewRow[]; devices: DeviceRow[] };
 
 /** Everything the "My day" card shows. Nothing is read unless a monitoring policy is published (the tracker is off before that). */
 export async function getMyDayCard(input: unknown): Promise<MyDayCardData> {
@@ -302,11 +303,12 @@ export async function getMyDayCard(input: unknown): Promise<MyDayCardData> {
   const today = formatInZone(Date.now(), zone, "yyyy-MM-dd");
   const asked = daySchema.safeParse(input);
   const date = asked.success && asked.data.date <= today ? asked.data.date : today;
-  if (!(await monitoringPolicyPublished(db))) return { date, today, policy: false, hasDevice: false, zone, day: null, views: [], devices: [] };
+  if (!(await monitoringPolicyPublished(db))) return { date, today, policy: false, jibbleClock: false, hasDevice: false, zone, day: null, views: [], devices: [] };
+  const jibbleClock = (await clockSourceOf(db, person.id)) === "jibble";
   const devices = await db.select().from(trackerDevices).where(and(eq(trackerDevices.employeeId, person.id), eq(trackerDevices.status, "active"))).orderBy(trackerDevices.createdAt).limit(10);
   const rows: DeviceRow[] = devices.map((d) => ({ id: d.id, employeeId: d.employeeId, name: d.name, os: d.os, appVersion: d.appVersion, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, status: d.status, permissionsOk: d.permissionsOk, queueSize: d.queueSize }));
-  if (rows.length === 0) return { date, today, policy: true, hasDevice: false, zone, day: null, views: [], devices: [] };
-  return { date, today, policy: true, hasDevice: true, zone, day: await dayFor(person.id, date, true), views: await listMyShotViews(), devices: rows };
+  if (rows.length === 0) return { date, today, policy: true, jibbleClock, hasDevice: false, zone, day: null, views: [], devices: [] };
+  return { date, today, policy: true, jibbleClock, hasDevice: true, zone, day: await dayFor(person.id, date, true), views: await listMyShotViews(), devices: rows };
 }
 
 export type FleetRow = DeviceRow & { person: string; behind: boolean };
