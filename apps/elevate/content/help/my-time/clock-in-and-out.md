@@ -28,12 +28,18 @@ A message says **Clocked in.** The clock now shows how long you have been workin
 
 This is for days with a set shift.
 
-- **Early.** You can clock in before your shift. The clock says when it **Starts**, and counting begins then.
+- **Early.** You can clock in before your shift. The clock says when it **Starts**, and counting begins then. Time before your shift is not counted.
 - **Up to 5 minutes late.** You are on time. The same minutes are added to your finish, shown as **Finish at**.
 - **More than 5 minutes late.** All the minutes from the shift start are recorded as late.
 - **Leaving before your finish.** ELEVATE asks **Clock out early?** first. There is no grace for leaving early.
 
 Your timesheet shows the hours that count. **Actual** next to a day shows when you really clicked.
+
+# Two or more clients in one day
+
+- The timer shows your hours for the **whole day**, not just the current client.
+- If one shift follows straight after another, **Finish at** is the end of the last one, and under it you see when your current client's hours end.
+- The clock **stops by itself** at the end of each client's hours. To carry on without stopping, use **Switch client** before then. If it has already stopped, clock in again for the next client.
 
 # Take a break
 

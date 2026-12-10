@@ -41,8 +41,12 @@ async function myEmployee(userId: string) {
 
 export type ClockStatus = {
   state: ClockState;
-  /** When the current session started (ms), if there is one. */
+  /** Where the running count starts (ms), if clocked in: the session's start moved back by what was already counted today. */
   sessionStartMs: number | null;
+  /** When the current session really started (ms). */
+  startedAtMs: number | null;
+  /** The end of the current client's shift and the client that follows it today; null when none follows. */
+  handover: { endsMs: number; clientId: string; nextClientId: string; nextStartsMs: number } | null;
   /** Break time already finished in this session (ms), and when an open break started. */
   breakDoneMs: number;
   breakStartMs: number | null;

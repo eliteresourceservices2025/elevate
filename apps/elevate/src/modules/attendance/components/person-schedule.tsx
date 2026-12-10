@@ -129,7 +129,7 @@ export function PersonScheduleView({ data, basePath }: { data: PersonSchedule; b
                     {entry ? <span className="text-muted-foreground"> {entry.zone}</span> : null}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Manila {s.manilaRange}
+                    {entry?.arizonaRange ? `Arizona ${entry.arizonaRange} · ` : ""}Manila {s.manilaRange}
                     {entry?.allottedMinutes ? ` · ${entry.allottedMinutes / 60} h for the client` : ""}
                     {entry ? ` · ${entry.breakMinutes} min break` : ""}
                   </p>
@@ -171,6 +171,7 @@ export function PersonScheduleView({ data, basePath }: { data: PersonSchedule; b
               <div>
                 <p>
                   <span className="font-medium">{e.clientName ?? "No client"}</span> · {e.days}, {e.clientRange} ({e.zone})
+                  {e.arizonaRange ? <Badge variant="info" className="ml-2">Arizona {e.arizonaRange}</Badge> : null}
                   {e.status === "upcoming" ? <Badge variant="info" className="ml-2">Upcoming</Badge> : null}
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -227,7 +228,7 @@ export function ScheduleHeaderButtons({ data }: { data: PersonSchedule }) {
         </FormDialog>
       ) : null}
       <FormDialog label="Add schedule" title={`Add a schedule for ${data.name}`} description="Shift times and days are in the schedule's time zone." size="xl">
-        <AddScheduleForm people={[data.employeeId]} today={data.today} clients={data.clients} clockedIn={data.clockedIn} />
+        <AddScheduleForm people={[data.employeeId]} saved={[{ name: data.name, entries: data.entries }]} today={data.today} clients={data.clients} clockedIn={data.clockedIn} />
       </FormDialog>
     </>
   );

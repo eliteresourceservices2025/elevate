@@ -146,7 +146,12 @@ export type ClockResult = {
   outsideAllowedRange: boolean;
   /** On a clock-out: the clock-in event of the session that just ended, so an end-of-day note can attach to it. */
   sessionId: string | null;
+  /** On a clock-in well ahead of the shift: that the time until then is not counted. */
+  notice?: string;
 };
+
+/** A clock-in this long before the shift is told that the wait is not counted. */
+const EARLY_NOTICE_MS = 15 * MINUTE;
 
 /**
  * Records one clock event for the signed-in person. The time is the database clock and the IP comes from the request;
@@ -307,7 +312,15 @@ export async function performClock(actor: { id: string; email: string }, type: C
     mirrored = await enqueueMirror(tx, { employeeId: person.id, events: inserted, allowed: (monitoring && rules.jibbleMirror) || selfTest });
     mirroredEmployeeId = person.id;
 
+    // Clocked in long before the shift: say so now, not after the hours are missing.
+    let notice: string | undefined;
+    if (type === "clock_in" && !system) {
+      const startsAt = await waitingForShift(tx, person.id, prefs.zone, replayClock(await loadRecentEvents(tx, person.id)), Date.now());
+      if (startsAt !== null && startsAt - Date.now() > EARLY_NOTICE_MS) notice = `Your shift starts at ${formatInZone(startsAt, prefs.zone, "h:mm a")}. Time before then is not counted.`;
+    }
+
     return {
+      notice,
       state: transition(endsBreakToo ? "working" : replay.state, endsBreakToo ? "clock_out" : type)!,
       at: last!.occurredAt.toISOString(),
       outsideAllowedRange,

@@ -1,6 +1,6 @@
 import type { ClockStatus } from "./queries";
 
-type Watched = Pick<ClockStatus, "state" | "sessionStartMs" | "breakStartMs" | "currentClientId" | "currentProjectId" | "needsSelfie">;
+type Watched = Pick<ClockStatus, "state" | "startedAtMs" | "breakStartMs" | "currentClientId" | "currentProjectId" | "needsSelfie">;
 
 /**
  * Whether the person's clock is in a different state than the one the header shows: clocked in, on a break, clocked out, a new session or
@@ -10,7 +10,7 @@ export function clockStatusChanged(shown: Watched | null, latest: Watched | null
   if (!shown || !latest) return Boolean(shown) !== Boolean(latest);
   return (
     shown.state !== latest.state ||
-    shown.sessionStartMs !== latest.sessionStartMs ||
+    shown.startedAtMs !== latest.startedAtMs ||
     shown.breakStartMs !== latest.breakStartMs ||
     shown.currentClientId !== latest.currentClientId ||
     shown.currentProjectId !== latest.currentProjectId

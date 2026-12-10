@@ -9,9 +9,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { formatDateOnly } from "@/lib/time";
+import { DEFAULT_TIMEZONE, formatDateOnly, isValidTimeZone } from "@/lib/time";
 import { assignSchedule, removeSchedule, replaceSchedule, updateSchedule } from "../schedule-actions";
-import { addDays, describeSchedule, isValidTime, WEEKDAYS } from "../schedule";
+import { addDays, arizonaRange, describeSchedule, isValidTime, unscheduledGaps, WEEKDAYS } from "../schedule";
 import type { ScheduleEntry } from "../schedule-view";
 
 export const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "Asia/Manila", "Europe/London", "Australia/Sydney", "UTC"];
@@ -50,10 +50,11 @@ function ShiftFields({ id, value, onChange, clients, zone, from }: { id: string;
   const set = (patch: Partial<ShiftValues>) => onChange({ ...value, ...patch });
   // With no zone typed, the shift takes the client's, so the preview can use it too.
   const previewZone = zone || (clients.find((c) => c.id === value.clientId)?.timeZone ?? "");
-  const preview = useMemo(
-    () => (previewZone && from && isValidTime(value.startTime) && isValidTime(value.endTime) ? describeSchedule({ effectiveFrom: from, effectiveTo: null, startTime: value.startTime, endTime: value.endTime, weekdays: value.weekdays, breakMinutes: 0, zone: previewZone }, from) : null),
-    [previewZone, from, value.startTime, value.endTime, value.weekdays],
-  );
+  const preview = useMemo(() => {
+    if (!isValidTimeZone(previewZone) || !from || !isValidTime(value.startTime) || !isValidTime(value.endTime)) return null;
+    const shift = { effectiveFrom: from, effectiveTo: null, startTime: value.startTime, endTime: value.endTime, weekdays: value.weekdays, breakMinutes: 0, zone: previewZone };
+    return { ...describeSchedule(shift, from), arizona: arizonaRange(shift, from) };
+  }, [previewZone, from, value.startTime, value.endTime, value.weekdays]);
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -90,6 +91,13 @@ function ShiftFields({ id, value, onChange, clients, zone, from }: { id: string;
           ))}
         </div>
       </fieldset>
+      {preview?.arizona ? (
+        <Alert variant="info">
+          <AlertDescription>
+            These times are in {preview.zone}. In Arizona the shift is {preview.arizona}. Check that these are the hours the person will work.
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {preview ? <p className="text-xs text-muted-foreground">In Manila: {preview.manila} (shift times in {preview.zone})</p> : null}
     </div>
   );
@@ -119,7 +127,7 @@ function ClockedInNote() {
 }
 
 /** One or more shift patterns for the chosen people, added to what they have (or replacing everything from the start date). */
-export function AddScheduleForm({ people, today, clients, clockedIn, onDone }: { people: string[]; today: string; clients: Client[]; clockedIn?: boolean; onDone?: () => void }) {
+export function AddScheduleForm({ people, saved, today, clients, clockedIn, onDone }: { people: string[]; saved: { name: string; entries: ScheduleEntry[] }[]; today: string; clients: Client[]; clockedIn?: boolean; onDone?: () => void }) {
   const dialog = useFormDialog();
   const { run, pending } = useRun();
   const [mode, setMode] = useState<"add" | "replace_all">("add");
@@ -127,6 +135,21 @@ export function AddScheduleForm({ people, today, clients, clockedIn, onDone }: {
   const [zone, setZone] = useState("");
   const [rows, setRows] = useState<{ key: number; value: ShiftValues }[]>([{ key: 0, value: blankShift() }]);
   const who = people.length === 1 ? "1 person" : `${people.length} people`;
+  // Time left unscheduled between what is being entered and, unless it is replaced, what each person already has.
+  const entered = rows.flatMap(({ value }) => {
+    const rowZone = zone || (clients.find((c) => c.id === value.clientId)?.timeZone ?? DEFAULT_TIMEZONE);
+    return isValidTimeZone(rowZone) && isValidTime(value.startTime) && isValidTime(value.endTime) ? [{ ...value, zone: rowZone }] : [];
+  });
+  const gapNames = new Map<string, { from: string; to: string; names: string[] }>();
+  for (const person of from ? saved : []) {
+    const kept = mode === "add" ? person.entries.filter((e) => e.from <= from && (e.to === null || e.to >= from)) : [];
+    for (const g of unscheduledGaps(entered, kept, from)) {
+      const key = `${g.from}-${g.to}`;
+      gapNames.set(key, { ...g, names: [...(gapNames.get(key)?.names ?? []), person.name] });
+    }
+  }
+  const gaps = [...gapNames.values()];
+  const forWhom = (names: string[]) => (saved.length < 2 ? "" : ` for ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`);
   return (
     <form
       className="space-y-4"
@@ -179,6 +202,13 @@ export function AddScheduleForm({ people, today, clients, clockedIn, onDone }: {
         Add another shift pattern
       </Button>
       <p className="text-xs text-muted-foreground">Use one shift pattern for each different time or client. Their hours must not overlap.</p>
+      {gaps.map((g) => (
+        <Alert key={`${g.from}-${g.to}`} variant="info">
+          <AlertDescription>
+            Nothing is scheduled from {g.from} to {g.to} Arizona time{forWhom(g.names)}, so that time is not counted. Make the shifts follow each other if they should be paid straight through.
+          </AlertDescription>
+        </Alert>
+      ))}
       <Button type="submit" disabled={pending || people.length === 0 || rows.some((r) => r.value.weekdays.length === 0)}>
         Save schedule for {who}
       </Button>

@@ -76,6 +76,13 @@ Design: `docs/superpowers/specs/2026-12-07-clock-grace-billable-timesheets-desig
 - Billable values are in `attendance_days` (`first_in`, `last_out`, `worked_minutes`, `break_minutes`); the recorded ones are in `actual_*` with `grace_minutes`. Anything compared with Jibble or the Tracker uses the actual values.
 - Starts the day in `hours_settings.time_rules_from`. Never move it back on production: it would change days people already approved.
 - The team's `late_grace_minutes` is only used for days before that date and has no field any more.
+
+## Several clients in one day (2026-12-10)
+Reported: a person with two 4 hour clients was stopped 2 hours in (the first schedule had been saved in the client's Eastern time) and the timer fell back to zero when the second shift began.
+- **The big timer shows the whole day** (`wholeDayClock`): the time already counted today is added by moving the start of the count back by it, so `sessionStartMs` in `ClockStatus` and the Tracker payload is where the count starts, not when the person clocked in (`startedAtMs` is that). `shift.heldMs` is what a screen shows while waiting for a later shift; the Tracker payload also moves `countFromMs` for installed apps that do not read it.
+- **Back-to-back shifts read as one run** (`shiftNow`): one start and one finish. Grace used on the first carries to the next when the person was still clocked in as it was due to start, and a session is moved back once. A session that only ran over to the first shift's moved finish is not arrival at the next one (`readShifts`): after a stop at 1:03 a return at 1:20 is late; a return within 5 minutes of 1:03 is not, and the minutes missed move the finish.
+- **The clock still stops at the end of each client's shift** (owner decision). The header says "<client> until <time>", the 10 minute warning and the early clock-out question point to **Switch client**, and the stop notice names the next client and when to clock in (`handoverAfter`).
+- A clock-in more than 15 minutes before the shift says that the time until then is not counted, and hours review marks a day with more than 30 recorded minutes not counted.
 - A client allotment stops the clock only when it is smaller than the shift's scheduled minutes (it used to stop a minute early after a short break).
 - A clock-in up to 4 hours before a shift just after midnight belongs to that shift's day (`workDayOf`).
 

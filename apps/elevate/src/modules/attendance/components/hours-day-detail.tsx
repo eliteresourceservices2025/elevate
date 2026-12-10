@@ -244,6 +244,7 @@ export function DayList({ row, canMarkTest, previewMode, label }: { row: ReviewR
                 <span className="text-muted-foreground md:hidden">In to out: </span>
                 {d.firstIn ? formatInZone(d.firstIn, row.zone, "h:mm a") : "-"} to {d.working ? "now" : d.lastOut ? formatInZone(d.lastOut, row.zone, "h:mm a") : "-"}
                 {d.actual && actualDiffers(d, d.actual) ? <ActualTimes date={d.date} actual={d.actual} zone={row.zone} className="ml-2 md:ml-0 md:block" /> : null}
+                {d.actual && !d.working && d.actual.workedMinutes - d.workedMinutes > 30 ? <span className="block text-xs text-warning">{hours(d.actual.workedMinutes - d.workedMinutes)} recorded but not counted</span> : null}
               </span>
               <span className="md:text-right">
                 <span className="text-muted-foreground md:hidden">Worked: </span>

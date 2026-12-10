@@ -67,7 +67,7 @@ describe("headerClock", () => {
 describe("leaveEarlyText", () => {
   const time = (ms: number) => new Date(ms).toISOString().slice(11, 16);
   it("says nothing counts before the shift", () => {
-    expect(leaveEarlyText(headerClock(working(), at("08:55")), time)).toBe("Your shift starts at 09:00. If you clock out now, nothing is counted.");
+    expect(leaveEarlyText(headerClock(working(), at("08:55")), time)).toBe("Your shift starts at 09:00. If you clock out now, nothing from this session is counted.");
   });
   it("names the finish and the minutes recorded as leaving early", () => {
     expect(leaveEarlyText(headerClock(working(), at("15:55")), time)).toBe("Your finish time today is 17:00. Clocking out now records 1h 05m as leaving early.");
