@@ -61,11 +61,11 @@ export async function MyDayCard({ date }: { date?: string }) {
           <h2 className="text-lg font-semibold">My day in the ELEVATE Tracker App</h2>
           <p className="text-sm text-muted-foreground">What is recorded about you: only the app name and whether you were active. Never window titles, web addresses or keystrokes.</p>
         </div>
-        <EnrollDialog variant={data.hasDevice ? "outline" : "default"} />
+        <EnrollDialog jibbleClock={data.jibbleClock} variant={data.hasDevice ? "outline" : "default"} />
       </div>
 
       {!data.hasDevice || !day ? (
-        <EmptyState icon={Camera} title="Set up the ELEVATE Tracker App" description="Nothing is recorded yet. Install the app on your work computer and add it with a one-time code." />
+        data.jibbleClock ? null : <EmptyState icon={Camera} title="Set up the ELEVATE Tracker App" description="Nothing is recorded yet. Install the app on your work computer and add it with a one-time code." />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">

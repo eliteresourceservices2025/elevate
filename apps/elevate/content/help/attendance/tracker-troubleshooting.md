@@ -31,6 +31,8 @@ That is ELEVATE's own answer: your clock was already in that state, for example 
 
 # The code does not work
 
+- **There is no "Add this computer" button, only a note about Jibble.** Your hours come from Jibble for now, so the tracker is not available to you yet. Ask HR.
+- **You have asked for too many codes.** Wait up to an hour, then get one new code and type it into the app straight away.
 - **That code has expired.** A code works for 15 minutes. In ELEVATE, open **Attendance**, click **Add this computer**, then **Get a new code**.
 - **That code was already used.** A code works once. Get a new one.
 - **Recording is not switched on yet.** Your company has not published its monitoring policy. Ask HR.

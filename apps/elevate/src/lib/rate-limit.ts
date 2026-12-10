@@ -27,8 +27,10 @@ export const POLICIES = {
   /** Messages on a report or request. */
   reportMessage: { requests: 30, window: "10 m" },
   clock: { requests: 30, window: "10 m" },
-  /** The ELEVATE Tracker: asking for an enrollment code (per person) and trading one for a token (per address). */
+  /** The ELEVATE Tracker: asking for an enrollment code (per person). */
   trackerEnroll: { requests: 10, window: "1 h" },
+  /** The app trading a code for a token (per address). An office or a mobile network puts many people behind one address, and a code cannot be guessed. */
+  trackerConnect: { requests: 60, window: "10 m" },
   /** The tracker app uploading activity and screenshots (per device). It must never break the clock, so it fails open. */
   trackerIngest: { requests: 120, window: "10 m" },
   presence: { requests: 60, window: "10 m" },
@@ -71,9 +73,9 @@ export const POLICIES = {
 /**
  * Attendance must never depend on the rate limiter: if the limiter is not configured or cannot be reached, the clock and the
  * "still here" ping keep working (the clock has its own state checks and lock). The public job feed only shows what the public careers page
- * already shows, so it stays up too. Login, uploads and the rest still fail closed.
+ * already shows, so it stays up too, and a signed-in person can still get a tracker code for their own computer. Login, uploads and the rest still fail closed.
  */
-const FAIL_OPEN: ReadonlySet<keyof typeof POLICIES> = new Set(["clock", "presence", "careersFeed", "trackerIngest"]);
+const FAIL_OPEN: ReadonlySet<keyof typeof POLICIES> = new Set(["clock", "presence", "careersFeed", "trackerIngest", "trackerEnroll"]);
 
 /** Whether a request may go ahead when the limiter is missing or down. */
 export function allowWhenLimiterUnavailable(policy: keyof typeof POLICIES, production: boolean): boolean {
@@ -174,23 +176,28 @@ export async function clientIp(): Promise<string> {
 }
 
 /**
- * Returns true if the request may proceed. Tries Upstash, then the backup Redis, then Postgres counters (rate-limit-chain.ts), so running out of
- * Upstash's free quota never locks people out. Only if every tier fails does the fail-open or fail-closed rule apply (closed in production).
- * In development with no Redis configured it allows everything, as before.
+ * "limited" means the key is over its limit. "unavailable" means no tier could answer and the policy fails closed, so a caller can say
+ * that instead of blaming the person. Tries Upstash, then the backup Redis, then Postgres counters (rate-limit-chain.ts), so running out of
+ * Upstash's free quota never locks people out. In development with no Redis configured it allows everything.
  */
-export async function allowRequest(policy: keyof typeof POLICIES, key: string): Promise<boolean> {
+export async function checkRequest(policy: keyof typeof POLICIES, key: string): Promise<"ok" | "limited" | "unavailable"> {
   const production = process.env.NODE_ENV === "production";
   const hasRedis = getTiers().length > 1; // Postgres is always there
-  if (!hasRedis && !production) return true;
+  if (!hasRedis && !production) return "ok";
 
   const result = await checkChain(getTiers(), policy, key, breaker, Date.now, FAIL_OPEN.has(policy) ? FAST_TIMEOUT_MS : undefined);
   if (!result) {
     console.error("rate limiter unavailable:", policy); // no key or request data
-    return allowWhenLimiterUnavailable(policy, true);
+    return allowWhenLimiterUnavailable(policy, true) ? "ok" : "unavailable";
   }
   if (result.tier !== lastTier) {
     lastTier = result.tier;
     if (result.tier !== "upstash") console.warn("rate limiter is using:", result.tier);
   }
-  return result.allowed;
+  return result.allowed ? "ok" : "limited";
+}
+
+/** Returns true if the request may proceed (see checkRequest). */
+export async function allowRequest(policy: keyof typeof POLICIES, key: string): Promise<boolean> {
+  return (await checkRequest(policy, key)) === "ok";
 }

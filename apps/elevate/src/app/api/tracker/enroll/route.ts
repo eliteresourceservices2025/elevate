@@ -1,4 +1,4 @@
-import { allowRequest } from "@/lib/rate-limit";
+import { checkRequest } from "@/lib/rate-limit";
 import { redeemEnrollmentCode } from "@/modules/activity/device-auth";
 import { json, readBody } from "@/modules/activity/route-helpers";
 import { enrollBodySchema } from "@/modules/activity/validators";
@@ -8,7 +8,10 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
-  if (!(await allowRequest("trackerEnroll", `ip:${ip}`))) return json({ error: "too_many_requests" }, 429);
+  const limit = await checkRequest("trackerConnect", `ip:${ip}`);
+  if (limit === "limited") return json({ error: "too_many_requests" }, 429);
+  // Still refused, but the app must not tell the person they tried too often.
+  if (limit === "unavailable") return json({ error: "unavailable" }, 503);
   const body = await readBody(request, enrollBodySchema);
   if (!body) return json({ error: "invalid" }, 400);
   const result = await redeemEnrollmentCode(body);

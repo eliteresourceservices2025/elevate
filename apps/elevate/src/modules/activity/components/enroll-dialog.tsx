@@ -6,10 +6,11 @@ import { toast } from "@/components/feedback-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
 import { createEnrollmentCode } from "../actions";
+import { requestCode, type EnrollCode } from "../enroll-code";
 
-function Inner() {
-  const [code, setCode] = useState<string | null>(null);
-  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+function Inner({ made, onMade }: { made: EnrollCode | null; onMade: (made: EnrollCode) => void }) {
+  const code = made?.code ?? null;
+  const expiresAt = made?.expiresAt ?? null;
   const [now, setNow] = useState(() => Date.now());
   const [pending, startTransition] = useTransition();
 
@@ -22,10 +23,9 @@ function Inner() {
   const left = expiresAt ? Math.max(0, Math.floor((expiresAt - now) / 1000)) : 0;
   const get = () =>
     startTransition(async () => {
-      const result = await createEnrollmentCode();
+      const result = await requestCode(createEnrollmentCode);
       if (!result.ok) return void toast.error(result.error);
-      setCode(result.data.code);
-      setExpiresAt(Date.parse(result.data.expiresAt));
+      onMade({ code: result.code, expiresAt: result.expiresAt });
       setNow(Date.now());
     });
 
@@ -66,11 +66,14 @@ function Inner() {
   );
 }
 
-/** "Add this computer": a one-time code to type into the ELEVATE Tracker App. */
-export function EnrollDialog({ variant = "default" }: { variant?: "default" | "outline" }) {
+/** "Add this computer": a one-time code to type into the ELEVATE Tracker App. Someone on the Jibble clock is told why instead. */
+export function EnrollDialog({ jibbleClock, variant = "default" }: { jibbleClock: boolean; variant?: "default" | "outline" }) {
+  // Kept here, outside the window, so closing and reopening it shows the same code instead of replacing it with a new one.
+  const [made, setMade] = useState<EnrollCode | null>(null);
+  if (jibbleClock) return <p className="max-w-md text-sm text-muted-foreground">Your hours come from Jibble for now, so you cannot add a computer yet. Ask HR.</p>;
   return (
     <FormDialog label="Add this computer" title="Add this computer" description="A one-time code connects the ELEVATE Tracker App on your computer to your account." variant={variant}>
-      <Inner />
+      <Inner made={made} onMade={setMade} />
     </FormDialog>
   );
 }

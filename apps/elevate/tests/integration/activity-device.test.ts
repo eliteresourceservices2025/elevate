@@ -8,9 +8,15 @@ const current = vi.hoisted(() => ({ user: null as unknown }));
 vi.mock("@/lib/auth", () => ({ requireUser: vi.fn(async () => current.user) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The limiter allows everything without Redis, so its answer is set here and its calls are counted.
+const limiter = vi.hoisted(() => ({ allow: true, calls: 0 }));
+vi.mock("@/lib/rate-limit", () => ({ allowRequest: vi.fn(async () => (limiter.calls++, limiter.allow)) }));
+
 const { db } = await import("@/lib/db");
 const auth = await import("@/modules/activity/device-auth");
 const actions = await import("@/modules/activity/actions");
+const queries = await import("@/modules/activity/queries");
+const releaseQueries = await import("@/modules/activity/release-queries");
 
 const rows = async <T = Record<string, unknown>>(q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as T[];
 let counter = 0;
@@ -103,6 +109,52 @@ describe("people on the Jibble clock", () => {
       expect(made.ok).toBe(false);
       if (!made.ok) expect(made.error).toMatch(/Jibble/);
     });
+  });
+
+  it("a refused click is not counted against the limit, so the real reason never turns into 'too many codes'", async () => {
+    const { user, employeeId } = await makePerson();
+    await db.execute(sql`insert into time.clock_source (employee_id, source, set_by) values (${employeeId}, 'jibble', ${user.id})`);
+    current.user = user;
+    limiter.calls = 0;
+    await withPolicy(async () => {
+      await actions.createEnrollmentCode();
+    });
+    expect(limiter.calls).toBe(0);
+  });
+
+  it("is told so on the My day card and the download page, instead of being offered a code", async () => {
+    const { user, employeeId } = await makePerson();
+    await db.execute(sql`insert into time.clock_source (employee_id, source, set_by) values (${employeeId}, 'jibble', ${user.id})`);
+    const other = await makePerson();
+    await withPolicy(async () => {
+      current.user = user;
+      expect((await queries.getMyDayCard({})).jibbleClock).toBe(true);
+      expect((await releaseQueries.getDownloadPage()).jibbleClock).toBe(true);
+      current.user = other.user;
+      expect((await queries.getMyDayCard({})).jibbleClock).toBe(false);
+      expect((await releaseQueries.getDownloadPage()).jibbleClock).toBe(false);
+    });
+  });
+});
+
+describe("asking for codes", () => {
+  it("says how long to wait when the person has asked too often", async () => {
+    const { user } = await makePerson();
+    current.user = user;
+    limiter.allow = false;
+    try {
+      expect(await withPolicy(() => actions.createEnrollmentCode())).toEqual({ ok: false, error: "You have asked for too many codes. You can try again within an hour." });
+    } finally {
+      limiter.allow = true;
+    }
+  });
+
+  it("says how long the code lasts, so the countdown never depends on the computer's clock", async () => {
+    const { user } = await makePerson();
+    current.user = user;
+    const made = await withPolicy(() => actions.createEnrollmentCode());
+    if (!made.ok) throw new Error(made.error);
+    expect(made.data.validForSeconds).toBe(15 * 60);
   });
 });
 

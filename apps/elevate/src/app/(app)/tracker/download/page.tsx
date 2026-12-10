@@ -45,7 +45,7 @@ export default async function TrackerDownloadPage({ searchParams }: PageProps<"/
           </li>
           <li>Add this computer with a one-time code, then clock in here as usual. The app records only while you are clocked in, and only the app name.</li>
         </ol>
-        <EnrollDialog />
+        <EnrollDialog jibbleClock={data.jibbleClock} />
       </section>
 
       <section aria-label="Your computers" className="space-y-2">

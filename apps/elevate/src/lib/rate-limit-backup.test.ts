@@ -56,6 +56,26 @@ describe("backup Redis tier", () => {
   });
 });
 
+describe("checkRequest", () => {
+  it("tells being over the limit apart from no limiter being able to answer", async () => {
+    const { checkRequest, POLICIES } = await import("./rate-limit");
+    for (let i = 0; i < POLICIES.trackerConnect.requests; i++) expect(await checkRequest("trackerConnect", "a")).toBe("ok");
+    expect(await checkRequest("trackerConnect", "a")).toBe("limited");
+
+    const { postgresAllow } = await import("./rate-limit-postgres");
+    vi.mocked(postgresAllow).mockRejectedValueOnce(new Error("down"));
+    calls.store.get = () => { throw new Error("backup down"); };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      expect(await checkRequest("trackerConnect", "b")).toBe("unavailable");
+    } finally {
+      vi.unstubAllEnvs();
+      calls.store.get = Map.prototype.get;
+    }
+  });
+});
+
 describe("Google sign-in limit", () => {
   it("is much higher than the password limit, because many people share one address", async () => {
     const { POLICIES } = await import("./rate-limit");
