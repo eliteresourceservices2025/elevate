@@ -13,6 +13,7 @@ import { timeChainUserIds, reportName } from "@/modules/org/service";
 import { selfTestEmails } from "@/modules/jibble/client";
 import { trackerReplacesJibble } from "@/modules/jibble/applies";
 import { enqueueMirror, kickMirror } from "@/modules/jibble/enqueue";
+import { isJibbleRetired } from "@/modules/jibble/retirement";
 import { isSelfTestEmail } from "@/modules/jibble/mirror-rules";
 import { clientProjects, employees } from "@/modules/people/schema";
 import { projectOpenTo, projectRequired } from "./project-access";
@@ -76,8 +77,8 @@ export async function rulesFor(executor: Executor, employeeId: string): Promise<
     .where(eq(employees.id, employeeId))
     .limit(1);
   if (!row) return DEFAULT_RULES;
-  // A person whose work computer runs the ELEVATE Tracker App is not also run in Jibble (see jibble/applies.ts).
-  return row.jibbleMirror && (await trackerReplacesJibble(executor, employeeId)) ? { ...row, jibbleMirror: false } : row;
+  // A person Jibble is turned off for, or whose work computer runs the ELEVATE Tracker App, is not also run in Jibble (see jibble/applies.ts).
+  return row.jibbleMirror && ((await isJibbleRetired(executor, employeeId)) || (await trackerReplacesJibble(executor, employeeId))) ? { ...row, jibbleMirror: false } : row;
 }
 
 export async function prefsFor(executor: Executor, employeeId: string): Promise<{ shareLocation: boolean; timeZone: string | null; zone: string }> {
@@ -308,7 +309,8 @@ export async function performClock(actor: { id: string; email: string }, type: C
     if (type === "clock_in") await touchPresence(tx, person.id);
     // Jibble screenshots: queued in this same transaction when the team uses Jibble and monitoring is published (never blocks the clock).
     // A person listed in JIBBLE_SELF_TEST_EMAILS is testing the link on their own account: allowed without the policy and team switch.
-    const selfTest = isSelfTestEmail(actor.email, selfTestEmails());
+    // Someone Jibble is turned off for is never mirrored, not even for a self-test.
+    const selfTest = isSelfTestEmail(actor.email, selfTestEmails()) && !(await isJibbleRetired(tx, person.id));
     mirrored = await enqueueMirror(tx, { employeeId: person.id, events: inserted, allowed: (monitoring && rules.jibbleMirror) || selfTest });
     mirroredEmployeeId = person.id;
 

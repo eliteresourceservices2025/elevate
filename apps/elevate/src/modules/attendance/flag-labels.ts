@@ -44,7 +44,7 @@ export const FLAG_HELP = new Map<string, string>(Object.entries({
   no_screenshots: "Jibble was not linked or failed, so no screenshots were taken.",
   unapproved_extra: "Extra time with no approved extra-hours request. Approve a request or leave it as it is.",
   jibble_mismatch: "Jibble's total for this day differs from ELEVATE's.",
-  needs_client: "Some of this day's Jibble time has no client, and the person works for more than one. Map the Jibble project or activity to a client on the Jibble page.",
+  needs_client: "Some of this day's Jibble time has no client, and the person works for more than one. Map the Jibble project or activity to a client on the Clock sources page (Hours from Jibble tab).",
   on_leave: "They are on approved leave.",
   tracker_offline: "They were clocked in for 30 minutes or more while the ELEVATE Tracker App recorded nothing. Ask whether the app was closed, the computer asleep or the connection down.",
   low_activity: "Less than the team's share of their recorded time was active. A note to talk about, not a reason to change the hours.",

@@ -23,7 +23,7 @@ import { checkWorkingMismatch } from "./working-mismatch-check";
 
 const NOT_SET_UP = "Jibble is not set up yet. Add the access token on the server first.";
 const BAD = "Check the request and try again.";
-const refresh = () => { revalidatePath("/attendance"); revalidatePath("/jibble"); };
+const refresh = () => { revalidatePath("/attendance"); revalidatePath("/jibble"); revalidatePath("/clock-sources"); };
 
 const friendly = (e: unknown) =>
   e instanceof JibbleError ? (e.status === 401 ? "Jibble rejected the access token. It may have expired." : e.status === 403 ? "Jibble says this token is not allowed to do that." : `Jibble did not answer properly (${e.message}).`) : "Could not reach Jibble.";

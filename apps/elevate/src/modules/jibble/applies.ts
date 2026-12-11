@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import type { db } from "@/lib/db";
+import { jibbleRetiredSql } from "./retirement";
 
 /**
  * Jibble is for screenshots until a person's work computer runs the ELEVATE Tracker App, which replaces them. Running both would watch
@@ -8,11 +9,14 @@ import type { db } from "@/lib/db";
  *
  * One exception: if Jibble is already running for the person (the last call sent to it was a start or a break end), the link keeps
  * going until Jibble has been told to stop, so connecting a computer in the middle of a shift never leaves Jibble running.
+ *
+ * Someone Jibble is turned off for (retired, see retirement.ts) is never in the link, running or not: the one stop call they may still
+ * get is sent by retired-watch.ts, outside this rule.
  */
 
-/** SQL for "the Jibble link applies to this person": the team switch is on AND (no connected computer OR Jibble is running right now). */
+/** SQL for "the Jibble link applies to this person": not retired AND the team switch is on AND (no connected computer OR Jibble is running right now). */
 export function jibbleAppliesSql(employeeId: SQL, teamSwitch: SQL): SQL {
-  return sql`(${teamSwitch} and (
+  return sql`(not ${jibbleRetiredSql(employeeId)} and ${teamSwitch} and (
     not exists (select 1 from time.tracker_devices d where d.employee_id = ${employeeId} and d.status = 'active')
     or coalesce((select l.action from time.jibble_link_log l where l.employee_id = ${employeeId} and l.status = 'sent' and l.action in ('In', 'Out', 'StartBreak', 'EndBreak') order by l.created_at desc limit 1) in ('In', 'EndBreak'), false)))`;
 }

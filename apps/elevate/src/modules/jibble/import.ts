@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/modules/audit/write";
 import { replayClock, type ClockType } from "@/modules/attendance/clock";
+import { clockSourceOf } from "@/modules/attendance/clock-source";
 import { assignedClients } from "@/modules/attendance/extra-hours-service";
 import { rebuildAttendanceDays } from "@/modules/attendance/jobs";
 import { clockEventVoids, clockEvents } from "@/modules/attendance/schema";
@@ -63,8 +64,14 @@ async function importPerson(client: JibbleClient, person: Person, days: number, 
   let voided = 0;
   let keptBecauseEmpty = 0;
   let unmapped: Unmapped[] = [];
+  let moved = false;
   await db.transaction(async (tx) => {
     await lockEmployeeClock(tx, person.employee_id);
+    // Read again under the lock: HR may have moved them to the ELEVATE clock since the list was made, and then Jibble no longer writes their hours.
+    if ((await clockSourceOf(tx, person.employee_id)) !== "jibble") {
+      moved = true;
+      return;
+    }
     const start = await stateBefore(tx, person.employee_id, fromMs);
     const existing = ((await tx.execute(sql`
       select e.id, e.jibble_entry_id as entry_id, e.type, (extract(epoch from e.occurred_at) * 1000)::float8 as at, e.client_id,
@@ -108,6 +115,7 @@ async function importPerson(client: JibbleClient, person: Person, days: number, 
       await writeAudit({ action: "jibble.import", targetType: "employee", targetId: person.employee_id, after: { imported, voided, days } }, tx);
     }
   });
+  if (moved) return { imported: 0, voided: 0, keptBecauseEmpty: 0 };
   if (imported > 0 || voided > 0) {
     // The saved events stand even if the refresh fails: the nightly rebuild and approving the week rebuild again.
     await rebuildAttendanceDays(now, days + 2, person.employee_id).catch(() => undefined);
@@ -157,7 +165,7 @@ export async function runJibbleImport(options: { days?: number; employeeId?: str
       }),
     );
   }
-  if (refused) await alertHr("jibble.import_refused", "Jibble refused the hours import", "Jibble did not accept the access token, so hours of people who clock in Jibble are not being imported. Check the connection on the Jibble page.", 12);
+  if (refused) await alertHr("jibble.import_refused", "Jibble refused the hours import", "Jibble did not accept the access token, so hours of people who clock in Jibble are not being imported. Check the connection on the Clock sources page.", 12);
   if (run.keptBecauseEmpty > 0) await alertHr("jibble.import_empty", "Jibble returned no entries for someone who had hours", "Their imported hours were kept. If entries were really deleted in Jibble, fix their hours with a correction.", 24);
   return run;
 }
@@ -175,7 +183,7 @@ export async function reportJibbleImport(runs: readonly ImportRun[]): Promise<vo
   await alertHr(
     "jibble.import_failed",
     "Some Jibble hours were not imported",
-    `Hours could not be imported from Jibble for ${problem.failed} of ${problem.total} ${problem.total === 1 ? "person" : "people"}, so their time may be missing. The Health tab on Attendance shows the reason. After it is fixed, use Import now for the last 14 days on the Jibble page.`,
+    `Hours could not be imported from Jibble for ${problem.failed} of ${problem.total} ${problem.total === 1 ? "person" : "people"}, so their time may be missing. The Health tab on Attendance shows the reason. After it is fixed, use Import now for the last 14 days on the Clock sources page.`,
     24,
   );
 }

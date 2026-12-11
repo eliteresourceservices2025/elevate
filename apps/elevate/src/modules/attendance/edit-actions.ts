@@ -93,7 +93,7 @@ export async function editAttendance(input: unknown): Promise<ActionResult<{ app
     const effective = async (executor: Pick<typeof db, "execute">) =>
       voidEventIds.length === 0 ? 0 : (((await executor.execute(sql`select count(*)::int as n from time.v_clock_events where employee_id = ${employeeId} and id = any(${`{${voidEventIds.join(",")}}`}::uuid[])`)) as unknown as { n: number }[])[0]?.n ?? 0);
     if ((await effective(db)) !== voidEventIds.length) return fail("One of those events is not on this person's record, or it was already removed.");
-    // A client must be one the person works for on that day (in their own zone). Jibble's own entries are mapped on the Jibble page instead:
+    // A client must be one the person works for on that day (in their own zone). Jibble's own entries are mapped on the Clock sources page instead:
     // the import would bring back anything changed here.
     const withClient = events.filter((e) => e.clientId);
     if (withClient.length > 0) {
@@ -103,7 +103,7 @@ export async function editAttendance(input: unknown): Promise<ActionResult<{ app
       }
       if (voidEventIds.length > 0) {
         const fromJibble = (await db.execute(sql`select (extract(epoch from occurred_at) * 1000)::float8 as at from time.clock_events where employee_id = ${employeeId} and source = 'jibble' and id = any(${`{${voidEventIds.join(",")}}`}::uuid[])`)) as unknown as { at: number }[];
-        if (fromJibble.some((j) => withClient.some((e) => Date.parse(e.at) === Math.round(Number(j.at))))) return fail("That time came from Jibble. Choose its client by mapping the project or activity on the Jibble page.");
+        if (fromJibble.some((j) => withClient.some((e) => Date.parse(e.at) === Math.round(Number(j.at))))) return fail("That time came from Jibble. Choose its client by mapping the project or activity on the Clock sources page.");
       }
     }
     const problem = await checkProposal(employeeId, events, Date.now(), undefined, opts);

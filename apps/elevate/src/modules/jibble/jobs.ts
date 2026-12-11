@@ -9,6 +9,7 @@ import { loadRecentEvents, monitoringPolicyPublished, prefsFor } from "@/modules
 import { hrUserIds, notify } from "@/modules/notifications/service";
 import { reportName } from "@/modules/org/service";
 import { jibbleAppliesSql, trackerReplacesJibble } from "./applies";
+import { isJibbleRetired, jibbleRetiredSql } from "./retirement";
 import { breakMode, getJibbleClient, mirrorSendsEnabled, mismatchToleranceMinutes, selfTestEmails, sendsAllowed } from "./client";
 import { JibbleError, type JibbleClient } from "./http-client";
 import { MAX_ATTEMPTS, backoffMs, isMismatch, repairAction, targetState, type JibbleAction } from "./mirror-rules";
@@ -39,7 +40,7 @@ export async function alertHr(kind: string, title: string, body: string, windowH
   const [recent] = (await db.execute(sql`select 1 as ok from ops.notifications where kind = ${kind} and created_at > ${since}::timestamptz limit 1`)) as unknown as { ok: number }[];
   if (recent) return;
   const hr = await hrUserIds();
-  await notify(db, hr.map((userId) => ({ userId, kind, title, body, link: "/jibble" })));
+  await notify(db, hr.map((userId) => ({ userId, kind, title, body, link: "/clock-sources" })));
 }
 
 /** HR's pause switch: while paused nothing is sent to Jibble and calls wait in the queue. */
@@ -55,6 +56,8 @@ export async function maySendNow(employeeId: string, personId: string): Promise<
   if (!mirrorSendsEnabled() || !sendsAllowed(personId)) return false;
   // Someone who clocks in Jibble is never clocked in or out there by ELEVATE: their hours come from Jibble.
   if ((await clockSourceOf(db, employeeId)) === "jibble") return false;
+  // Jibble is turned off for them: nothing is sent (the one stop call for a running timer does not go through here).
+  if (await isJibbleRetired(db, employeeId)) return false;
   const [row] = (await db.execute(sql`select p.jibble_person_id, u.email, ${jibbleAppliesSql(sql`e.id`, sql`coalesce(r.jibble_mirror, false)`)} as enabled
     from core.employees e join time.jibble_people p on p.employee_id = e.id
     left join core.users u on u.id = e.user_id left join time.clock_rules r on r.team_id = e.team_id
@@ -117,6 +120,13 @@ export async function processMirrorQueue(now = new Date(), client: JibbleClient 
       const [fresh] = (await db.execute(sql`select l.status, p.jibble_person_id from time.jibble_link_log l
         left join time.jibble_people p on p.employee_id = l.employee_id where l.id = ${row.id}::uuid`)) as unknown as { status: string; jibble_person_id: string | null }[];
       if (!fresh || fresh.status !== "queued" || fresh.jibble_person_id !== row.jibble_person_id || await jibblePaused()) break;
+      // A call queued before Jibble was turned off for the person is dropped, in every mode (not only the guarded one). The one Out that
+      // stops a timer still running is sent by retired-watch.ts, which looks at Jibble itself instead of replaying an old click.
+      if (await isJibbleRetired(db, row.employee_id)) {
+        await db.update(jibbleLinkLog).set({ status: "skipped", lastError: "not sent: Jibble is turned off for this person" }).where(eq(jibbleLinkLog.id, row.id));
+        run.skipped += 1;
+        continue;
+      }
       // A call queued just before the person's computer was connected to the ELEVATE Tracker App is dropped: the app replaces Jibble.
       // (A call that stops a Jibble that is already running is kept: trackerReplacesJibble is false while Jibble is running.)
       if (await trackerReplacesJibble(db, row.employee_id)) {
@@ -262,7 +272,7 @@ export async function processMirrorQueue(now = new Date(), client: JibbleClient 
     await alertHr("jibble.auth", "ELEVATE cannot sign in to Jibble", "Jibble refused the access keys. Screenshots may not be starting. Check the keys (they may have been changed or the plan may have lapsed) in the Jibble page.", 2);
   } else if (terminal > 0) {
     const [{ n }] = (await db.execute(sql`select count(*)::int as n from time.jibble_link_log where status = 'failed' and created_at > now() - interval '2 hours'`)) as unknown as { n: number }[];
-    if (n >= 3) await alertHr("jibble.failing", "Jibble calls are failing", `${n} clock calls failed in the last 2 hours, so screenshots may not be starting for some people. Review the calls and current status on the Jibble page.`, 6);
+    if (n >= 3) await alertHr("jibble.failing", "Jibble calls are failing", `${n} clock calls failed in the last 2 hours, so screenshots may not be starting for some people. Review the calls and current status on the Clock sources page.`, 6);
   }
   return run;
 }
@@ -288,7 +298,7 @@ export async function runJibbleRepair(now = new Date(), client: JibbleClient | n
     left join core.users u on u.id = e.user_id
     join time.jibble_people p on p.employee_id = e.id
     ${coordinating ? sql`left join time.jibble_check_cursor scan_cursor on scan_cursor.employee_id = e.id` : sql``}
-    where (${jibbleAppliesSql(sql`e.id`, sql`coalesce(r.jibble_mirror, false)`)} or ${selfTestMatch}) and e.archived_at is null and e.status <> 'separated'
+    where (${jibbleAppliesSql(sql`e.id`, sql`coalesce(r.jibble_mirror, false)`)} or ${selfTestMatch}) and not ${jibbleRetiredSql(sql`e.id`)} and e.archived_at is null and e.status <> 'separated'
       ${coordinating ? sql`` : sql`and exists (select 1 from time.v_clock_events c where c.employee_id = e.id and c.occurred_at > ${new Date(now.getTime() - 2 * DAY_MS).toISOString()}::timestamptz)`}
     ${coordinating ? sql`order by scan_cursor.checked_at asc nulls first, e.id` : sql``}
     limit ${coordinating ? 150 : 400}`)) as unknown as { employee_id: string; jibble_person_id: string }[];
@@ -368,7 +378,7 @@ export async function runJibbleUnmatchedReport(now = new Date()): Promise<{ peop
   const names = rows.map((r) => reportName({ first: r.first, last: r.last, preferred: r.preferred })).sort();
   const shown = names.slice(0, 10).join(", ");
   const hr = await hrUserIds();
-  await notify(db, hr.map((userId) => ({ userId, kind: "jibble.unmatched", title: `${rows.length} ${rows.length === 1 ? "person" : "people"} clocked in without a Jibble match`, body: `${shown}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. ELEVATE could not send their clock calls to Jibble. Check screenshot coverage and match them on the Jibble page or add them in Jibble.`, link: "/jibble" })));
+  await notify(db, hr.map((userId) => ({ userId, kind: "jibble.unmatched", title: `${rows.length} ${rows.length === 1 ? "person" : "people"} clocked in without a Jibble match`, body: `${shown}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. ELEVATE could not send their clock calls to Jibble. Check screenshot coverage and match them on the Clock sources page or add them in Jibble.`, link: "/clock-sources" })));
   return { people: rows.length };
 }
 

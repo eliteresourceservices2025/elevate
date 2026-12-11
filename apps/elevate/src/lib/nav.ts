@@ -86,7 +86,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/tracker/download", label: "ELEVATE Tracker App", icon: Download, description: "Download the app, add your computer and see what changed in each version." },
       { href: "/hours-review", label: "Hours review", icon: ListChecks, description: "Approve weekly hours for payroll.", access: { action: "hours.approve", scopes: ["all", "team"] } },
       { href: "/schedules", label: "Schedules", icon: CalendarClock, description: "Shifts in the client's time zone and Manila time." },
-      { href: "/jibble", label: "Jibble", icon: Camera, description: "Screenshot link status and people matching.", access: { action: "jibble.manage", scopes: ["all", "team", "own"] } },
+      { href: "/clock-sources", label: "Clock sources", icon: Camera, description: "Where each person's hours come from, and the move away from Jibble.", access: { action: "jibble.manage", scopes: ["all", "team", "own"] } },
     ],
   },
   {

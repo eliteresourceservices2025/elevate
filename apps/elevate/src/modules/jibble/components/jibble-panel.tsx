@@ -180,13 +180,13 @@ export function JibblePanel({ overview, previewMode }: { overview: JibbleOvervie
         <h2 className="text-lg font-semibold">Call history</h2>
         <p className="text-sm text-muted-foreground">Each row is one call, including breaks and repairs. Sent time shows when ELEVATE marked the call sent, which can include a state check; it does not confirm when the desktop app began taking screenshots. Times shown in {overview.viewerTimeZone}.</p>
         <p className="text-sm text-muted-foreground">Completed and failed calls are kept for 90 days; queued calls are retained while waiting.</p>
-        <form action="/jibble#jibble-calls" method="get" className="flex flex-wrap items-end gap-2">
+        <form action="/clock-sources#jibble-calls" method="get" className="flex flex-wrap items-end gap-2"><input type="hidden" name="tab" value="connection" />
           {previewMode ? <input type="hidden" name="preview" value={previewMode} /> : null}
           <div className="min-w-0 flex-1 basis-48"><Label htmlFor="call-search">Person</Label><Input id="call-search" name="callSearch" defaultValue={overview.callHistory.search} placeholder="Search by name" maxLength={100} /></div>
           <div><Label htmlFor="call-status">Status</Label><select id="call-status" name="callStatus" defaultValue={overview.callHistory.status} className="flex h-9 rounded-md border bg-background px-3 text-sm"><option value="all">All statuses</option><option value="queued">Waiting</option><option value="sent">Sent</option><option value="failed">Failed</option><option value="skipped">Skipped</option></select></div>
           <div className="flex h-9 items-center gap-3">
             <Button type="submit" size="sm" className="h-9">Filter</Button>
-            {overview.callHistory.search || overview.callHistory.status !== "all" ? <a href={previewMode ? `/jibble?preview=${encodeURIComponent(previewMode)}#jibble-calls` : "/jibble#jibble-calls"} className="inline-flex h-9 items-center text-sm underline">Clear filters</a> : null}
+            {overview.callHistory.search || overview.callHistory.status !== "all" ? <a href={previewMode ? `/clock-sources?tab=connection&preview=${encodeURIComponent(previewMode)}#jibble-calls` : "/clock-sources?tab=connection#jibble-calls"} className="inline-flex h-9 items-center text-sm underline">Clear filters</a> : null}
           </div>
         </form>
         {overview.counts.failed > 0 ? <Alert variant="warning" className="rounded-lg p-3 text-sm">{overview.reviewEnabled ? "Review checks the current ELEVATE and Jibble status. It records a review only when the statuses match; the original failure remains in history." : "Before retrying, check the person's current status in ELEVATE and Jibble. Older or superseded calls cannot be retried here."}</Alert> : null}

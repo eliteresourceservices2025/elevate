@@ -85,11 +85,6 @@
     "alt": "The Hours export tab: choose the pay period and download."
   },
   {
-    "article": "check-the-jibble-link",
-    "file": "01-jibble.png",
-    "alt": "The Jibble page shows the connection and the people who are not matched."
-  },
-  {
     "article": "decide-a-time-off-request",
     "file": "01-time-off.png",
     "alt": "The Time off page with its tabs. Approvals holds the requests waiting for you."
@@ -683,5 +678,10 @@
     "article": "use-project-boards",
     "file": "06-timeline.png",
     "alt": "The timeline tab, with a bar for each task from start to due date."
+  },
+  {
+    "article": "check-the-jibble-link",
+    "file": "01-jibble.png",
+    "alt": "The Clock sources page, Phase-out tab: how many people are on each clock, the Turn Jibble off button and each person's status."
   }
 ]

@@ -1450,6 +1450,20 @@
       "when": 1796845778028,
       "tag": "0206_service_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1797011944388,
+      "tag": "0207_jibble_retirement",
+      "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797013347701,
+      "tag": "0208_jibble_checklist",
+      "breakpoints": true
     }
   ]
 }

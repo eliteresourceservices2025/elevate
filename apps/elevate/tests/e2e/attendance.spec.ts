@@ -289,8 +289,8 @@ test("HR sees the Jibble tab and the per-team switch, and nobody else gets the t
   const hr = await createHrAccount();
   const hrPage = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(hrPage, hr);
-  await hrPage.goto("/jibble");
-  await expect(hrPage.getByRole("heading", { name: "Jibble", exact: true })).toBeVisible(slow);
+  await hrPage.goto("/clock-sources?tab=connection");
+  await expect(hrPage.getByRole("heading", { name: "Clock sources", exact: true })).toBeVisible(slow);
   await expect(hrPage.getByText("ELEVATE is the time clock and the only source of hours.").first()).toBeVisible();
   await expect(hrPage.getByRole("button", { name: "Test connection" })).toBeVisible();
   await expect(hrPage.getByRole("tab", { name: /^People matching/ })).toBeVisible();
@@ -298,8 +298,8 @@ test("HR sees the Jibble tab and the per-team switch, and nobody else gets the t
   const employee = await createEmployeeAccount("Jo", `NoJibble${Date.now()}`);
   const page = await (await browser.newContext()).newPage();
   await signInEnrollingMfa(page, employee);
-  await page.goto("/jibble");
-  await expect(menuEntry(page, "Jibble")).toHaveCount(0);
+  await page.goto("/clock-sources?tab=connection");
+  await expect(menuEntry(page, "Clock sources")).toHaveCount(0);
   await expect(page.getByText("Test connection")).toHaveCount(0);
 });
 
@@ -498,7 +498,7 @@ test("HR sees the Health tab and the bulk corrections panel, and a lead sees nei
   await hrPage.goto("/attendance?tab=health");
   await expect(hrPage.getByRole("heading", { name: "Scheduled jobs" })).toBeVisible(slow);
   await expect(hrPage.getByText("Sending clock calls to Jibble")).toBeVisible();
-  await expect(hrPage.getByRole("heading", { name: "Jibble", exact: true })).toBeVisible();
+  await expect(hrPage.getByRole("heading", { name: "Clock sources", exact: true })).toBeVisible();
 
   await hrPage.goto("/attendance?tab=corrections");
   await waitForHydration(hrPage, "#bc-csv");
@@ -567,7 +567,7 @@ test("Team attendance, Hours review, Extra hours and Jibble are their own menu i
     ["Team attendance", "/team-attendance", "Team attendance"],
     ["Hours review", "/hours-review", "Hours review"],
     ["Extra hours", "/extra-hours", "Extra hours"],
-    ["Jibble", "/jibble", "Jibble"],
+    ["Clock sources", "/clock-sources", "Clock sources"],
   ] as const) {
     await (await openMenu(hrPage, name)).click();
     await hrPage.waitForURL(`**${path}`, slow);

@@ -25,7 +25,7 @@ test("HR closes a session Jibble left open and moves the person to the ELEVATE c
   }
 
   await signInEnrollingMfa(page, hr);
-  await page.goto("/jibble");
+  await page.goto("/clock-sources");
   const row = page.getByRole("row", { name: new RegExp(`Session${stamp}`) });
   await expect(row).toBeVisible();
   await expect(row.getByText("Jibble clock")).toBeVisible();
