@@ -4,7 +4,7 @@ summary: For Preparers. Set the rates, add pay lines, start a run for a pay peri
 category: payroll
 audience: payroll
 order: 2
-updated: 2026-12-06
+updated: 2026-12-11
 ---
 
 This guide is for people a Super Admin chose as a **Preparer**. If you do not see **Payroll** under **Admin** in the left menu, you have not been chosen, and you cannot open these pages. All names and amounts in this guide and its pictures are made up. For the big picture first, read "How payroll works".
@@ -41,6 +41,8 @@ If the person already has a rate for the same client, the window tells you to us
 ![The Add a contractor window: the person, the monthly rate and the cutoff it is paid from.](help:prepare-a-pay-run/04-add-pay-line.png)
 
 **To update a rate,** click **Update rate** on the person's row, type the **New monthly rate**, pick a **Reason** (Raise, New contract, Correction or Other) and the cutoff it counts from, then click **Update rate**. The old rate stays on record, and pay runs already made are never changed. Choose **Correction** to fix a typo from when the rate started. **Correction** can also go back to a recent cutoff whose run is still a draft (it reads "draft run: update it after"), for example a raise that should count for the whole cutoff being paid, even when the raise was added as its own rate part-way through the cutoff (the older rate then stops the day before). Save it, open that run and choose **Fill or update this run**. Once a run is sent for review it can't change: add an adjustment in it instead.
+
+**To change how someone is paid,** for example someone who leaves the internal team for a fixed monthly rate, click **Update rate** and change **How is this person paid?** to **Monthly rate** (or to **Per FTE (internal team)** for someone joining it). The window then also shows **Client** and **Alias**, because both are printed on the person's statement, and **FTE** for a monthly rate. Moving to a monthly rate sets FTE to 0, so the total the internal team is paid on stays the same; change it only if this rate should count. If the person has another rate, this one needs its own client or alias, or ELEVATE refuses the change. Pay runs already made are never changed; on a draft run for that cutoff, choose **Fill or update this run** and check both of the person's lines.
 
 **To stop paying,** click **More**, then **Stop paying**, choose the **Last cutoff paid** (they are paid for all of it) and a reason, then click **Stop paying**. Tick **Show stopped rates** to see rates that have stopped. A stopped rate that was never on a real pay run has a **Remove** button, and **Remove stopped rates** takes all of those off the list at once. A stopped rate that was paid stays, because it is part of the pay history.
 

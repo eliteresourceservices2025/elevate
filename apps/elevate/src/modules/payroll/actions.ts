@@ -161,7 +161,10 @@ const amountsOf = (v: AmountFields): LineAmounts => {
  * A line that was removed (added by mistake, or tidied away) never applies to any period, so it is not compared; neither are the versions of a
  * stopped line dated after its last day.
  */
-async function refuseDuplicateLine(tx: Tx, v: { employeeId: string; clientId: string | null; alias: string | null; from: string; to: string | null; exceptLineKey?: string; staggered?: boolean }) {
+async function refuseDuplicateLine(
+  tx: Tx,
+  v: { employeeId: string; clientId: string | null; alias: string | null; from: string; to: string | null; exceptLineKey?: string; staggered?: boolean; message?: string },
+) {
   const rows = await tx.select().from(payLines).where(eq(payLines.employeeId, v.employeeId));
   const byKey = new Map<string, (typeof rows)[number][]>();
   for (const r of rows) byKey.set(r.lineKey, [...(byKey.get(r.lineKey) ?? []), r]);
@@ -177,6 +180,7 @@ async function refuseDuplicateLine(tx: Tx, v: { employeeId: string; clientId: st
     if (v.staggered && start !== v.from) continue;
     if (start <= (v.to ?? "9999-12-31") && v.from <= (end ?? "9999-12-31")) {
       return fail(
+        v.message ??
         `This person already has a pay line for the same job (same alias, and the same client or none) from ${start}${end ? ` to ${end}` : ""}. A second one for the same dates would pay them twice. ${end ? `It stops after ${end}, so a new rate that starts the day after is fine. ` : ""}Change that line instead (the change keeps its history), or give the new rate its own alias, for example "Internal team", to pay them for a second role.`,
       );
     }
@@ -252,11 +256,32 @@ export async function updatePayLine(input: unknown): Promise<ActionResult<{ line
         const refusedEarlier = await refuseEarlierStart(tx, v.effectiveFrom);
         if (refusedEarlier) return refusedEarlier;
       }
-      // Changing the client or alias must not make this line a twin of another line of the same person.
-      if ((v.clientId ?? null) !== (latest.clientId ?? null) || (v.alias ?? "").trim().toLowerCase() !== (latest.alias ?? "").trim().toLowerCase()) {
-        // The line's first day, or the earlier day a correction moves it back to.
-        const from = [...versions.map((x) => x.effectiveFrom), v.effectiveFrom].sort()[0];
-        const twin = await refuseDuplicateLine(tx, { employeeId: latest.employeeId, clientId: v.clientId ?? null, alias: v.alias ?? null, from, to: v.endsOn ?? null, exceptLineKey: lineKey, staggered: true });
+      // Moving between a monthly rate and a rate per FTE (someone joining or leaving the internal team).
+      const perFte = (row: (typeof versions)[number]) => decryptLineAmounts(row.id, row.amountsEnc).perFteCentavos !== undefined;
+      const wantsPerFte = v.basis === "per_fte";
+      const switched = perFte(versions.find((x) => x.effectiveFrom <= v.effectiveFrom) ?? versions[versions.length - 1]) !== wantsPerFte;
+      if (switched) {
+        // A change already scheduled for later that still pays the old way would quietly take over again on its date. Newest version per date.
+        const later = versions.filter((x, i) => x.effectiveFrom > v.effectiveFrom && versions.findIndex((y) => y.effectiveFrom === x.effectiveFrom) === i);
+        const back = later.reverse().find((x) => perFte(x) !== wantsPerFte);
+        if (back) return fail(`A change from ${back.effectiveFrom} still pays this rate ${wantsPerFte ? "monthly" : "per FTE"}. Update the rate from ${back.effectiveFrom} first, then from the earlier date.`);
+      }
+      // Changing the client or alias must not make this line a twin of another line of the same person. When the way of paying changes, two
+      // rates for the same job are refused even if they start on different days: one would quietly stop the other (applySupersede).
+      if (switched || (v.clientId ?? null) !== (latest.clientId ?? null) || (v.alias ?? "").trim().toLowerCase() !== (latest.alias ?? "").trim().toLowerCase()) {
+        // The line's first day, or the earlier day a correction moves it back to. A change in the way of paying only matters from its own
+        // date: before it the old version still applies, so a rate that already ended can't be in the way.
+        const from = switched ? v.effectiveFrom : [...versions.map((x) => x.effectiveFrom), v.effectiveFrom].sort()[0];
+        const twin = await refuseDuplicateLine(tx, {
+          employeeId: latest.employeeId,
+          clientId: v.clientId ?? null,
+          alias: v.alias ?? null,
+          from,
+          to: v.endsOn ?? null,
+          exceptLineKey: lineKey,
+          staggered: !switched,
+          message: switched ? "This person has another rate that would count as the same job, so one of the two would stop being paid. Choose a client for this rate or give it its own alias." : undefined,
+        });
         if (twin) return twin;
       }
 

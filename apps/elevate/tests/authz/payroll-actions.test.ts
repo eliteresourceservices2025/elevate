@@ -70,6 +70,8 @@ const calls: Record<string, () => Promise<{ ok: boolean; error?: string }>> = {
     createPayLine({ employeeId: OTHER, hoursPerDay: 8, paymentMethod: "remitly", effectiveFrom: "2030-11-01", monthly: "25000" }),
   updatePayLine: () =>
     updatePayLine({ lineKey: LINE_KEY, hoursPerDay: 8, paymentMethod: "remitly", effectiveFrom: "2030-11-16", monthly: "26000", reason: "Raise" }),
+  updatePayLinePerFte: () =>
+    updatePayLine({ lineKey: LINE_KEY, hoursPerDay: 8, paymentMethod: "remitly", effectiveFrom: "2030-11-16", basis: "per_fte", perFte: "1500", reason: "New contract" }),
   setLineFtes: () => setLineFtes({ rows: [{ lineKey: LINE_KEY, fte: "0.5" }] }),
   endPayLine: () => endPayLine({ lineKey: LINE_KEY, endsOn: "2030-11-30", reason: "Contract ended" }),
   tidyDoubledRates: () => tidyDoubledRates(),
