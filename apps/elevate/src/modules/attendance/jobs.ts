@@ -8,6 +8,7 @@ import { timeChainUserIds, reportName } from "@/modules/org/service";
 import { MAX_OPEN_SESSION_MS, QUIET_AFTER_MS, buildDays, hasLongSession } from "./clock";
 import { activityFlagsFor } from "@/modules/activity/flags";
 import { clockSourceOf } from "./clock-source";
+import { isJibbleRetired } from "@/modules/jibble/retirement";
 import { attendanceDayClients, attendanceDays, clockSelfies, correctionEvidence, missedClockoutNotices, quietNotices } from "./schema";
 import { MINUTE } from "./clock";
 import { BREAK_GRACE_MINUTES, rulesByDay, unchosenHalfMarks } from "./billing";
@@ -130,6 +131,8 @@ async function rebuildRange(people: { employee_id: string }[], from: string, to:
     // Someone whose hours come from Jibble: the screenshot checks do not apply (there is no ELEVATE clock call to compare), and time with
     // no client is flagged when they work for more than one client, so a lead maps it before approving.
     const fromJibble = (await clockSourceOf(db, employeeId)) === "jibble";
+    // Jibble is turned off for them: an old Jibble comparison is no longer a reason to flag their days.
+    const jibbleOff = await isJibbleRetired(db, employeeId);
     const multiClient = fromJibble && (await assignedClients(db, employeeId)).length > 1;
     const earliest = normalDaysBack === undefined ? from : formatInZone(now.getTime() - normalDaysBack * DAY_MS, prefs.zone, "yyyy-MM-dd");
     const today = normalDaysBack === undefined ? to : formatInZone(now, prefs.zone, "yyyy-MM-dd");
@@ -212,7 +215,7 @@ async function rebuildRange(people: { employee_id: string }[], from: string, to:
         d.overbreakMinutes > 0 ? "overbreak" : null,
         autoStopped ? "auto_stopped" : null,
         missingEod ? "no_eod" : null,
-        jibbleFlag && !fromJibble ? "jibble_mismatch" : null,
+        jibbleFlag && !fromJibble && !jibbleOff ? "jibble_mismatch" : null,
         noShots && !fromJibble ? "no_screenshots" : null,
         multiClient && d.sessionList.some((x) => x.clients.some((c) => c.clientId === null)) ? "needs_client" : null,
         (await onFullDayLeave(db, employeeId, d.date)) ? "on_leave" : null,

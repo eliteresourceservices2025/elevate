@@ -19,6 +19,8 @@ const attendanceQueries = await import("@/modules/attendance/queries");
 const actions = await import("@/modules/jibble/actions");
 const queries = await import("@/modules/jibble/queries");
 const jobs = await import("@/modules/jibble/jobs");
+const sourceActions = await import("@/modules/jibble/clock-source-actions");
+const watch = await import("@/modules/jibble/retired-watch");
 const { setJibbleClient } = await import("@/modules/jibble/client");
 const { JibbleError } = await import("@/modules/jibble/http-client");
 type JibbleClient = import("@/modules/jibble/http-client").JibbleClient;
@@ -1429,5 +1431,249 @@ describe("people who use the ELEVATE Tracker App are not also run in Jibble", ()
       await jobs.processMirrorQueue(new Date());
       expect(callsFor(ana)).toEqual([]);
     });
+  });
+});
+
+describe("Jibble is turned off for people on the ELEVATE clock", () => {
+  const callsFor = (p: { jibbleId: string }) => fake.calls.filter((c) => c.personId === p.jibbleId).map((c) => c.action);
+  const turnOff = (employeeId: string) => db.execute(sql`insert into time.jibble_retirement (employee_id, retired, reason, set_by) values (${employeeId}, true, 'bulk', ${randomUUID()})`);
+  /** A person on a team that uses Jibble, with their clock events written straight into the database (older than the repair job's 3-minute wait). */
+  async function onTeam(label: string, events: [string, number][]) {
+    const team = await makeTeam();
+    await db.execute(sql`insert into time.clock_rules (team_id, jibble_mirror) values (${team}, true)`);
+    const p = await person(label, { teamId: team });
+    for (const [type, agoMs] of events) await db.execute(sql`insert into time.clock_events (employee_id, type, occurred_at) values (${p.employeeId}, ${type}, ${iso(agoMs)})`);
+    return p;
+  }
+
+  it("queues nothing when the person clocks in and out, while a person it is still on for is mirrored as before", async () => {
+    await withMonitoring(async () => {
+      const team = await makeTeam();
+      expect((await turnOn(hr, team)).ok).toBe(true);
+      const off = await person("JOff", { teamId: team });
+      const still = await person("JStill", { teamId: team });
+      await turnOff(off.employeeId);
+      for (const p of [off, still]) {
+        as(p.user);
+        expect((await attendance.clockIn({})).ok).toBe(true);
+        expect((await attendance.clockOut()).ok).toBe(true);
+      }
+      expect(await logOf(off.employeeId)).toHaveLength(0);
+      expect((await logOf(still.employeeId)).map((l) => l.action).sort()).toEqual(["In", "Out"]);
+    });
+  });
+
+  it("does not even mirror a person listed for a self-test once Jibble is off for them", async () => {
+    const owner = await person("JSelf");
+    await turnOff(owner.employeeId);
+    process.env.JIBBLE_SELF_TEST_EMAILS = owner.user.email;
+    try {
+      as(owner.user);
+      await attendance.clockIn({});
+      await attendance.clockOut();
+      expect(await logOf(owner.employeeId)).toHaveLength(0);
+    } finally {
+      delete process.env.JIBBLE_SELF_TEST_EMAILS;
+    }
+  });
+
+  it("drops a call that was queued before Jibble was turned off, and never sends it", async () => {
+    await withMonitoring(async () => {
+      const team = await makeTeam();
+      await turnOn(hr, team);
+      const ana = await person("JQueued", { teamId: team });
+      as(ana.user);
+      await attendance.clockIn({});
+      expect((await logOf(ana.employeeId)).map((l) => `${l.action}:${l.status}`)).toEqual(["In:queued"]);
+      await turnOff(ana.employeeId);
+      await jobs.processMirrorQueue(new Date());
+      expect(callsFor(ana)).toEqual([]);
+      expect(await logOf(ana.employeeId)).toEqual([expect.objectContaining({ action: "In", status: "skipped", last_error: "not sent: Jibble is turned off for this person" })]);
+    });
+  });
+
+  it("does not put Jibble back in when the person stopped it by hand, which the repair job still does for everyone else", async () => {
+    const off = await onTeam("JRepOff", [["clock_in", 40 * MIN]]);
+    const still = await onTeam("JRepOn", [["clock_in", 40 * MIN]]);
+    await turnOff(off.employeeId);
+    fake.states.set(off.jibbleId, "out");
+    fake.states.set(still.jibbleId, "out");
+    await jobs.runJibbleRepair();
+    expect(callsFor(off)).toEqual([]);
+    expect(callsFor(still)).toEqual(["In"]);
+  });
+
+  it("stops a timer that ELEVATE had started, once, and never starts one", async () => {
+    await withMonitoring(async () => {
+      const team = await makeTeam();
+      await turnOn(hr, team);
+      const ana = await person("JRun", { teamId: team });
+      as(ana.user);
+      await attendance.clockIn({});
+      await jobs.processMirrorQueue(new Date());
+      expect(callsFor(ana)).toEqual(["In"]);
+      fake.states.set(ana.jibbleId, "in");
+      await turnOff(ana.employeeId);
+      const first = await watch.runJibbleRetiredWatch();
+      expect(first.stopped).toBeGreaterThanOrEqual(1);
+      expect(callsFor(ana)).toEqual(["In", "Out"]);
+      expect(await rows(sql`select 1 from time.jibble_link_log where employee_id = ${ana.employeeId} and source = 'retire' and action = 'Out' and status = 'sent'`)).toHaveLength(1);
+      fake.states.set(ana.jibbleId, "out");
+      await watch.runJibbleRetiredWatch();
+      expect(callsFor(ana)).toEqual(["In", "Out"]); // nothing more
+    });
+  });
+
+  it("stops a timer on a break too, and finds one that ELEVATE never started through Jibble's tracked time, then tells HR once with a count only", async () => {
+    const onBreak = await person("JBreak");
+    const byApp = await person("JApp");
+    await turnOff(onBreak.employeeId);
+    await turnOff(byApp.employeeId);
+    await db.execute(sql`insert into time.jibble_link_log (employee_id, action, status, attempts, sent_at, source) values (${onBreak.employeeId}, 'StartBreak', 'sent', 1, now(), 'event')`);
+    fake.states.set(onBreak.jibbleId, "break");
+    fake.states.set(byApp.jibbleId, "in");
+    fake.tracked = [{ personId: byApp.jibbleId, date: formatInZone(Date.now(), "America/Phoenix", "yyyy-MM-dd"), trackedMinutes: 42 }];
+    const run = await watch.runJibbleRetiredWatch();
+    expect(run.active).toBeGreaterThanOrEqual(1);
+    expect(callsFor(onBreak)).toEqual(["Out"]);
+    expect(callsFor(byApp)).toEqual(["Out"]);
+    const [note] = await rows<{ body: string }>(sql`select body from ops.notifications where user_id = ${hr.id} and kind = 'jibble.retired_active' order by created_at desc limit 1`);
+    expect(note.body).not.toMatch(/JApp|JBreak/); // a count, never a name
+  });
+
+  it("does nothing while paused, in fallback mode, outside production, or when Jibble cannot be read", async () => {
+    const p = await person("JWatchOff");
+    await turnOff(p.employeeId);
+    await db.execute(sql`insert into time.jibble_link_log (employee_id, action, status, attempts, sent_at, source) values (${p.employeeId}, 'In', 'sent', 1, now(), 'event')`);
+    fake.states.set(p.jibbleId, "in");
+    fake.stateFails = true;
+    await watch.runJibbleRetiredWatch();
+    fake.stateFails = false;
+    process.env.JIBBLE_MIRROR_ENABLED = "false";
+    await watch.runJibbleRetiredWatch();
+    delete process.env.JIBBLE_MIRROR_ENABLED;
+    delete process.env.ELEVATE_ENV;
+    await watch.runJibbleRetiredWatch();
+    process.env.ELEVATE_ENV = "production";
+    as(hr);
+    await actions.setJibblePaused({ paused: true });
+    await watch.runJibbleRetiredWatch();
+    expect(callsFor(p)).toEqual([]);
+    await actions.setJibblePaused({ paused: false });
+  });
+
+  it("is turned on by moving someone to the ELEVATE clock, and back on by moving them to the Jibble clock", async () => {
+    const ana = await person("JSwitch");
+    as(hr);
+    expect((await sourceActions.setClockSource({ employeeId: ana.employeeId, source: "jibble" })).ok).toBe(true);
+    expect(await rows(sql`select 1 from time.jibble_retirement where employee_id = ${ana.employeeId}`)).toHaveLength(0); // never had it off
+    expect((await sourceActions.setClockSource({ employeeId: ana.employeeId, source: "elevate" })).ok).toBe(true);
+    expect((await rows<{ retired: boolean; reason: string }>(sql`select retired, reason from time.jibble_retirement where employee_id = ${ana.employeeId}`))).toEqual([{ retired: true, reason: "switched" }]);
+    expect((await sourceActions.setClockSource({ employeeId: ana.employeeId, source: "jibble" })).ok).toBe(true);
+    expect((await rows<{ retired: boolean }>(sql`select retired from time.jibble_retirement where employee_id = ${ana.employeeId} order by set_at, id`)).map((r) => r.retired)).toEqual([true, false]);
+  });
+
+  it("turns Jibble off for everyone on the ELEVATE clock in one step, leaves people on the Jibble clock alone, and is HR only", async () => {
+    const a = await person("JBulkA");
+    const b = await person("JBulkB");
+    const onJibble = await person("JBulkJ");
+    as(hr);
+    await sourceActions.setClockSource({ employeeId: onJibble.employeeId, source: "jibble" });
+    const result = await sourceActions.retireJibbleForMany({});
+    expect(result.ok).toBe(true);
+    const off = async (id: string) => (await rows(sql`select 1 from time.jibble_retirement where employee_id = ${id} and retired`)).length;
+    expect(await off(a.employeeId)).toBe(1);
+    expect(await off(b.employeeId)).toBe(1);
+    expect(await off(onJibble.employeeId)).toBe(0);
+    // asking again changes nobody
+    expect(await sourceActions.retireJibbleForMany({})).toEqual({ ok: true, data: { retired: 0 } });
+    // an employee cannot
+    as(a.user);
+    expect(await sourceActions.retireJibbleForMany({})).toEqual({ ok: false, error: NO_ACCESS });
+  });
+
+  it("cannot be edited or removed once recorded", async () => {
+    const ana = await person("JAppend");
+    await turnOff(ana.employeeId);
+    await expect(db.execute(sql`update time.jibble_retirement set retired = false where employee_id = ${ana.employeeId}`)).rejects.toThrow();
+    await expect(db.execute(sql`delete from time.jibble_retirement where employee_id = ${ana.employeeId}`)).rejects.toThrow();
+  });
+});
+
+describe("cleaning up after Jibble was turned off", () => {
+  const cleanupActions = Promise.resolve(import("@/modules/jibble/cleanup-actions"));
+  const cleanupQueries = import("@/modules/jibble/cleanup-queries");
+  const turnOff = (employeeId: string, ageMs = 0) => db.execute(sql`insert into time.jibble_retirement (employee_id, retired, reason, set_by, set_at) values (${employeeId}, true, 'switched', ${randomUUID()}, ${iso(ageMs)})`);
+
+  it("lists Jibble time from after the switch, a long open session and Jibble flags, and nothing for people with none", async () => {
+    const dirty = await person("CleanDirty");
+    const tidy = await person("CleanTidy");
+    await turnOff(dirty.employeeId, 2 * HOUR);
+    await turnOff(tidy.employeeId, 2 * HOUR);
+    await db.execute(sql`insert into time.clock_events (employee_id, type, occurred_at, source, jibble_entry_id) values (${dirty.employeeId}, 'clock_in', ${iso(30 * HOUR)}, 'jibble', ${`cl-${randomUUID()}`})`);
+    await db.execute(sql`insert into time.clock_events (employee_id, type, occurred_at, source, jibble_entry_id) values (${dirty.employeeId}, 'clock_in', ${iso(HOUR)}, 'jibble', ${`cl-${randomUUID()}`})`);
+    as(hr);
+    const { people } = await (await cleanupQueries).getJibbleCleanup();
+    const row = people.find((p) => p.employeeId === dirty.employeeId);
+    expect(row?.jibbleEventsAfter).toBe(1); // only the one dated after the switch
+    expect(row?.stuckSince).not.toBeNull();
+    expect(people.find((p) => p.employeeId === tidy.employeeId)).toBeUndefined();
+  });
+
+  it("voids Jibble time after the switch with a reason, keeps the records, audits counts only, and is HR only", async () => {
+    const ana = await person("CleanVoid");
+    await turnOff(ana.employeeId, 2 * HOUR);
+    const [{ id: eventId }] = await rows<{ id: string }>(sql`insert into time.clock_events (employee_id, type, occurred_at, source, jibble_entry_id) values (${ana.employeeId}, 'clock_in', ${iso(HOUR)}, 'jibble', ${`cl-${randomUUID()}`}) returning id`);
+    as(await makeUser("CleanNo", ["employee"]));
+    expect(await (await cleanupActions).voidJibbleTimeAfterSwitch({ employeeIds: [ana.employeeId], reason: "Jibble time after the switch" })).toEqual({ ok: false, error: NO_ACCESS });
+    as(hr);
+    expect((await (await cleanupActions).voidJibbleTimeAfterSwitch({ employeeIds: [ana.employeeId], reason: "no" })).ok).toBe(false); // reason too short
+    const result = await (await cleanupActions).voidJibbleTimeAfterSwitch({ employeeIds: [ana.employeeId], reason: "Jibble time after the switch" });
+    expect(result).toEqual({ ok: true, data: { voided: 1, people: 1 } });
+    expect(await rows(sql`select 1 from time.clock_event_voids where event_id = ${eventId}`)).toHaveLength(1);
+    expect(await rows(sql`select 1 from time.clock_events where id = ${eventId}`)).toHaveLength(1); // never deleted
+    expect(await rows(sql`select 1 from time.v_clock_events where id = ${eventId}`)).toHaveLength(0);
+    expect((await rows<{ metadata: { count: number } }>(sql`select metadata from ops.audit_log where action = 'jibble.cleanup_void' and target_id = ${ana.employeeId}`))[0].metadata.count).toBe(1);
+    // again: nothing left to void
+    expect(await (await cleanupActions).voidJibbleTimeAfterSwitch({ employeeIds: [ana.employeeId], reason: "Jibble time after the switch" })).toEqual({ ok: true, data: { voided: 0, people: 0 } });
+  });
+
+  it("never voids Jibble time for someone on the Jibble clock, or from before the switch", async () => {
+    const onJibble = await person("CleanOnJibble");
+    await turnOff(onJibble.employeeId, 2 * HOUR);
+    await db.execute(sql`insert into time.clock_source (employee_id, source, set_by) values (${onJibble.employeeId}, 'jibble', ${hr.id})`);
+    await db.execute(sql`insert into time.clock_events (employee_id, type, occurred_at, source, jibble_entry_id) values (${onJibble.employeeId}, 'clock_in', ${iso(HOUR)}, 'jibble', ${`cl-${randomUUID()}`})`);
+    as(hr);
+    expect(await (await cleanupActions).voidJibbleTimeAfterSwitch({ employeeIds: [onJibble.employeeId], reason: "Jibble time after the switch" })).toEqual({ ok: true, data: { voided: 0, people: 0 } });
+  });
+
+  it("closes open Jibble issues for people Jibble is off for and leaves everyone else's alone", async () => {
+    const off = await person("CleanFlagOff");
+    const on = await person("CleanFlagOn");
+    await turnOff(off.employeeId);
+    for (const p of [off, on]) await db.execute(sql`insert into time.jibble_mismatches (employee_id, kind, family, first_seen_at, last_seen_at) values (${p.employeeId}, 'working_jibble_out', 'working', now(), now())`);
+    as(hr);
+    const result = await (await cleanupActions).clearJibbleLeftovers({});
+    expect(result.ok).toBe(true);
+    expect(await rows(sql`select 1 from time.jibble_mismatches where employee_id = ${off.employeeId} and resolved_at is null`)).toHaveLength(0);
+    expect(await rows(sql`select 1 from time.jibble_mismatches where employee_id = ${on.employeeId} and resolved_at is null`)).toHaveLength(1);
+  });
+
+  it("ticks the phase-out checklist only for people Jibble is off for, audits it, and tells the person when they are moved", async () => {
+    const ana = await person("CleanList");
+    as(hr);
+    expect((await sourceActions.setJibbleChecklist({ employeeId: ana.employeeId, step: "removed", done: true })).ok).toBe(false); // not turned off yet
+    expect((await sourceActions.setClockSource({ employeeId: ana.employeeId, source: "jibble" })).ok).toBe(true);
+    expect((await sourceActions.setClockSource({ employeeId: ana.employeeId, source: "elevate" })).ok).toBe(true);
+    const [note] = await rows<{ title: string; body: string }>(sql`select title, body from ops.notifications where user_id = ${ana.user.id} and kind = 'clock_source.changed' order by created_at desc limit 1`);
+    expect(note.body).toMatch(/uninstall the Jibble app/);
+    expect((await sourceActions.setJibbleChecklist({ employeeId: ana.employeeId, step: "removed", done: true })).ok).toBe(true);
+    expect((await sourceActions.setJibbleChecklist({ employeeId: ana.employeeId, step: "app", done: true })).ok).toBe(true);
+    const [list] = await rows<{ removed_in_jibble_at: Date | null; app_removed_at: Date | null }>(sql`select removed_in_jibble_at, app_removed_at from time.jibble_checklist where employee_id = ${ana.employeeId}`);
+    expect(list.removed_in_jibble_at).not.toBeNull();
+    expect(list.app_removed_at).not.toBeNull();
+    expect((await sourceActions.setJibbleChecklist({ employeeId: ana.employeeId, step: "app", done: false })).ok).toBe(true);
+    expect((await rows<{ app_removed_at: Date | null }>(sql`select app_removed_at from time.jibble_checklist where employee_id = ${ana.employeeId}`))[0].app_removed_at).toBeNull();
+    expect(await rows(sql`select 1 from ops.audit_log where action = 'jibble.checklist' and target_id = ${ana.employeeId}`)).toHaveLength(3);
   });
 });

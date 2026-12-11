@@ -56,6 +56,48 @@ export const jibbleUnmappedIds = time
   )
   .enableRLS();
 
+export const RETIREMENT_REASONS = ["switched", "bulk", "jibble_clock"] as const;
+
+/**
+ * Whether Jibble is turned off for a person. Append-only like clock_source: the newest row decides, and a person with no row is not retired.
+ * A retired person is never clocked in, out or put on a break in Jibble by ELEVATE, never repaired, never compared, and never flagged for
+ * Jibble screenshots: Jibble is being phased out, and the only call ELEVATE may still make for them is one Out to stop a timer that is running.
+ * Moving someone to the ELEVATE clock retires them; moving them to the Jibble clock writes a row with retired = false.
+ */
+export const jibbleRetirement = time
+  .table(
+    "jibble_retirement",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      employeeId: uuid("employee_id")
+        .notNull()
+        .references(() => employees.id),
+      retired: boolean("retired").notNull(),
+      /** A short code, never free text. */
+      reason: text("reason").notNull(),
+      setBy: uuid("set_by").notNull(),
+      setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("jibble_retirement_employee_idx").on(t.employeeId, t.setAt), check("jibble_retirement_reason_chk", sql`${t.reason} in ('switched','bulk','jibble_clock')`)],
+  )
+  .enableRLS();
+
+/**
+ * HR's phase-out checklist for a person Jibble was turned off for: removed from the Jibble workspace (so its apps cannot clock them in),
+ * and the Jibble app uninstalled. A tick is a date and who ticked it; unticking clears it. Nothing here changes hours or what ELEVATE sends.
+ */
+export const jibbleChecklist = time
+  .table("jibble_checklist", {
+    employeeId: uuid("employee_id")
+      .primaryKey()
+      .references(() => employees.id),
+    removedInJibbleAt: timestamp("removed_in_jibble_at", { withTimezone: true }),
+    appRemovedAt: timestamp("app_removed_at", { withTimezone: true }),
+    updatedBy: uuid("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  })
+  .enableRLS();
+
 export const LINK_STATUSES = ["queued", "sent", "failed", "skipped"] as const;
 
 /** Durable per-person reservation for Jibble work. A stranded reservation is never automatically stolen. */
@@ -135,7 +177,7 @@ export const jibbleLinkLog = time
         .references(() => employees.id),
       /** The ELEVATE clock event this call mirrors; empty for a repair call that puts Jibble back in step with ELEVATE. */
       eventId: uuid("event_id").references(() => clockEvents.id),
-      /** event = mirrors a clock click; repair = sent by the repair job because Jibble was out of step. */
+      /** event = mirrors a clock click; repair = sent by the repair job because Jibble was out of step; retire = the one Out that stops a timer still running for someone Jibble was turned off for. */
       source: text("source").notNull().default("event"),
       /** A break start that could not use a Jibble break and clocked the person out instead (so its end clocks them back in). */
       fallback: boolean("fallback").notNull().default(false),
@@ -156,7 +198,7 @@ export const jibbleLinkLog = time
       index("jibble_link_log_employee_idx").on(t.employeeId, t.createdAt),
       check("jibble_link_log_status_chk", sql`${t.status} in ('queued','sent','failed','skipped')`),
       check("jibble_link_log_action_chk", sql`${t.action} in ('In','Out','StartBreak','EndBreak')`),
-      check("jibble_link_log_source_chk", sql`${t.source} in ('event','repair')`),
+      check("jibble_link_log_source_chk", sql`${t.source} in ('event','repair','retire')`),
     ],
   )
   .enableRLS();

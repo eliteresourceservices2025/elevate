@@ -19,4 +19,14 @@ export const closeSessionSchema = z.object({
 export const importHoursSchema = z.object({ employeeId: z.uuid(), days: z.coerce.number().int().min(1, "Choose 1 to 14 days").max(14, "Choose 1 to 14 days") });
 export const clientMapSchema = z.object({ kind: z.enum(["project", "activity"]), jibbleId: z.string().trim().min(1, "Enter the Jibble id").max(120, "That is too long"), clientId: z.uuid() });
 export const removeClientMapSchema = z.object({ id: z.uuid() });
+/** Turns Jibble off for the people named, or (no list) for everyone on the ELEVATE clock whom it is still on for. */
+export const retireManySchema = z.object({ employeeIds: z.array(z.uuid()).min(1, "Choose at least one person").max(1000, "Choose 1000 people at most").optional() });
 export const bulkJibbleClockSchema = z.object({ employeeIds: z.array(z.uuid()).min(1, "Choose at least one person").max(200, "Choose 200 people at most") });
+/** Cleanup of people Jibble was turned off for: a list of people (or none = everyone who needs it) and, to void time, a reason. */
+export const cleanupFlagsSchema = z.object({ employeeIds: z.array(z.uuid()).min(1).max(1000).optional() });
+export const cleanupVoidSchema = z.object({
+  employeeIds: z.array(z.uuid()).min(1, "Choose at least one person").max(200, "Choose 200 people at most"),
+  reason: z.string().trim().min(5, "Explain in a few words why this Jibble time is removed").max(300, "Use 300 characters or fewer"),
+});
+/** HR ticks or unticks one step of the phase-out checklist for a person Jibble is off for. */
+export const checklistSchema = z.object({ employeeId: z.uuid(), step: z.enum(["removed", "app"]), done: z.boolean() });

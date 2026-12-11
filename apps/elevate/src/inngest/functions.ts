@@ -7,6 +7,7 @@ import { purgeSupportFiles, runSupportSweep } from "@/modules/support/jobs";
 import { runAckReminders } from "@/modules/announcements/jobs";
 import { purgeOrphanContentFiles } from "@/modules/announcements/content-files";
 import { listJibbleImportPeople, reportJibbleImport, runJibbleImport, type ImportRun } from "@/modules/jibble/import";
+import { runJibbleRetiredWatch } from "@/modules/jibble/retired-watch";
 import { processMirrorQueue, purgeJibbleData, runJibbleComparison, runJibbleRepair, runJibbleUnmatchedReport, syncJibblePeople } from "@/modules/jibble/jobs";
 import { runCredentialReminders } from "@/modules/credentials/jobs";
 import { listLearnCourses } from "@/modules/learn/course-catalog";
@@ -258,7 +259,8 @@ export const jibbleImport = inngest.createFunction(
 /** The experimental checker targets five minutes; the legacy repair schedule remains every 30 minutes. */
 export const jibbleRepair = inngest.createFunction(
   { id: "jibble-repair", triggers: { cron: process.env.JIBBLE_COORDINATION_ENABLED === "true" ? "*/5 * * * *" : "*/30 * * * *" } },
-  async ({ step }) => step.run("repair", () => track("jibble-repair", () => runJibbleRepair())),
+  // Repair puts Jibble right for people it is still on for; the watch stops a running timer for people it was turned off for (it never starts one).
+  async ({ step }) => step.run("repair", () => track("jibble-repair", async () => ({ ...(await runJibbleRepair()), watch: await runJibbleRetiredWatch() }))),
 );
 
 /** Daily at 3:20 AM: tell HR who clocked in with no Jibble account yesterday (they worked without screenshots). */

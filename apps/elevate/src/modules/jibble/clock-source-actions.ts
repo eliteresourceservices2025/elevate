@@ -2,6 +2,7 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { ForbiddenError, authorize, scopeFor } from "@/lib/authz";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -16,15 +17,17 @@ import { notify } from "@/modules/notifications/service";
 import { reportName } from "@/modules/org/service";
 import { employees } from "@/modules/people/schema";
 import { runJibbleImport } from "./import";
-import { jibbleClientMap, jibblePeople } from "./schema";
-import { bulkJibbleClockSchema, clientMapSchema, clockSourceSchema, closeSessionSchema, importHoursSchema, removeClientMapSchema } from "./validators";
+import { isJibbleRetired, jibbleRetiredSql, setJibbleRetired } from "./retirement";
+import { runJibbleRetiredWatch, stopJibbleAfterRetire } from "./retired-watch";
+import { jibbleChecklist, jibbleClientMap, jibblePeople } from "./schema";
+import { bulkJibbleClockSchema, checklistSchema, clientMapSchema, clockSourceSchema, closeSessionSchema, importHoursSchema, removeClientMapSchema, retireManySchema } from "./validators";
 
 // HR: whose hours come from Jibble, importing them by hand, and which Jibble project or activity means which client.
 // Every export here is a public endpoint: it signs the person in and authorizes first.
 
 const BAD = "Check the request and try again.";
 const first = (e: { issues: { message: string }[] }) => e.issues[0]?.message ?? BAD;
-const refresh = () => revalidatePath("/jibble");
+const refresh = () => { revalidatePath("/clock-sources"); revalidatePath("/jibble"); };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -55,12 +58,14 @@ async function applyClockSource(tx: Tx, actor: { id: string; email: string }, em
   }
   await tx.insert(clockSource).values({ employeeId, source, setBy: actor.id });
   await writeAudit({ actor, action: "clock_source.set", targetType: "employee", targetId: employeeId, before: { source: current }, after: { source }, ...(bulk ? { metadata: { bulk } } : {}) }, tx);
+  // The ELEVATE clock means Jibble is off for them (never started, repaired or compared again); the Jibble clock turns it back on.
+  await setJibbleRetired(tx, actor, employeeId, source === "elevate", source === "elevate" ? "switched" : "jibble_clock");
   if (person.userId) {
     await notify(tx, {
       userId: person.userId,
       kind: "clock_source.changed",
-      title: source === "jibble" ? "Your hours now come from Jibble" : "You clock in ELEVATE again",
-      body: source === "jibble" ? "Clock in and out in Jibble. ELEVATE reads your hours from there, so the ELEVATE clock is switched off for you." : "Use the clock in ELEVATE. Your Jibble hours so far stay as they were.",
+      title: source === "jibble" ? "Your hours now come from Jibble" : "Clock in ELEVATE only: Jibble is turned off",
+      body: source === "jibble" ? "Clock in and out in Jibble. ELEVATE reads your hours from there, so the ELEVATE clock is switched off for you." : "Use the clock in ELEVATE only. Jibble is turned off for you: close it and uninstall the Jibble app. If Jibble starts a timer by itself, tell HR. Your Jibble hours so far stay as they were.",
       link: "/attendance",
     });
   }
@@ -75,9 +80,72 @@ export async function setClockSource(input: unknown): Promise<ActionResult<{ sou
     const parsed = clockSourceSchema.safeParse(input);
     if (!parsed.success) return fail(first(parsed.error));
     const { employeeId, source } = parsed.data;
+    // Moving off Jibble: read what it recorded since the last import first, so the last minutes of their time are not lost.
+    if (source === "elevate" && (await clockSourceOf(db, employeeId)) === "jibble") await runJibbleImport({ employeeId, days: 3 }).catch(() => undefined);
     await db.transaction((tx) => applyClockSource(tx, actor, employeeId, source, null));
+    // Jibble is now off for them: stop a timer that is still running (the scheduled watch is the backstop).
+    if (source === "elevate") await stopJibbleAfterRetire(employeeId);
     refresh();
     return { ok: true, data: { source } };
+  });
+}
+
+/**
+ * Turns Jibble off for people on the ELEVATE clock whom it is still on for: ELEVATE then never clocks them in or out of Jibble, never
+ * repairs or compares them, and never restarts a timer they stop. With no list it covers everyone on the ELEVATE clock (the people HR moved
+ * earlier, who have no "switched" row yet). Anyone on the Jibble clock is left alone. A timer still running is stopped right after.
+ */
+export async function retireJibbleForMany(input: unknown): Promise<ActionResult<{ retired: number }>> {
+  const actor = await requireUser();
+  return runAction(async () => {
+    await authorize(actor, "jibble.manage");
+    const parsed = retireManySchema.safeParse(input);
+    if (!parsed.success) return fail(first(parsed.error));
+    const only = parsed.data.employeeIds ? sql`and e.id in (${sql.join([...new Set(parsed.data.employeeIds)].map((id) => sql`${id}::uuid`), sql`, `)})` : sql``;
+    let retired = 0;
+    await db.transaction(async (tx) => {
+      const targets = (await tx.execute(sql`
+        select e.id from core.employees e
+        where e.archived_at is null and e.status <> 'separated' ${only}
+          and coalesce((select s.source from time.clock_source s where s.employee_id = e.id order by s.set_at desc, s.id desc limit 1), 'elevate') = 'elevate'
+          and not ${jibbleRetiredSql(sql`e.id`)}
+        order by e.id limit 1000`)) as unknown as { id: string }[];
+      for (const { id } of targets) if (await setJibbleRetired(tx, actor, id, true, "bulk")) retired += 1;
+    });
+    // One summary call per 40 people finds the timers still running and stops them; the 30-minute job does the same later. It runs after the
+    // answer is sent (it can check a hundred people), and right here where there is no request to run after (a test or a script).
+    if (retired > 0) {
+      const stopRunning = () => runJibbleRetiredWatch().then(() => undefined, () => undefined);
+      try {
+        after(stopRunning);
+      } catch {
+        await stopRunning();
+      }
+    }
+    refresh();
+    return { ok: true, data: { retired } };
+  });
+}
+
+/** HR ticks "removed from Jibble" or "app uninstalled" for a person Jibble is turned off for. Only the checklist changes. */
+export async function setJibbleChecklist(input: unknown): Promise<ActionResult> {
+  const actor = await requireUser();
+  return runAction(async () => {
+    await authorize(actor, "jibble.manage");
+    const parsed = checklistSchema.safeParse(input);
+    if (!parsed.success) return fail(first(parsed.error));
+    const { employeeId, step, done } = parsed.data;
+    await db.transaction(async (tx) => {
+      const [person] = await tx.select({ id: employees.id }).from(employees).where(and(eq(employees.id, employeeId), isNull(employees.archivedAt)));
+      if (!person) throw new ActionFailure("That person was not found.");
+      if (!(await isJibbleRetired(tx, employeeId))) throw new ActionFailure("Turn Jibble off for them first.");
+      const at = done ? new Date() : null;
+      const column = step === "removed" ? { removedInJibbleAt: at } : { appRemovedAt: at };
+      await tx.insert(jibbleChecklist).values({ employeeId, ...column, updatedBy: actor.id }).onConflictDoUpdate({ target: jibbleChecklist.employeeId, set: { ...column, updatedBy: actor.id, updatedAt: new Date() } });
+      await writeAudit({ actor, action: "jibble.checklist", targetType: "employee", targetId: employeeId, metadata: { step, done } }, tx);
+    });
+    refresh();
+    return { ok: true, data: undefined };
   });
 }
 
@@ -140,6 +208,8 @@ export async function closeSessionAndUseElevateClock(input: unknown): Promise<Ac
       await applyClockSource(tx, actor, employeeId, "elevate", null);
     });
     if (closed) await rebuildAfterChange(employeeId, earliest);
+    // Closing the session in ELEVATE does not stop the Jibble timer: stop it now that Jibble is off for them.
+    await stopJibbleAfterRetire(employeeId);
     refresh();
     for (const p of ["/attendance", "/team-attendance", "/hours-review"]) revalidatePath(p);
     return { ok: true, data: { closed } };

@@ -32,7 +32,7 @@ const ALL_TABS = [
 ] as const;
 
 // Old addresses (bookmarks, notifications sent before these became their own pages) go to the page that now holds the content.
-const MOVED: Record<string, string> = { team: "/team-attendance", extra: "/extra-hours", review: "/hours-review", jibble: "/jibble", issues: "/support" };
+const MOVED: Record<string, string> = { team: "/team-attendance", extra: "/extra-hours", review: "/hours-review", jibble: "/clock-sources", issues: "/support" };
 
 export default async function AttendancePage({ searchParams }: PageProps<"/attendance">) {
   const user = await requireUser();

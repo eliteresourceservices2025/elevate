@@ -16,6 +16,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 const actions = await import("@/modules/jibble/actions");
 const queries = await import("@/modules/jibble/queries");
 const sourceActions = await import("@/modules/jibble/clock-source-actions");
+const cleanupActions = await import("@/modules/jibble/cleanup-actions");
+const cleanupQueries = await import("@/modules/jibble/cleanup-queries");
+const sourceQueries = await import("@/modules/jibble/clock-source-queries");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const NO_ACCESS = "You do not have access to do that.";
@@ -31,6 +34,10 @@ const cases: { name: string; call: () => Promise<{ ok: boolean; error?: string }
   { name: "setJibblePerson", call: () => actions.setJibblePerson({ employeeId: ID, jibblePersonId: ID }) },
   { name: "retryJibbleSend", call: () => actions.retryJibbleSend({ logId: ID }) },
   { name: "setClockSource", call: () => sourceActions.setClockSource({ employeeId: ID, source: "elevate" }) },
+  { name: "retireJibbleForMany", call: () => sourceActions.retireJibbleForMany({}) },
+  { name: "setJibbleChecklist", call: () => sourceActions.setJibbleChecklist({ employeeId: ID, step: "removed", done: true }) },
+  { name: "voidJibbleTimeAfterSwitch", call: () => cleanupActions.voidJibbleTimeAfterSwitch({ employeeIds: [ID], reason: "Jibble time after the switch" }) },
+  { name: "clearJibbleLeftovers", call: () => cleanupActions.clearJibbleLeftovers({}) },
   { name: "setJibbleClockForMany", call: () => sourceActions.setJibbleClockForMany({ employeeIds: [ID] }) },
   { name: "importJibbleHours", call: () => sourceActions.importJibbleHours({ employeeId: ID, days: 3 }) },
   { name: "closeSessionAndUseElevateClock", call: () => sourceActions.closeSessionAndUseElevateClock({ employeeId: ID, closeAt: "2026-11-20T10:00:00.000Z", reason: "Left the timer running" }) },
@@ -55,12 +62,17 @@ describe("Jibble actions, every role", () => {
   }
 });
 
-describe("Jibble overview query, every role", () => {
-  for (const role of ROLE_SLUGS) {
+describe("Jibble overview queries, every role", () => {
+  const reads = [
+    ["getJibbleOverview", () => queries.getJibbleOverview()],
+    ["getJibbleCleanup", () => cleanupQueries.getJibbleCleanup()],
+    ["getClockSourceOverview", () => sourceQueries.getClockSourceOverview()],
+  ] as const;
+  for (const [name, read] of reads) for (const role of ROLE_SLUGS) {
     const allowed = HR.includes(role);
-    it(`${role}: ${allowed ? "passes authorize()" : "is refused"}`, async () => {
+    it(`${name}, ${role}: ${allowed ? "passes authorize()" : "is refused"}`, async () => {
       as(role);
-      const outcome = await queries.getJibbleOverview().then(
+      const outcome = await read().then(
         () => "resolved",
         (e: unknown) => (e instanceof ForbiddenError ? "forbidden" : "other"),
       );

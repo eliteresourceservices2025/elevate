@@ -379,10 +379,10 @@ export const SHOTS: Shot[] = [
   {
     article: "check-the-jibble-link",
     file: "01-jibble",
-    alt: "The Jibble page shows the connection and the people who are not matched.",
+    alt: "The Clock sources page, Phase-out tab: how many people are on each clock, the Turn Jibble off button and each person's status.",
     role: "hr_admin",
-    path: "/jibble",
-    ready: (p) => p.getByRole("heading", { name: "Jibble", level: 1 }),
+    path: "/clock-sources",
+    ready: (p) => p.getByRole("heading", { name: "Clock sources", level: 1 }),
   },
 
   // Time off and schedules

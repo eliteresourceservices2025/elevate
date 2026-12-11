@@ -13,6 +13,7 @@ import { closeWorkingMismatches, recordOutMismatch, recordWorkingMismatch } from
 import { claimJibbleOperation, finishJibbleOperation, runGuardedJibbleEffect } from "./operation-guard";
 import { createJibbleStartProposal } from "./jibble-proposal";
 import { jibbleAppliesSql } from "./applies";
+import { jibbleRetiredSql } from "./retirement";
 import { jibbleLinkLog } from "./schema";
 import { eq } from "drizzle-orm";
 
@@ -26,12 +27,13 @@ export async function checkWorkingMismatch(employeeId: string, client: JibbleCli
     const eligible = async (executor: Pick<typeof db, "execute" | "select" | "insert" | "update" | "delete"> = db, ignoreLogId?: string) => {
       const [row] = (await executor.execute(sql`select p.jibble_person_id, u.email, ${jibbleAppliesSql(sql`e.id`, sql`coalesce(r.jibble_mirror, false)`)} as enabled,
         coalesce((select paused from time.jibble_settings where id = 1), false) as paused,
+        ${jibbleRetiredSql(sql`e.id`)} as retired,
         exists(select 1 from time.jibble_link_log l where l.employee_id = e.id and l.status = 'queued' ${ignoreLogId ? sql`and l.id <> ${ignoreLogId}::uuid` : sql``}) as queued
         from core.employees e join time.jibble_people p on p.employee_id = e.id
         left join core.users u on u.id = e.user_id left join time.clock_rules r on r.team_id = e.team_id
         where e.id = ${employeeId} and e.archived_at is null and e.status <> 'separated'`)) as unknown as
-          { jibble_person_id: string; email: string | null; enabled: boolean; paused: boolean; queued: boolean }[];
-      if (!row || row.paused || row.queued || !sendsAllowed(row.jibble_person_id)) return null;
+          { jibble_person_id: string; email: string | null; enabled: boolean; paused: boolean; retired: boolean; queued: boolean }[];
+      if (!row || row.paused || row.retired || row.queued || !sendsAllowed(row.jibble_person_id)) return null;
       const selfTest = row.email !== null && selfTestEmails().includes(row.email.trim().toLowerCase());
       if (!selfTest && (!row.enabled || !(await monitoringPolicyPublished(executor)))) return null;
       return row;

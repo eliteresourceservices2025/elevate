@@ -403,7 +403,7 @@ export function RulesForm({ row, monitoringPublished }: { row: RulesRow; monitor
         <input id={`jibble-${row.teamId}`} type="checkbox" className="mt-0.5 size-4 accent-primary" checked={jibble} disabled={!monitoringPublished && !row.jibbleMirror} onChange={(e) => setJibble(e.target.checked)} />
         <span>
           Mirror the clock to Jibble (screenshots)
-          <span className="block text-xs text-muted-foreground">{monitoringPublished ? "Jibble's screenshot app runs while ELEVATE says the person is working. See the Jibble page." : "Needs the monitoring policy to be published first."}</span>
+          <span className="block text-xs text-muted-foreground">{monitoringPublished ? "Jibble's screenshot app runs while ELEVATE says the person is working. Never applies to people Jibble is turned off for (see Clock sources)." : "Needs the monitoring policy to be published first."}</span>
         </span>
       </label>
       <label htmlFor={`eod-${row.teamId}`} className="flex items-center gap-2 text-sm">
