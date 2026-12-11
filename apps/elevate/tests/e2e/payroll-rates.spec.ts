@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { createEmployeeAccount, endPayLinesOf, signInEnrollingMfa, waitForHydration } from "./helpers";
+import { createEmployeeAccount, createTestClientRecord, endPayLinesOf, signInEnrollingMfa, waitForHydration } from "./helpers";
 
 // Needs the local Supabase with migrations applied. Invented people only. The Rates tab without date boxes: add a contractor (the cutoff being
 // prepared is chosen for you), update the rate, stop paying, remove a rate that was added by mistake, and the notice that points to
@@ -145,5 +145,115 @@ test("payroll rates: add a contractor, update the rate, stop paying, remove a mi
     await p.screenshot({ path: `${SHOTS}/4-phone.png` });
   } finally {
     for (const w of [ann, bob, cat]) await endPayLinesOf(w.employeeId);
+  }
+});
+
+// Someone leaves the internal team: their rate paid per FTE becomes a fixed monthly rate on screen, while their other (client) rate stays.
+test("payroll rates: change a rate from per FTE to a monthly rate", async ({ browser }) => {
+  test.setTimeout(420_000);
+  mkdirSync(SHOTS, { recursive: true });
+  const stamp = Date.now().toString(36);
+  const admin = await createEmployeeAccount("Sam", `Admin${stamp}`, { roles: ["super_admin"] });
+  const preparer = await createEmployeeAccount("Pia", `Preparer${stamp}`);
+  const approver = await createEmployeeAccount("Abe", `Approver${stamp}`);
+  const leaver = await createEmployeeAccount("Noel", `Leaver${stamp}`);
+  const [home, other] = [`Home ${stamp}`, `Other ${stamp}`];
+  await createTestClientRecord(home);
+  await createTestClientRecord(other);
+  // A half month nothing else uses, new on every run: clean-up ends a rate on its first day with a copy that can't be read there.
+  const first = new Date(Date.UTC(2060 + Math.floor(Math.random() * 30), Math.floor(Math.random() * 12), 1)).toISOString().slice(0, 8);
+  const period = { start: `${first}01`, end: `${first}15` };
+
+  const newPage = async () => (await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage());
+  const a = await newPage();
+  const p = await newPage();
+  const ap = await newPage();
+  await signInEnrollingMfa(a, admin);
+  await signInEnrollingMfa(p, preparer);
+  await signInEnrollingMfa(ap, approver);
+
+  const rate = async (client: string, basis: "monthly" | "per_fte", amount: string) => {
+    await p.goto("/payroll/rates");
+    await p.getByRole("button", { name: "Add contractor" }).click();
+    await waitForHydration(p, "#add-person");
+    await p.locator("#add-person").selectOption(await p.locator("#add-person option", { hasText: `Leaver${stamp}` }).getAttribute("value"));
+    await p.locator("#add-client").selectOption({ label: client });
+    await p.locator("#add-basis").selectOption(basis);
+    await p.locator(basis === "monthly" ? "#add-monthly" : "#add-per-fte").fill(amount);
+    await p.getByRole("dialog").getByText("Pick another date").click();
+    await p.locator("#add-from").fill(period.start);
+    await p.getByRole("dialog").getByRole("button", { name: "Add contractor" }).click();
+    await expect(p.getByText("Rate added.").last()).toBeVisible();
+  };
+  const ratesRow = (client: string) => p.getByRole("row").filter({ hasText: client });
+
+  try {
+    await setLevel(a, preparer.email, "Preparer");
+    await setLevel(a, approver.email, "Approver");
+    await rate(home, "per_fte", "1,100.00");
+    await rate(other, "monthly", "22,000.00");
+
+    await p.goto("/payroll/rates");
+    await expect(ratesRow(home)).toContainText("per FTE");
+    await ratesRow(home).getByRole("button", { name: "Update rate" }).click();
+    const dialog = p.getByRole("dialog");
+    await dialog.getByLabel("How is this person paid?").selectOption("monthly");
+    // What the form offers when someone leaves the internal team: FTE 0, and no "Internal team" on the statement.
+    await expect(dialog.getByLabel("FTE", { exact: true })).toHaveValue("0");
+    await expect(dialog.getByLabel("Alias (optional)")).toHaveValue("");
+    await dialog.getByLabel("New monthly rate (pesos)").fill("40,000.00");
+    await p.screenshot({ path: `${SHOTS}/6-leave-internal-team.png` });
+
+    // With neither a client nor an alias it would count as the same job as the other rate: refused, nothing saved.
+    await dialog.getByLabel("Client (optional)").selectOption({ label: "No client" });
+    await dialog.getByRole("button", { name: "Update rate" }).click();
+    await expect(p.getByText(/count as the same job/)).toBeVisible();
+    await p.getByRole("button", { name: "I understand" }).click();
+    await dialog.getByLabel("Client (optional)").selectOption({ label: home });
+    await dialog.getByRole("button", { name: "Update rate" }).click();
+    await expect(p.getByText("Rate updated.")).toBeVisible();
+    await expect(ratesRow(home)).toContainText("40,000.00");
+    await expect(ratesRow(home)).not.toContainText("per FTE");
+    await expect(ratesRow(other)).toContainText("22,000.00");
+
+    // ---- The run pays both: 20,000 fixed and 11,000 for the other client ----
+    await p.goto("/payroll");
+    await p.getByRole("button", { name: "New run" }).click();
+    await waitForHydration(p, "#run-start");
+    await p.locator("#run-start").fill(period.start);
+    await p.locator("#run-end").fill(period.end);
+    await p.locator("#run-test").check();
+    await p.getByRole("button", { name: "Create run" }).click();
+    await p.waitForURL(/\/payroll\/[0-9a-f-]{36}$/);
+    const runId = p.url().split("/").pop()!;
+    const runRow = (client: string) => p.getByRole("row").filter({ hasText: client }).filter({ hasText: `Leaver${stamp}` });
+    await expect(runRow(home)).toContainText("20,000.00");
+    await expect(runRow(other)).toContainText("11,000.00");
+    await p.screenshot({ path: `${SHOTS}/7-run.png` });
+
+    await p.getByRole("button", { name: "Send for review" }).click();
+    await expect(p.getByText("Sent for review. The Approvers have been told.")).toBeVisible();
+    await ap.goto(`/payroll/${runId}`);
+    await ap.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(ap.getByText("Run approved.").first()).toBeVisible();
+
+    // ---- The statement: a monthly rate, and nothing about FTE or the internal team ----
+    await p.goto(`/payroll/statements/${runId}`);
+    await p.getByRole("link", { name: `View: Noel Leaver${stamp}` }).click();
+    await expect(p.getByRole("heading", { level: 1, name: `Statement for Noel Leaver${stamp}` })).toBeVisible();
+    await expect(p.getByText("40,000.00").first()).toBeVisible();
+    await expect(p.getByText("31,000.00").first()).toBeVisible();
+    await expect(p.getByRole("main")).not.toContainText(/\bFTE\b|Internal team/);
+    await p.screenshot({ path: `${SHOTS}/8-statement.png`, fullPage: true });
+    await p.emulateMedia({ colorScheme: "dark" });
+    await p.screenshot({ path: `${SHOTS}/9-statement-dark.png` });
+    await p.emulateMedia({ colorScheme: "light" });
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.goto("/payroll/rates");
+    await p.getByRole("row").filter({ hasText: home }).or(p.getByRole("listitem").filter({ hasText: home })).first().getByRole("button", { name: "Update rate" }).click();
+    await p.getByRole("dialog").getByLabel("How is this person paid?").selectOption("per_fte");
+    await p.screenshot({ path: `${SHOTS}/10-phone-update.png` });
+  } finally {
+    await endPayLinesOf(leaver.employeeId);
   }
 });

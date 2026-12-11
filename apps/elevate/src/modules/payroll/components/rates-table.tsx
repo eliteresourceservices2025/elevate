@@ -212,7 +212,7 @@ export function RatesTable({
                             disabled={row.unreadable}
                             hint={UNREADABLE_HINT}
                           >
-                            <UpdateRateForm row={row} cutoffs={cutoffs} draftCutoffs={draftCutoffs} />
+                            <UpdateRateForm row={row} options={options} cutoffs={cutoffs} draftCutoffs={draftCutoffs} />
                           </FormDialog>
                           <RowMenu row={row} options={options} cutoffs={cutoffs} draftCutoffs={draftCutoffs} />
                         </div>

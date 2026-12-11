@@ -13,6 +13,7 @@ import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../c
 import type { RemovedRateView } from "../doubled-service";
 import { PAYROLL_HINTS } from "../hints";
 import { sameJob } from "../lines";
+import { basisDefaults, INTERNAL_ALIAS, type PayBasis } from "../rate-basis";
 import { DETAIL_REASONS, reasonText, startChoicesFor, STOP_REASONS, UPDATE_REASONS, type CutoffChoice } from "../rate-start";
 import type { RateOptions, RateRow } from "../queries";
 import { CutoffPicker } from "./cutoff-picker";
@@ -78,9 +79,6 @@ const amount = (text: string) => Number.parseFloat(text.replace(/,/g, ""));
 const rateText = (row: Pick<RateRow, "monthly" | "basis">) => (row.basis === "per_fte" ? `${row.monthly} per FTE per cutoff` : `${row.monthly} a month`);
 
 const FTE_CHOICES = ["1", "0.5", "0"] as const;
-
-/** The alias suggested for a rate paid per FTE: a person who already has a rate (for example as a VA) is paid for a second role, which needs its own alias. */
-const INTERNAL_ALIAS = "Internal team";
 
 /** The default FTE count of a contractor on a client: Not set, 1, 0.5 or 0 (a value saved earlier that is none of these stays choosable). */
 function FteSelect({ id, value, onChange }: { id: string; value: string; onChange: (next: string) => void }) {
@@ -291,13 +289,21 @@ export function AddContractorForm({ options, cutoffs, rows }: { options: RateOpt
   );
 }
 
-/** Give the contractor a new monthly rate from a chosen cutoff. It is a new version of the same line, so it can never create a second line. */
-export function UpdateRateForm({ row, cutoffs, draftCutoffs = [] }: { row: RateRow; cutoffs: CutoffChoice[]; draftCutoffs?: CutoffChoice[] }) {
+/**
+ * Give the contractor a new rate from a chosen cutoff, and if needed change how they are paid (monthly or per FTE), for example when someone
+ * leaves the internal team. It is a new version of the same line, so it can never create a second line.
+ */
+export function UpdateRateForm({ row, options: lists, cutoffs, draftCutoffs = [] }: { row: RateRow; options: RateOptions; cutoffs: CutoffChoice[]; draftCutoffs?: CutoffChoice[] }) {
   const { run, pending } = useRun();
   const dialog = useFormDialog();
   const startable = startChoicesFor(cutoffs, row.effectiveFrom);
   const firstChoice = startable[0]?.start ?? row.effectiveFrom;
   const [monthly, setMonthly] = useState("");
+  const [basis, setBasis] = useState<PayBasis>(row.basis);
+  // Only used when the basis changes: the client and alias say which job the new rate is, and both are printed on the statement.
+  const [clientId, setClientId] = useState(row.clientId ?? "");
+  const [{ alias, fte }, setNames] = useState(() => basisDefaults(row, row.basis));
+  const switched = basis !== row.basis;
   const [from, setFrom] = useState(firstChoice);
   const [pick, setPick] = useState<string>("Raise");
   const [other, setOther] = useState("");
@@ -308,7 +314,14 @@ export function UpdateRateForm({ row, cutoffs, draftCutoffs = [] }: { row: RateR
   if (pick === "Correction" && !options.some((o) => o.value === row.effectiveFrom)) options.push({ value: row.effectiveFrom, label: `From when it started (${row.effectiveFrom})` });
   const backdated = from < row.effectiveFrom ? backTo.find((c) => c.start === from) : undefined;
   // The same figure is fine when it is moved back to an earlier cutoff (the rate was right, its date was late).
-  const sameRate = !backdated && monthly.trim() !== "" && amount(monthly) === amount(row.monthly);
+  const sameRate = !switched && !backdated && monthly.trim() !== "" && amount(monthly) === amount(row.monthly);
+  const chooseBasis = (next: PayBasis) => {
+    setBasis(next);
+    setNames(basisDefaults(row, next));
+    setClientId(row.clientId ?? "");
+    setMonthly(""); // a monthly rate and an amount per FTE are very different figures
+    if (next !== row.basis && pick === "Raise") setPick("New contract");
+  };
   const reason = reasonText(pick, other);
   const choose = (next: string) => {
     setPick(next);
@@ -320,7 +333,9 @@ export function UpdateRateForm({ row, cutoffs, draftCutoffs = [] }: { row: RateR
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => updatePayLine({ lineKey: row.lineKey, ...toInput(fieldsOf(row, from, monthly)), reason }), "Rate updated.", () => dialog?.close(true));
+        const fields = fieldsOf(row, from, monthly);
+        const next: Fields = switched ? { ...fields, basis, monthly: basis === "monthly" ? monthly : "", perFte: basis === "per_fte" ? monthly : "", clientId, alias, fte } : fields;
+        run(() => updatePayLine({ lineKey: row.lineKey, ...toInput(next), reason }), "Rate updated.", () => dialog?.close(true));
       }}
     >
       <p className="text-sm text-muted-foreground">
@@ -328,12 +343,47 @@ export function UpdateRateForm({ row, cutoffs, draftCutoffs = [] }: { row: RateR
         {row.upcomingFrom ? ` A change from ${row.upcomingFrom} is already scheduled.` : ""}
       </p>
       <div className="space-y-1">
-        <HintedLabel htmlFor={`upd-${row.lineKey}-monthly`} hint={row.basis === "per_fte" ? PAYROLL_HINTS.linePerFte : PAYROLL_HINTS.lineMonthly}>
-          {row.basis === "per_fte" ? "New amount per FTE per cutoff (pesos)" : "New monthly rate (pesos)"}
+        <HintedLabel htmlFor={`upd-${row.lineKey}-basis`} hint={PAYROLL_HINTS.lineBasis}>How is this person paid?</HintedLabel>
+        <NativeSelect id={`upd-${row.lineKey}-basis`} value={basis} onChange={(e) => chooseBasis(e.target.value as PayBasis)}>
+          <option value="monthly">Monthly rate</option>
+          <option value="per_fte">Per FTE (internal team)</option>
+        </NativeSelect>
+      </div>
+      <div className="space-y-1">
+        <HintedLabel htmlFor={`upd-${row.lineKey}-monthly`} hint={basis === "per_fte" ? PAYROLL_HINTS.linePerFte : PAYROLL_HINTS.lineMonthly}>
+          {basis === "per_fte" ? "New amount per FTE per cutoff (pesos)" : "New monthly rate (pesos)"}
         </HintedLabel>
-        <Input id={`upd-${row.lineKey}-monthly`} inputMode="decimal" value={monthly} onChange={(e) => setMonthly(e.target.value)} placeholder={row.monthly} autoComplete="off" required />
+        <Input id={`upd-${row.lineKey}-monthly`} inputMode="decimal" value={monthly} onChange={(e) => setMonthly(e.target.value)} placeholder={switched ? "" : row.monthly} autoComplete="off" required />
         {sameRate ? <p className="text-xs text-muted-foreground">That is the current rate.</p> : null}
       </div>
+      {switched ? (
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <HintedLabel htmlFor={`upd-${row.lineKey}-client`} hint={PAYROLL_HINTS.lineClient}>Client (optional)</HintedLabel>
+              <NativeSelect id={`upd-${row.lineKey}-client`} value={clientId} onChange={(e) => setClientId(e.target.value)}>
+                <option value="">No client</option>
+                {/* A client that has since been archived is not in the list, but this rate still has it. */}
+                {row.clientId && !lists.clients.some((c) => c.id === row.clientId) ? <option value={row.clientId}>{row.clientName}</option> : null}
+                {lists.clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1">
+              <HintedLabel htmlFor={`upd-${row.lineKey}-alias`} hint={PAYROLL_HINTS.lineAlias}>Alias (optional)</HintedLabel>
+              <Input id={`upd-${row.lineKey}-alias`} value={alias} onChange={(e) => setNames({ alias: e.target.value, fte })} maxLength={80} />
+            </div>
+            {basis === "monthly" ? <FteSelect id={`upd-${row.lineKey}-fte`} value={fte} onChange={(v) => setNames({ alias, fte: v })} /> : null}
+          </div>
+          <Alert variant="info" role="status" className="rounded-lg p-3 text-sm">
+            Both the client and the alias are printed on their statement. If {row.name} has another rate, give this one a client or an alias so the two stay separate.
+            {basis === "monthly" ? " FTE 0 keeps this rate out of the total the internal team is paid on." : ""}
+          </Alert>
+        </div>
+      ) : null}
       <ReasonPicker id={`upd-${row.lineKey}`} picks={UPDATE_REASONS} pick={pick} onPick={choose} other={other} onOther={setOther} />
       <CutoffPicker
         id={`upd-${row.lineKey}-from`}
